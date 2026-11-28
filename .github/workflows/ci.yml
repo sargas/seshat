@@ -131,3 +131,67 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30
           if-no-files-found: error
+
+      - name: Prepare GitHub Pages screenshot bundle (main only)
+        if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && success() }}
+        env:
+          COMMIT_SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          SCREENSHOT_DIR="app/build/reports/ui-screenshots"
+          touch "$SCREENSHOT_DIR/.nojekyll"
+          python3 - <<'PY'
+          import json
+          import os
+          from datetime import datetime, timezone
+          from pathlib import Path
+
+          meta = {
+              "branch": os.environ.get("REF_NAME", "main"),
+              "sha": os.environ.get("COMMIT_SHA", ""),
+              "shortSha": os.environ.get("COMMIT_SHA", "")[:7],
+              "runUrl": os.environ.get("RUN_URL", ""),
+              "publishedAt": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
+          }
+          Path("app/build/reports/ui-screenshots/build-meta.json").write_text(
+              json.dumps(meta, indent=2) + "\n",
+              encoding="utf-8",
+          )
+          PY
+
+      - name: Upload GitHub Pages artifact (main only)
+        if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && success() }}
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: app/build/reports/ui-screenshots/
+
+  deploy-screenshots-page:
+    name: Publish Screenshot Gallery to GitHub Pages
+    needs: build-and-test
+    if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && success() }}
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy screenshot gallery to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
+
+      - name: Publish live gallery link
+        run: |
+          {
+            echo "## Live UI Screenshot Gallery"
+            echo ""
+            echo "Browse the latest \`main\` Light & Dark screenshots directly on mobile or desktop:"
+            echo ""
+            echo "- **Gallery URL:** ${{ steps.deployment.outputs.page_url }}"
+          } >> "$GITHUB_STEP_SUMMARY"
+

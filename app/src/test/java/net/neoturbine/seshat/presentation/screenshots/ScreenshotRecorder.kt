@@ -237,9 +237,22 @@ object ScreenshotRecorder {
             sections.getOrPut(primary.section) { mutableListOf() }.add(stepKey to variants)
         }
 
+        val sectionAnchors = sections.keys.mapIndexed { idx, sectionName ->
+            val anchorId = "section-${idx + 1}"
+            val shortLabel = sectionName.substringBefore("&").trim()
+            Triple(anchorId, sectionName, shortLabel)
+        }
+
+        val jumpPillsHtml = buildString {
+            sectionAnchors.forEach { (anchorId, _, shortLabel) ->
+                appendLine("""        <a class="jump-pill" href="#$anchorId">${escapeHtml(shortLabel)}</a>""")
+            }
+        }
+
         val sectionsHtml = buildString {
-            sections.forEach { (sectionName, steps) ->
-                appendLine("""    <section class="journey-section">""")
+            sectionAnchors.forEach { (anchorId, sectionName, _) ->
+                val steps = sections[sectionName].orEmpty()
+                appendLine("""    <section id="$anchorId" class="journey-section">""")
                 appendLine("""      <h2 class="section-heading">${escapeHtml(sectionName)}</h2>""")
                 steps.forEach { (_, variants) ->
                     val primary = variants[ScreenshotThemeVariant.LIGHT] ?: variants.values.first()
@@ -258,10 +271,11 @@ object ScreenshotRecorder {
                     listOf(ScreenshotThemeVariant.LIGHT, ScreenshotThemeVariant.DARK).forEach { theme ->
                         val shot = variants[theme]
                         if (shot != null) {
-                            appendLine("""          <figure class="shot-frame ${theme.dirName}">""")
+                            val caption = "$seqLabel · ${shot.title} — ${theme.label} ($formattedDate)"
+                            appendLine("""          <figure class="shot-frame ${theme.dirName}" data-theme="${theme.dirName}">""")
                             appendLine("""            <figcaption>${escapeHtml(theme.label)} <span>${shot.widthPx}×${shot.heightPx}</span></figcaption>""")
                             appendLine(
-                                """            <img src="${escapeHtml(shot.relativePath)}" alt="${escapeHtml("${shot.title} (${theme.dirName})")}" loading="lazy" onclick="openLightbox(this.src, '${escapeJs("$seqLabel · ${shot.title} — ${theme.label} ($formattedDate)")}')" />"""
+                                """            <img class="shot-img" src="${escapeHtml(shot.relativePath)}" alt="${escapeHtml("${shot.title} (${theme.dirName})")}" data-caption="${escapeHtml(caption)}" loading="lazy" onclick="openLightboxFor(this)" />"""
                             )
                             appendLine("""          </figure>""")
                         }
@@ -277,7 +291,7 @@ object ScreenshotRecorder {
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Seshat UI Screenshot Gallery</title>
   <style>
     :root {
@@ -289,6 +303,7 @@ object ScreenshotRecorder {
       --muted: #5d5b56;
       --border: #ddd7cb;
       --accent: #4c5c68;
+      --accent-fg: #ffffff;
     }
     @media (prefers-color-scheme: dark) {
       :root {
@@ -299,26 +314,29 @@ object ScreenshotRecorder {
         --muted: #a6a197;
         --border: #33322d;
         --accent: #9bb1c2;
+        --accent-fg: #141413;
       }
     }
     * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
     body {
       margin: 0;
-      padding: 28px 24px 64px;
+      padding: 20px 16px 64px;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       background: var(--bg);
       color: var(--text);
       line-height: 1.45;
+      -webkit-text-size-adjust: 100%;
     }
     .page-header {
       max-width: 1120px;
-      margin: 0 auto 28px;
-      padding-bottom: 18px;
+      margin: 0 auto 14px;
+      padding-bottom: 14px;
       border-bottom: 1px solid var(--border);
     }
     .page-header h1 {
       margin: 0 0 6px;
-      font-size: 28px;
+      font-size: clamp(22px, 5vw, 28px);
       letter-spacing: -0.02em;
     }
     .page-header p {
@@ -326,32 +344,111 @@ object ScreenshotRecorder {
       color: var(--muted);
       font-size: 14px;
     }
+    .build-meta {
+      display: none;
+      margin-top: 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      color: var(--muted);
+      gap: 8px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+    .build-meta.visible { display: flex; }
+    .build-meta a {
+      color: var(--accent);
+      text-decoration: none;
+      font-weight: 600;
+    }
+    .toolbar {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      max-width: 1120px;
+      margin: 0 auto 20px;
+      padding: 10px 0;
+      background: color-mix(in srgb, var(--bg) 92%, transparent);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .theme-tabs {
+      display: inline-flex;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 3px;
+      gap: 3px;
+      align-self: flex-start;
+    }
+    .theme-tab {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 8px 14px;
+      min-height: 36px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .theme-tab.active {
+      background: var(--accent);
+      color: var(--accent-fg);
+    }
+    .jump-bar {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding-bottom: 2px;
+      scrollbar-width: none;
+      -webkit-overflow-scrolling: touch;
+    }
+    .jump-bar::-webkit-scrollbar { display: none; }
+    .jump-pill {
+      flex: 0 0 auto;
+      text-decoration: none;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 7px 12px;
+      white-space: nowrap;
+    }
     main {
       max-width: 1120px;
       margin: 0 auto;
     }
     .journey-section {
-      margin-bottom: 36px;
+      margin-bottom: 32px;
+      scroll-margin-top: 120px;
     }
     .section-heading {
-      font-size: 14px;
+      font-size: 13px;
       text-transform: uppercase;
       letter-spacing: 0.08em;
       color: var(--muted);
-      margin: 0 0 14px;
+      margin: 0 0 12px;
     }
     .step-card {
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: 16px;
-      padding: 18px 20px 20px;
-      margin-bottom: 20px;
+      padding: 14px 14px 16px;
+      margin-bottom: 16px;
     }
     .step-title-row {
       display: flex;
       align-items: center;
       flex-wrap: wrap;
-      gap: 10px;
+      gap: 8px;
       margin-bottom: 6px;
     }
     .step-seq {
@@ -365,36 +462,41 @@ object ScreenshotRecorder {
     }
     .step-title-row h3 {
       margin: 0;
-      font-size: 18px;
+      font-size: 16px;
       flex: 1;
+      min-width: 180px;
     }
     .date-pill {
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 12px;
-      padding: 3px 10px;
+      font-size: 11px;
+      padding: 3px 9px;
       border-radius: 999px;
       border: 1px solid var(--border);
       color: var(--muted);
     }
     .step-desc {
-      margin: 0 0 16px;
-      font-size: 14px;
+      margin: 0 0 14px;
+      font-size: 13px;
       color: var(--muted);
     }
     .pair-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-      gap: 18px;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 14px;
+    }
+    body[data-filter="light"] .shot-frame.dark,
+    body[data-filter="dark"] .shot-frame.light {
+      display: none;
     }
     .shot-frame {
       margin: 0;
       background: var(--surface-alt);
       border: 1px solid var(--border);
       border-radius: 14px;
-      padding: 12px;
+      padding: 10px;
       display: flex;
       flex-direction: column;
-      gap: 10px;
+      gap: 8px;
     }
     .shot-frame figcaption {
       display: flex;
@@ -415,52 +517,208 @@ object ScreenshotRecorder {
     #lightbox {
       position: fixed;
       inset: 0;
-      background: rgba(10, 10, 10, 0.88);
+      background: rgba(10, 10, 10, 0.94);
       display: none;
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      padding: 24px;
+      padding: calc(16px + env(safe-area-inset-top)) 16px calc(20px + env(safe-area-inset-bottom));
       z-index: 999;
+      touch-action: pan-y;
     }
     #lightbox.open { display: flex; }
+    .lightbox-stage {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      flex: 1;
+      min-height: 0;
+    }
     #lightbox img {
-      max-height: 86vh;
+      max-height: 78vh;
       max-width: 92vw;
       border-radius: 14px;
       box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+      user-select: none;
+      -webkit-user-drag: none;
+    }
+    .lb-btn {
+      appearance: none;
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      background: rgba(25, 25, 25, 0.78);
+      color: #f3efe7;
+      border-radius: 999px;
+      width: 44px;
+      height: 44px;
+      font-size: 22px;
+      line-height: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    #lb-close {
+      position: fixed;
+      top: calc(14px + env(safe-area-inset-top));
+      right: 14px;
+      z-index: 1001;
+    }
+    .lb-controls {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      margin-top: 12px;
+      max-width: 680px;
+      width: 100%;
+      justify-content: space-between;
     }
     #lightbox-caption {
       color: #f3efe7;
-      margin-top: 14px;
-      font-size: 14px;
+      font-size: 13px;
       text-align: center;
+      flex: 1;
+    }
+    @media (min-width: 720px) {
+      body { padding: 28px 24px 64px; }
+      .toolbar {
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+      }
+      .step-card { padding: 18px 20px 20px; }
+      .step-title-row h3 { font-size: 18px; }
     }
   </style>
 </head>
-<body>
+<body data-filter="both">
   <header class="page-header">
     <h1>Seshat UI Screenshot Gallery</h1>
-    <p>${stepsByKey.size} user-flow states captured across Light and Dark phone themes (${items.size} PNGs total). Click any screenshot to inspect full resolution.</p>
+    <p>${stepsByKey.size} user-flow states captured across Light and Dark phone themes (${items.size} PNGs total). Tap any screenshot to zoom and swipe.</p>
+    <div id="build-meta" class="build-meta"></div>
   </header>
+  <nav class="toolbar" aria-label="Gallery controls">
+    <div class="theme-tabs" role="tablist" aria-label="Theme filter">
+      <button class="theme-tab active" data-mode="both" onclick="setThemeFilter('both')">Both</button>
+      <button class="theme-tab" data-mode="light" onclick="setThemeFilter('light')">Light</button>
+      <button class="theme-tab" data-mode="dark" onclick="setThemeFilter('dark')">Dark</button>
+    </div>
+    <div class="jump-bar">
+$jumpPillsHtml    </div>
+  </nav>
   <main>
 $sectionsHtml  </main>
-  <div id="lightbox" onclick="closeLightbox()">
-    <img id="lightbox-img" src="" alt="" />
-    <div id="lightbox-caption"></div>
+  <div id="lightbox" onclick="if (event.target === this) closeLightbox()">
+    <button id="lb-close" class="lb-btn" aria-label="Close" onclick="closeLightbox()">×</button>
+    <div class="lightbox-stage">
+      <img id="lightbox-img" src="" alt="" />
+    </div>
+    <div class="lb-controls">
+      <button class="lb-btn" aria-label="Previous screenshot" onclick="stepLightbox(-1)">‹</button>
+      <div id="lightbox-caption"></div>
+      <button class="lb-btn" aria-label="Next screenshot" onclick="stepLightbox(1)">›</button>
+    </div>
   </div>
   <script>
-    function openLightbox(src, caption) {
-      document.getElementById('lightbox-img').src = src;
-      document.getElementById('lightbox-caption').textContent = caption;
-      document.getElementById('lightbox').classList.add('open');
+    var activeShots = [];
+    var activeIndex = -1;
+    var touchStartX = null;
+
+    function visibleShots() {
+      var mode = document.body.getAttribute('data-filter') || 'both';
+      return Array.prototype.slice.call(document.querySelectorAll('.shot-img')).filter(function(img) {
+        var frame = img.closest('.shot-frame');
+        return mode === 'both' || (frame && frame.getAttribute('data-theme') === mode);
+      });
     }
+
+    function setThemeFilter(mode) {
+      document.body.setAttribute('data-filter', mode);
+      document.querySelectorAll('.theme-tab').forEach(function(btn) {
+        btn.classList.toggle('active', btn.getAttribute('data-mode') === mode);
+      });
+      try { sessionStorage.setItem('seshatGalleryTheme', mode); } catch (e) {}
+    }
+
+    function renderLightbox() {
+      if (activeIndex < 0 || activeIndex >= activeShots.length) return;
+      var img = activeShots[activeIndex];
+      document.getElementById('lightbox-img').src = img.getAttribute('src');
+      document.getElementById('lightbox-caption').textContent =
+        (activeIndex + 1) + ' / ' + activeShots.length + ' · ' + img.getAttribute('data-caption');
+    }
+
+    function openLightboxFor(imgEl) {
+      activeShots = visibleShots();
+      activeIndex = activeShots.indexOf(imgEl);
+      if (activeIndex < 0) return;
+      renderLightbox();
+      document.getElementById('lightbox').classList.add('open');
+      document.body.style.overflow = 'hidden';
+    }
+
+    function stepLightbox(delta) {
+      if (!activeShots.length) return;
+      activeIndex = (activeIndex + delta + activeShots.length) % activeShots.length;
+      renderLightbox();
+    }
+
     function closeLightbox() {
       document.getElementById('lightbox').classList.remove('open');
+      document.body.style.overflow = '';
     }
+
     document.addEventListener('keydown', function(e) {
+      if (!document.getElementById('lightbox').classList.contains('open')) return;
       if (e.key === 'Escape') closeLightbox();
+      if (e.key === 'ArrowRight') stepLightbox(1);
+      if (e.key === 'ArrowLeft') stepLightbox(-1);
     });
+
+    var lb = document.getElementById('lightbox');
+    lb.addEventListener('touchstart', function(e) {
+      if (e.touches && e.touches.length === 1) touchStartX = e.touches[0].clientX;
+    }, { passive: true });
+    lb.addEventListener('touchend', function(e) {
+      if (touchStartX === null || !e.changedTouches || !e.changedTouches.length) return;
+      var dx = e.changedTouches[0].clientX - touchStartX;
+      touchStartX = null;
+      if (Math.abs(dx) > 48) stepLightbox(dx < 0 ? 1 : -1);
+    }, { passive: true });
+
+    try {
+      var savedMode = sessionStorage.getItem('seshatGalleryTheme');
+      if (savedMode === 'light' || savedMode === 'dark' || savedMode === 'both') {
+        setThemeFilter(savedMode);
+      }
+    } catch (e) {}
+
+    if (location.protocol === 'http:' || location.protocol === 'https:') {
+      fetch('build-meta.json', { cache: 'no-store' })
+        .then(function(r) { return r.ok ? r.json() : null; })
+        .then(function(meta) {
+          if (!meta) return;
+          var el = document.getElementById('build-meta');
+          var parts = [];
+          if (meta.branch) parts.push('branch: ' + meta.branch);
+          if (meta.shortSha) parts.push('commit: ' + meta.shortSha);
+          if (meta.publishedAt) parts.push(meta.publishedAt);
+          el.textContent = parts.join(' · ');
+          if (meta.runUrl) {
+            var sep = document.createTextNode(' · ');
+            var link = document.createElement('a');
+            link.href = meta.runUrl;
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            link.textContent = 'View CI Run';
+            el.appendChild(sep);
+            el.appendChild(link);
+          }
+          el.classList.add('visible');
+        })
+        .catch(function() {});
+    }
   </script>
 </body>
 </html>
@@ -473,11 +731,6 @@ $sectionsHtml  </main>
             .replace(">", "&gt;")
             .replace("\"", "&quot;")
             .replace("'", "&#39;")
-
-    private fun escapeJs(text: String): String =
-        text.replace("\\", "\\\\")
-            .replace("'", "\\'")
-            .replace("\n", " ")
 
     private fun escapeJson(text: String): String =
         text.replace("\\", "\\\\")

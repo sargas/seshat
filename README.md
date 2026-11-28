@@ -91,8 +91,9 @@ The `.github/workflows/ci.yml` workflow runs automatically on every push or pull
 
 - Generates a fresh, disposable debug signing keystore on the fly via `keytool` (no checked-in keystore or repository secrets required).
 - Builds the debug APK (`:app:assembleDebug`) and runs the full JVM test suite (`:app:testDebugUnitTest`, covering Konsist architecture rules, pure-Kotlin domain/ViewModel tests, Room DAO tests, and Robolectric multi-month UI screenshot journeys).
-- Publishes a run summary table and retains three workflow artifacts for 30 days:
-  - **`seshat-ui-screenshots`**: Full Light & Dark PNG set plus an interactive side-by-side `index.html` gallery (download, unzip, and open `index.html` in a browser).
+- **Live Mobile-Friendly Screenshot Gallery (GitHub Pages, `main` only)**: On successful `main` branch runs, deploys the interactive Light/Dark HTML gallery (with theme filter tabs, section jump pills, and a touch-swipeable fullscreen lightbox) directly to GitHub Pages and prints a clickable link in the Job Summary. Enable once in your repo via **Settings → Pages → Build and deployment → Source: GitHub Actions**.
+- Retains three downloadable workflow artifacts for 30 days (useful for PRs and historical runs):
+  - **`seshat-ui-screenshots`**: Full Light & Dark PNG set plus interactive `index.html` gallery.
   - **`seshat-unit-test-report`**: JUnit HTML test report.
   - **`seshat-debug-apk`**: Compiled debug APK (uploaded on successful builds).
 
