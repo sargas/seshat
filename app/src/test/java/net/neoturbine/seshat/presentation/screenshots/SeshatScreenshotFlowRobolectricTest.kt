@@ -1,0 +1,584 @@
+package net.neoturbine.seshat.presentation.screenshots
+
+import android.os.Looper
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToKey
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
+import net.neoturbine.seshat.domain.model.ThemePreference
+import net.neoturbine.seshat.presentation.journal.JournalIntent
+import org.junit.AfterClass
+import org.junit.Assert.assertTrue
+import org.junit.BeforeClass
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.time.Duration
+import java.time.LocalDate
+
+/**
+ * End-to-end JVM user-flow tests that walk through every screen, modal, snackbar, and multi-month
+ * rollover situation in Seshat while jumping the simulated clock forward across days and months.
+ *
+ * Captures Light and Dark phone PNG screenshots plus an HTML gallery under the gitignored
+ * `app/build/reports/ui-screenshots/` directory.
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [36], qualifiers = "w411dp-h915dp-xxhdpi")
+class SeshatScreenshotFlowRobolectricTest {
+
+    @get:Rule
+    val composeTestRule = createAndroidComposeRule<ComponentActivity>()
+
+    companion object {
+        @JvmStatic
+        @BeforeClass
+        fun resetGallery() {
+            ScreenshotRecorder.resetSession()
+        }
+
+        @JvmStatic
+        @AfterClass
+        fun generateGalleryIndex() {
+            val galleryFile = ScreenshotRecorder.writeHtmlGallery()
+            assertTrue(
+                "HTML screenshot gallery should exist at ${galleryFile.absolutePath}",
+                galleryFile.exists() && galleryFile.length() > 0L
+            )
+        }
+    }
+
+    @Test
+    fun `light theme full multi-month user journey generates screenshots`() {
+        runFullMultiMonthJourney(
+            theme = ScreenshotThemeVariant.LIGHT,
+            themePreference = ThemePreference.LIGHT,
+            defaultDarkTheme = false
+        )
+    }
+
+    @Test
+    fun `dark theme full multi-month user journey generates screenshots`() {
+        runFullMultiMonthJourney(
+            theme = ScreenshotThemeVariant.DARK,
+            themePreference = ThemePreference.DARK,
+            defaultDarkTheme = true
+        )
+    }
+
+    private fun runFullMultiMonthJourney(
+        theme: ScreenshotThemeVariant,
+        themePreference: ThemePreference,
+        defaultDarkTheme: Boolean
+    ) {
+        val harness = TimeTravelTestHarness(
+            initialDate = LocalDate.of(2026, 10, 12),
+            initialTheme = themePreference,
+            initialDynamicColor = false
+        )
+
+        composeTestRule.setContent {
+            harness.AppContent(defaultDarkTheme = defaultDarkTheme)
+        }
+        composeTestRule.waitForIdle()
+
+        fun snap(
+            seq: Int,
+            section: String,
+            stepKey: String,
+            title: String,
+            description: String,
+            settleBeforeCapture: Boolean = true
+        ) {
+            ScreenshotRecorder.capture(
+                composeRule = composeTestRule,
+                theme = theme,
+                sequence = seq,
+                section = section,
+                stepKey = stepKey,
+                title = title,
+                description = description,
+                simulatedDate = harness.clock.today(),
+                settleBeforeCapture = settleBeforeCapture
+            )
+        }
+
+        // =====================================================================
+        // Journey 1: First-Run & Empty States (Oct 12, 2026)
+        // =====================================================================
+        val sectionEmpty = "1. First-Run & Empty States"
+
+        composeTestRule.onNodeWithTag("feed_empty_state").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("feed_open_count").assertTextContains("0 open")
+        composeTestRule.onNodeWithTag("rollover_banner").assertDoesNotExist()
+        snap(
+            seq = 1,
+            section = sectionEmpty,
+            stepKey = "feed_empty",
+            title = "Feed — Clean Empty Slate",
+            description = "Fresh October 2026 journal with zero tasks, quick-capture bar ready, and no rollover banner."
+        )
+
+        composeTestRule.onNodeWithTag("nav_tab_reflection").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("reflection_empty_state").assertIsDisplayed()
+        snap(
+            seq = 2,
+            section = sectionEmpty,
+            stepKey = "reflection_empty",
+            title = "Daily Reflection — Empty State",
+            description = "Chronological reflection view before any entries have been logged."
+        )
+
+        composeTestRule.onNodeWithTag("nav_tab_feed").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("header_overflow_menu_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("menu_monthly_reflection").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("menu_past_months_archive").assertIsDisplayed()
+        snap(
+            seq = 3,
+            section = sectionEmpty,
+            stepKey = "overflow_menu_active_month",
+            title = "Overflow Menu — Active Month",
+            description = "Header menu mid-month exposes Past Months Archive and Settings while hiding Monthly Reflection."
+        )
+
+        composeTestRule.onNodeWithTag("menu_past_months_archive").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("archive_empty_state").assertIsDisplayed()
+        snap(
+            seq = 4,
+            section = sectionEmpty,
+            stepKey = "archive_empty",
+            title = "Past Months Archive — Empty State",
+            description = "Archive screen before any calendar month has been closed."
+        )
+
+        composeTestRule.onNodeWithTag("archive_back_button").performClick()
+        composeTestRule.waitForIdle()
+
+        // =====================================================================
+        // Journey 2: Active Month Logging, Task States, Snackbars & Modals
+        //            (Oct 12 -> Oct 16, 2026)
+        // =====================================================================
+        val sectionActive = "2. Active Month, Modals & Task Treatments"
+
+        quickCapture("Renew passport photo") // task-1 (Oct 12)
+        quickCapture("Draft Q4 research summary") // task-2 (Oct 12)
+        quickCapture("Cancel unused gym membership") // task-3 (Oct 12)
+
+        // Jump clock +4 days so Feed groups Today (Oct 16) above Oct 12
+        harness.advanceDays(4) // Oct 16, 2026
+        composeTestRule.waitForIdle()
+
+        quickCapture("Book dentist cleaning") // task-4 (Oct 16)
+        quickCapture("Buy pour-over filters") // task-5 (Oct 16)
+
+        // Complete task-5 and capture while Undo snackbar is visible
+        composeTestRule.onNodeWithTag("task_glyph_task-5").performClick()
+        composeTestRule.waitForIdle()
+        snap(
+            seq = 5,
+            section = sectionActive,
+            stepKey = "feed_undo_snackbar",
+            title = "Feed — Completed Glyph & Undo Snackbar",
+            description = "Completing a task switches its glyph to lowercase 'x' with strikethrough and surfaces an Undo snackbar."
+        )
+        dismissTransientSnackbars()
+
+        // Open Task Editor Bottom Sheet on task-4
+        composeTestRule.onNodeWithTag("task_row_task-4").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("editor_title_input").assertIsDisplayed()
+        snap(
+            seq = 6,
+            section = sectionActive,
+            stepKey = "task_editor_bottom_sheet",
+            title = "Task Editor Bottom Sheet",
+            description = "Modal bottom sheet for editing title, assigning a target date, crossing out, or deleting a task."
+        )
+
+        // Open Target Date Picker dialog from the bottom sheet
+        composeTestRule.onNodeWithTag("editor_target_date_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("date_picker_confirm_button").assertIsDisplayed()
+        snap(
+            seq = 7,
+            section = sectionActive,
+            stepKey = "task_editor_date_picker",
+            title = "Target Date Picker Dialog",
+            description = "Material 3 DatePickerDialog layered above the Task Editor bottom sheet."
+        )
+
+        // Dismiss Date Picker and save bottom sheet edits
+        composeTestRule.onNodeWithTag("date_picker_cancel_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("editor_cancel_button").performClick()
+        composeTestRule.waitForIdle()
+
+        // Assign an approaching target date (within 7 days -> terracotta wash) and a distant date
+        harness.journalViewModel.onIntent(
+            JournalIntent.SaveTaskEdits(
+                taskId = "task-4",
+                newTitle = "Book dentist cleaning",
+                targetDate = LocalDate.of(2026, 10, 20)
+            )
+        )
+        harness.journalViewModel.onIntent(
+            JournalIntent.SaveTaskEdits(
+                taskId = "task-2",
+                newTitle = "Draft Q4 research summary",
+                targetDate = LocalDate.of(2026, 11, 18)
+            )
+        )
+        composeTestRule.waitForIdle()
+
+        // Open row context menu on task-3 and capture it before crossing out
+        composeTestRule.onNodeWithTag("task_menu_task-3").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("menu_cross_out_task-3").assertIsDisplayed()
+        snap(
+            seq = 8,
+            section = sectionActive,
+            stepKey = "task_row_context_menu",
+            title = "Task Row Context Menu",
+            description = "Per-task dropdown offering Edit, Cross Out, and Delete actions."
+        )
+
+        // Cross out task-3 and dismiss the transient undo snackbar for a clean task-state shot
+        composeTestRule.onNodeWithTag("menu_cross_out_task-3").performClick()
+        composeTestRule.waitForIdle()
+        dismissTransientSnackbars()
+
+        snap(
+            seq = 9,
+            section = sectionActive,
+            stepKey = "feed_rich_task_states",
+            title = "Feed — All Active Task Treatments",
+            description = "Multi-day feed showing Today + Oct 12 headers, approaching & distant target-date pills, done 'x', and crossed-out '•' strikethrough."
+        )
+
+        // Daily Reflection tab in ascending chronological order
+        composeTestRule.onNodeWithTag("nav_tab_reflection").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("reflection_screen").assertIsDisplayed()
+        snap(
+            seq = 10,
+            section = sectionActive,
+            stepKey = "reflection_active_month",
+            title = "Daily Reflection — Chronological Active Month",
+            description = "Oldest-to-newest daily log sequence (Oct 12 followed by Today) for calm evening review."
+        )
+
+        // =====================================================================
+        // Journey 3: First Month Boundary & Rollover Ritual (Oct 16 -> Nov 3, 2026)
+        // =====================================================================
+        val sectionFirstRollover = "3. First Month Boundary & Rollover Ritual"
+
+        composeTestRule.onNodeWithTag("nav_tab_feed").performClick()
+        composeTestRule.waitForIdle()
+
+        // Jump clock forward into November 2026 mid-flow
+        harness.jumpTo(LocalDate.of(2026, 11, 3))
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("rollover_banner").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("rollover_banner_title", useUnmergedTree = true)
+            .assertTextContains("November is here")
+        snap(
+            seq = 11,
+            section = sectionFirstRollover,
+            stepKey = "feed_rollover_banner_nov",
+            title = "Feed — Guilt-Free Rollover Banner (November)",
+            description = "Clock jumped to Nov 3, 2026: calm banner appears without blocking quick capture or shaming overdue items."
+        )
+
+        // Overflow menu while rollover is pending now includes Monthly Reflection
+        composeTestRule.onNodeWithTag("header_overflow_menu_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("menu_monthly_reflection").assertIsDisplayed()
+        snap(
+            seq = 12,
+            section = sectionFirstRollover,
+            stepKey = "overflow_menu_pending_rollover",
+            title = "Overflow Menu — Pending Rollover",
+            description = "Monthly Reflection entry dynamically appears in the header menu when a new calendar month begins."
+        )
+
+        // Enter Monthly Reflection screen
+        composeTestRule.onNodeWithTag("menu_monthly_reflection").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("monthly_reflection_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("rollover_month_header").assertTextContains("November 2026")
+        composeTestRule.onNodeWithTag("rollover_commit_button").assertIsNotEnabled()
+        snap(
+            seq = 13,
+            section = sectionFirstRollover,
+            stepKey = "monthly_reflection_undecided",
+            title = "Monthly Reflection — Undecided Queue",
+            description = "Target-month header ('November 2026'), universal nudge, and 3 open October tasks awaiting explicit decisions."
+        )
+
+        // Triage all 3 tasks: Reword & Carry (task-2), Carry Over (task-4), Mark Done (task-1)
+        composeTestRule.onNodeWithTag("rollover_checklist")
+            .performScrollToKey("rollover_item_task-2")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("rollover_choice_reword_task-2").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("rollover_reword_input_task-2").performTextClearance()
+        composeTestRule.onNodeWithTag("rollover_reword_input_task-2")
+            .performTextInput("Outline 3 key Q4 findings")
+
+        composeTestRule.onNodeWithTag("rollover_checklist")
+            .performScrollToKey("rollover_item_task-4")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("rollover_choice_carry_task-4").performClick()
+
+        composeTestRule.onNodeWithTag("rollover_checklist")
+            .performScrollToKey("rollover_item_task-1")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("rollover_choice_done_task-1").performClick()
+        composeTestRule.waitForIdle()
+
+        // Scroll back to show the expanded Reword & Carry card with tallies & enabled commit CTA
+        composeTestRule.onNodeWithTag("rollover_checklist")
+            .performScrollToKey("rollover_item_task-2")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("rollover_commit_button").assertIsEnabled()
+        snap(
+            seq = 14,
+            section = sectionFirstRollover,
+            stepKey = "monthly_reflection_triaged",
+            title = "Monthly Reflection — Reword & Carry Expanded",
+            description = "All 3 tasks decided with inline Reword & Carry editor active, live tally summary, and enabled commit button."
+        )
+
+        // Commit rollover -> wait for navigation back to November Feed with completion snackbar visible
+        composeTestRule.onNodeWithTag("rollover_commit_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("feed_month_header").assertTextContains("November 2026")
+        composeTestRule.onNodeWithTag("feed_monthly_spread_header").assertIsDisplayed()
+        snap(
+            seq = 15,
+            section = sectionFirstRollover,
+            stepKey = "feed_november_post_rollover",
+            title = "Feed — November 2026 Post-Rollover",
+            description = "Active month advances to November 2026 with carried-over Monthly Spread items and completion snackbar."
+        )
+        dismissTransientSnackbars()
+
+        // =====================================================================
+        // Journey 4: Multi-Month Time Jump Skipping December (Nov 10 -> Jan 5, 2027)
+        // =====================================================================
+        val sectionMultiMonth = "4. Multi-Month Time Jump (Skipping December)"
+
+        harness.jumpTo(LocalDate.of(2026, 11, 10))
+        composeTestRule.waitForIdle()
+        quickCapture("Order winter coat") // task-6 (Nov 10)
+        // Complete one of the carried-over tasks (carried-1 or carried-2: Book dentist cleaning)
+        val dentistCarriedId = harness.store.value.values
+            .first { it.activeMonth == java.time.YearMonth.of(2026, 11) && it.title == "Book dentist cleaning" }
+            .id
+        val findingsCarriedId = harness.store.value.values
+            .first { it.activeMonth == java.time.YearMonth.of(2026, 11) && it.title == "Outline 3 key Q4 findings" }
+            .id
+        composeTestRule.onNodeWithTag("task_glyph_$dentistCarriedId").performClick()
+        composeTestRule.waitForIdle()
+        dismissTransientSnackbars()
+
+        // Jump 2 months forward, skipping December completely -> Jan 5, 2027
+        harness.jumpTo(LocalDate.of(2027, 1, 5))
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("rollover_banner").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("rollover_banner_title", useUnmergedTree = true)
+            .assertTextContains("January is here")
+        snap(
+            seq = 16,
+            section = sectionMultiMonth,
+            stepKey = "feed_multi_month_jump_banner",
+            title = "Feed — Multi-Month Jump Banner (January 2027)",
+            description = "Clock jumped from Nov 10 to Jan 5, 2027 (skipping December): banner names only January without guilt."
+        )
+
+        // Open Monthly Reflection -> shows Carried over 1x badge on previously migrated task
+        composeTestRule.onNodeWithTag("rollover_banner").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("rollover_month_header").assertTextContains("January 2027")
+        composeTestRule.onNodeWithTag("rollover_history_badge_$findingsCarriedId").assertIsDisplayed()
+        snap(
+            seq = 17,
+            section = sectionMultiMonth,
+            stepKey = "monthly_reflection_carryover_badge",
+            title = "Monthly Reflection — Multi-Month Carryover History",
+            description = "Jumping directly into January 2027 surfaces 'Carried over 1x' badge on repeated items."
+        )
+
+        // Carry over findings (becomes 2x) and Cross Out winter coat
+        composeTestRule.onNodeWithTag("rollover_checklist")
+            .performScrollToKey("rollover_item_$findingsCarriedId")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("rollover_choice_carry_$findingsCarriedId").performClick()
+
+        composeTestRule.onNodeWithTag("rollover_checklist")
+            .performScrollToKey("rollover_item_task-6")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("rollover_choice_cross_task-6").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("rollover_commit_button").performClick()
+        composeTestRule.waitForIdle()
+        dismissTransientSnackbars()
+
+        quickCapture("Plan spring hiking route") // task-7 (Jan 5, 2027)
+        composeTestRule.onNodeWithTag("feed_month_header").assertTextContains("January 2027")
+        composeTestRule.onNodeWithTag("feed_monthly_spread_header").assertIsDisplayed()
+        snap(
+            seq = 18,
+            section = sectionMultiMonth,
+            stepKey = "feed_january_monthly_spread",
+            title = "Feed — January 2027 Daily Log + Monthly Spread",
+            description = "Today's fresh entry sits above the Monthly Spread carrying a '2x' badge."
+        )
+
+        composeTestRule.onNodeWithTag("nav_tab_reflection").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("reflection_monthly_spread_header").assertIsDisplayed()
+        snap(
+            seq = 19,
+            section = sectionMultiMonth,
+            stepKey = "reflection_january_monthly_spread",
+            title = "Daily Reflection — Monthly Spread First",
+            description = "Reflection tab opens with Monthly Spread pinned at the top followed by chronological Daily Logs."
+        )
+
+        // =====================================================================
+        // Journey 5: All-Clear Rollover State (Jan 5 -> Feb 2, 2027)
+        // =====================================================================
+        val sectionAllClear = "5. All-Clear Rollover & Archive History"
+
+        composeTestRule.onNodeWithTag("nav_tab_feed").performClick()
+        composeTestRule.waitForIdle()
+
+        // Complete all remaining open January tasks
+        val openJanIds = harness.store.value.values
+            .filter { it.activeMonth == java.time.YearMonth.of(2027, 1) && it.isOpen }
+            .map { it.id }
+        openJanIds.forEach { taskId ->
+            composeTestRule.onNodeWithTag("task_glyph_$taskId").performClick()
+            composeTestRule.waitForIdle()
+            dismissTransientSnackbars()
+        }
+
+        // Jump to Feb 2, 2027 with zero open tasks -> All Clear rollover state
+        harness.jumpTo(LocalDate.of(2027, 2, 2))
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("rollover_banner").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("rollover_all_clear_state").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("rollover_commit_button").assertIsEnabled()
+        snap(
+            seq = 20,
+            section = sectionAllClear,
+            stepKey = "monthly_reflection_all_clear",
+            title = "Monthly Reflection — All Clear State",
+            description = "Entering February 2027 with zero open tasks shows a celebratory All Clear slate ready to start."
+        )
+
+        composeTestRule.onNodeWithTag("rollover_commit_button").performClick()
+        composeTestRule.waitForIdle()
+        dismissTransientSnackbars()
+
+        // =====================================================================
+        // Journey 6: Read-Only Past Months Archive & Settings
+        // =====================================================================
+        composeTestRule.onNodeWithTag("header_overflow_menu_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("menu_past_months_archive").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("archive_month_card_2027-01").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("archive_month_card_2026-11").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("archive_month_card_2026-10").assertIsDisplayed()
+        snap(
+            seq = 21,
+            section = sectionAllClear,
+            stepKey = "archive_list_multiple_months",
+            title = "Past Months Archive — Multi-Month Index",
+            description = "Closed months (Jan 2027, Nov 2026, Oct 2026) with counts; skipped empty December is cleanly omitted."
+        )
+
+        // Inspect read-only October 2026 archive preserving original wording & '>' glyph
+        composeTestRule.onNodeWithTag("archive_month_card_2026-10").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("archive_detail_month_header").assertTextContains("October 2026")
+        composeTestRule.onNodeWithText("Draft Q4 research summary").assertIsDisplayed()
+        snap(
+            seq = 22,
+            section = sectionAllClear,
+            stepKey = "archive_month_detail_october",
+            title = "Read-Only Archive — October 2026 Detail",
+            description = "Immutable history displaying original un-reworded text with '>' migrated, 'x' done, and crossed-out glyphs."
+        )
+
+        // Return to Feed -> Settings
+        composeTestRule.onNodeWithTag("archive_detail_back_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("archive_back_button").performClick()
+        composeTestRule.waitForIdle()
+
+        val sectionSettings = "6. Settings, Live Preview & Backup Stats"
+
+        composeTestRule.onNodeWithTag("header_overflow_menu_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("menu_settings").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_live_preview_card").assertIsDisplayed()
+        snap(
+            seq = 23,
+            section = sectionSettings,
+            stepKey = "settings_appearance_preview",
+            title = "Settings — Appearance & Live Ink Preview",
+            description = "Theme segmented control, Dynamic Color toggle, and live editorial Warm Paper & Ink preview card."
+        )
+
+        // Toggle Dynamic Color on and scroll to Data & Backup + About colophon
+        composeTestRule.onNodeWithTag("settings_dynamic_color_switch").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_list").performScrollToKey("section_about")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_journal_stats").assertIsDisplayed()
+        snap(
+            seq = 24,
+            section = sectionSettings,
+            stepKey = "settings_backup_and_about",
+            title = "Settings — Auto Backup Stats & About Colophon",
+            description = "Material You palette enabled, local journal counts across 3 archived months, and version colophon."
+        )
+    }
+
+    private fun quickCapture(title: String) {
+        composeTestRule.onNodeWithTag("quick_capture_input").performTextInput(title)
+        composeTestRule.onNodeWithTag("quick_capture_submit_button").performClick()
+        composeTestRule.waitForIdle()
+    }
+
+    private fun dismissTransientSnackbars() {
+        composeTestRule.mainClock.advanceTimeBy(5_000L)
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(5))
+        composeTestRule.waitForIdle()
+    }
+}

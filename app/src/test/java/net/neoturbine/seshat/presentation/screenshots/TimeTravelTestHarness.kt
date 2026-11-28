@@ -1,0 +1,258 @@
+package net.neoturbine.seshat.presentation.screenshots
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
+import net.neoturbine.seshat.domain.model.DisplayPreferences
+import net.neoturbine.seshat.domain.model.Task
+import net.neoturbine.seshat.domain.model.TaskStatus
+import net.neoturbine.seshat.domain.model.ThemePreference
+import net.neoturbine.seshat.domain.port.ClockProvider
+import net.neoturbine.seshat.domain.port.JournalPreferencesRepository
+import net.neoturbine.seshat.domain.port.TaskRepository
+import net.neoturbine.seshat.domain.usecase.BuildArchiveUseCase
+import net.neoturbine.seshat.domain.usecase.BuildMonthFeedUseCase
+import net.neoturbine.seshat.domain.usecase.BuildRolloverQueueUseCase
+import net.neoturbine.seshat.domain.usecase.ExecuteMonthlyReflectionUseCase
+import net.neoturbine.seshat.presentation.SeshatApp
+import net.neoturbine.seshat.presentation.archive.ArchiveViewModel
+import net.neoturbine.seshat.presentation.journal.JournalIntent
+import net.neoturbine.seshat.presentation.journal.JournalViewModel
+import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionViewModel
+import net.neoturbine.seshat.presentation.settings.SettingsViewModel
+import net.neoturbine.seshat.ui.theme.SeshatTheme
+import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneOffset
+
+/**
+ * Deterministic, mutable [ClockProvider] that allows user-flow tests to advance days or jump
+ * across multiple calendar months mid-journey while keeping `now()` strictly monotonic.
+ */
+class MutableTestClock(
+    initialDate: LocalDate
+) : ClockProvider {
+    private var currentDate: LocalDate = initialDate
+    private var secondOffsetOnCurrentDate: Long = 9 * 3600L // 09:00 UTC baseline
+
+    override fun today(): LocalDate = currentDate
+
+    override fun currentYearMonth(): YearMonth = YearMonth.from(currentDate)
+
+    override fun now(): Instant {
+        val instant = currentDate
+            .atStartOfDay(ZoneOffset.UTC)
+            .plusSeconds(secondOffsetOnCurrentDate)
+            .toInstant()
+        secondOffsetOnCurrentDate += 60L
+        return instant
+    }
+
+    fun jumpTo(date: LocalDate) {
+        require(!date.isBefore(currentDate)) {
+            "Test clock only moves forward: attempted jump from $currentDate to $date"
+        }
+        if (date != currentDate) {
+            currentDate = date
+            secondOffsetOnCurrentDate = 9 * 3600L
+        }
+    }
+
+    fun advanceDays(days: Long) {
+        require(days >= 0) { "Days to advance must be non-negative" }
+        jumpTo(currentDate.plusDays(days))
+    }
+
+    fun advanceMonths(months: Long, dayOfMonth: Int = currentDate.dayOfMonth) {
+        require(months >= 0) { "Months to advance must be non-negative" }
+        val targetMonth = YearMonth.from(currentDate).plusMonths(months)
+        val clampedDay = dayOfMonth.coerceIn(1, targetMonth.lengthOfMonth())
+        jumpTo(targetMonth.atDay(clampedDay))
+    }
+}
+
+/**
+ * Full-app in-memory harness wired with real Seshat UseCases, ViewModels, and a [MutableTestClock]
+ * so a single Compose flow test can live through multiple months and capture live UI states.
+ */
+class TimeTravelTestHarness(
+    initialDate: LocalDate,
+    initialTheme: ThemePreference,
+    initialDynamicColor: Boolean = false,
+    initialTasks: List<Task> = emptyList()
+) {
+    val clock = MutableTestClock(initialDate)
+    val store = MutableStateFlow(initialTasks.associateBy { it.id })
+    val activeMonth = MutableStateFlow(YearMonth.from(initialDate))
+    val displayPrefs = MutableStateFlow(
+        DisplayPreferences(
+            themePreference = initialTheme,
+            dynamicColor = initialDynamicColor
+        )
+    )
+
+    private var nextTaskNumber = 1
+    private var nextCarryoverNumber = 1
+
+    val taskRepository: TaskRepository = object : TaskRepository {
+        override fun observeActiveMonthTasks(activeMonth: YearMonth): Flow<List<Task>> =
+            store.map { map ->
+                map.values.filter { it.activeMonth == activeMonth && it.status != TaskStatus.MIGRATED }
+            }
+
+        override suspend fun getActiveMonthTasks(activeMonth: YearMonth): List<Task> =
+            store.value.values.filter { it.activeMonth == activeMonth && it.status != TaskStatus.MIGRATED }
+
+        override suspend fun getTaskById(id: String): Task? = store.value[id]
+
+        override suspend fun upsertTask(task: Task) {
+            store.value = store.value + (task.id to task)
+        }
+
+        override suspend fun deleteTask(id: String) {
+            store.value = store.value - id
+        }
+
+        override suspend fun applyRollover(
+            updatedClosingTasks: List<Task>,
+            insertedTargetTasks: List<Task>
+        ) {
+            val next = store.value.toMutableMap()
+            updatedClosingTasks.forEach { next[it.id] = it }
+            insertedTargetTasks.forEach { next[it.id] = it }
+            store.value = next
+        }
+
+        override fun observeClosedMonthsTasks(beforeMonth: YearMonth): Flow<List<Task>> =
+            store.map { map -> map.values.filter { it.activeMonth.isBefore(beforeMonth) } }
+
+        override fun observeAllTasksForMonth(yearMonth: YearMonth): Flow<List<Task>> =
+            store.map { map -> map.values.filter { it.activeMonth == yearMonth } }
+
+        override fun observeTotalTaskCount(): Flow<Int> = store.map { it.size }
+
+        override fun observeArchivedMonthCount(beforeMonth: YearMonth): Flow<Int> =
+            store.map { map ->
+                map.values
+                    .filter { it.activeMonth.isBefore(beforeMonth) }
+                    .map { it.activeMonth }
+                    .distinct()
+                    .size
+            }
+    }
+
+    val preferencesRepository: JournalPreferencesRepository = object : JournalPreferencesRepository {
+        override fun observeActiveYearMonth(): Flow<YearMonth> = activeMonth
+
+        override suspend fun setActiveYearMonth(yearMonth: YearMonth) {
+            activeMonth.value = yearMonth
+        }
+
+        override fun observeDisplayPreferences(): Flow<DisplayPreferences> = displayPrefs
+
+        override suspend fun setThemePreference(preference: ThemePreference) {
+            displayPrefs.value = displayPrefs.value.copy(themePreference = preference)
+        }
+
+        override suspend fun setDynamicColor(enabled: Boolean) {
+            displayPrefs.value = displayPrefs.value.copy(dynamicColor = enabled)
+        }
+    }
+
+    val journalViewModel = JournalViewModel(
+        taskRepository = taskRepository,
+        preferencesRepository = preferencesRepository,
+        buildMonthFeedUseCase = BuildMonthFeedUseCase(),
+        clockProvider = clock,
+        idGenerator = { "task-${nextTaskNumber++}" }
+    )
+
+    val rolloverFactory = object : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            val queueUseCase = BuildRolloverQueueUseCase()
+            val executeUseCase = ExecuteMonthlyReflectionUseCase(
+                taskRepository = taskRepository,
+                preferencesRepository = preferencesRepository,
+                buildRolloverQueueUseCase = queueUseCase,
+                clockProvider = clock,
+                idGenerator = { "carried-${nextCarryoverNumber++}" }
+            )
+            return MonthlyReflectionViewModel(
+                taskRepository = taskRepository,
+                preferencesRepository = preferencesRepository,
+                buildRolloverQueueUseCase = queueUseCase,
+                executeMonthlyReflectionUseCase = executeUseCase,
+                clockProvider = clock
+            ) as T
+        }
+    }
+
+    val archiveFactory = object : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            return ArchiveViewModel(
+                taskRepository = taskRepository,
+                preferencesRepository = preferencesRepository,
+                buildArchiveUseCase = BuildArchiveUseCase(),
+                clockProvider = clock
+            ) as T
+        }
+    }
+
+    val settingsFactory = object : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            return SettingsViewModel(
+                preferencesRepository = preferencesRepository,
+                taskRepository = taskRepository
+            ) as T
+        }
+    }
+
+    /**
+     * Jumps the simulated clock forward and dispatches [JournalIntent.RefreshClock],
+     * mirroring `MainActivity`'s `ON_RESUME` foreground date check.
+     */
+    fun jumpTo(date: LocalDate) {
+        clock.jumpTo(date)
+        journalViewModel.onIntent(JournalIntent.RefreshClock)
+    }
+
+    fun advanceDays(days: Long) {
+        clock.advanceDays(days)
+        journalViewModel.onIntent(JournalIntent.RefreshClock)
+    }
+
+    fun advanceMonths(months: Long, dayOfMonth: Int = clock.today().dayOfMonth) {
+        clock.advanceMonths(months, dayOfMonth)
+        journalViewModel.onIntent(JournalIntent.RefreshClock)
+    }
+
+    @Composable
+    fun AppContent(defaultDarkTheme: Boolean) {
+        val prefs by displayPrefs.collectAsStateWithLifecycle()
+        val isDarkTheme = when (prefs.themePreference) {
+            ThemePreference.SYSTEM -> defaultDarkTheme
+            ThemePreference.LIGHT -> false
+            ThemePreference.DARK -> true
+        }
+        SeshatTheme(
+            darkTheme = isDarkTheme,
+            dynamicColor = prefs.dynamicColor
+        ) {
+            SeshatApp(
+                viewModel = journalViewModel,
+                monthlyReflectionViewModelFactory = rolloverFactory,
+                archiveViewModelFactory = archiveFactory,
+                settingsViewModelFactory = settingsFactory
+            )
+        }
+    }
+}

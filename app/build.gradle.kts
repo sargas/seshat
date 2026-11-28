@@ -71,6 +71,10 @@ android {
           "robolectric.dependency.repo.url",
           "https://maven-central.storage-download.googleapis.com/maven2"
         )
+        it.systemProperty(
+          "seshat.screenshotDir",
+          layout.buildDirectory.dir("reports/ui-screenshots").get().asFile.absolutePath
+        )
       }
     }
   }
