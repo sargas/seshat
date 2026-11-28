@@ -1,0 +1,431 @@
+package net.neoturbine.seshat.presentation
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
+import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
+import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.outlined.MenuBook
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavDestination.Companion.hierarchy
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import net.neoturbine.seshat.R
+import net.neoturbine.seshat.presentation.archive.ArchiveIntent
+import net.neoturbine.seshat.presentation.archive.ArchiveViewModel
+import net.neoturbine.seshat.presentation.components.TaskEditorBottomSheet
+import net.neoturbine.seshat.presentation.components.formatMonthHeader
+import net.neoturbine.seshat.presentation.journal.JournalEffect
+import net.neoturbine.seshat.presentation.journal.JournalIntent
+import net.neoturbine.seshat.presentation.journal.JournalViewModel
+import net.neoturbine.seshat.presentation.journal.SnackbarKind
+import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionEffect
+import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionViewModel
+import net.neoturbine.seshat.presentation.screens.ArchiveListScreen
+import net.neoturbine.seshat.presentation.screens.ArchiveMonthScreen
+import net.neoturbine.seshat.presentation.screens.DailyReflectionScreen
+import net.neoturbine.seshat.presentation.screens.FeedScreen
+import net.neoturbine.seshat.presentation.screens.MonthlyReflectionScreen
+import net.neoturbine.seshat.presentation.screens.SettingsScreen
+import net.neoturbine.seshat.presentation.settings.SettingsViewModel
+import java.time.YearMonth
+
+const val ROUTE_FEED = "feed"
+const val ROUTE_REFLECTION = "reflection"
+const val ROUTE_ROLLOVER = "rollover"
+const val ROUTE_ARCHIVE = "archive"
+const val ARG_ARCHIVE_YEAR_MONTH = "yearMonth"
+const val ROUTE_ARCHIVE_MONTH = "archive/{$ARG_ARCHIVE_YEAR_MONTH}"
+const val ROUTE_SETTINGS = "settings"
+
+private fun archiveMonthRoute(yearMonth: YearMonth): String = "archive/$yearMonth"
+
+@Composable
+fun SeshatApp(
+    viewModel: JournalViewModel,
+    monthlyReflectionViewModelFactory: ViewModelProvider.Factory,
+    archiveViewModelFactory: ViewModelProvider.Factory,
+    settingsViewModelFactory: ViewModelProvider.Factory,
+    modifier: Modifier = Modifier
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val navController = rememberNavController()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    // Re-evaluate date and pending month rollover whenever returning to foreground
+    DisposableEffect(lifecycleOwner, viewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.onIntent(JournalIntent.RefreshClock)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    LaunchedEffect(viewModel) {
+        viewModel.effects.collect { effect ->
+            when (effect) {
+                is JournalEffect.ShowUndoSnackbar -> {
+                    val messageRes = when (effect.kind) {
+                        SnackbarKind.TASK_DONE -> R.string.snackbar_task_done
+                        SnackbarKind.TASK_REOPENED -> R.string.snackbar_task_reopened
+                        SnackbarKind.TASK_CROSSED_OUT -> R.string.snackbar_task_crossed_out
+                        SnackbarKind.TASK_RESTORED -> R.string.snackbar_task_restored
+                        SnackbarKind.TASK_DELETED -> R.string.snackbar_task_deleted
+                    }
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    val result = snackbarHostState.showSnackbar(
+                        message = context.getString(messageRes),
+                        actionLabel = context.getString(R.string.action_undo),
+                        duration = SnackbarDuration.Short
+                    )
+                    if (result == SnackbarResult.ActionPerformed) {
+                        viewModel.onIntent(JournalIntent.PerformUndo(effect.undoAction))
+                    }
+                }
+
+                is JournalEffect.ShowRolloverCompletedSnackbar -> {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    snackbarHostState.showSnackbar(
+                        message = context.getString(
+                            R.string.snackbar_rollover_completed,
+                            formatMonthHeader(effect.targetMonth)
+                        ),
+                        duration = SnackbarDuration.Short
+                    )
+                }
+            }
+        }
+    }
+
+    val navBackStackEntry by navController.currentBackStackEntryAsState()
+    val currentDestination = navBackStackEntry?.destination
+    val showBottomBar = currentDestination?.route == ROUTE_FEED ||
+        currentDestination?.route == ROUTE_REFLECTION ||
+        currentDestination == null
+    val colorScheme = MaterialTheme.colorScheme
+
+    val navigateToRollover = {
+        navController.navigate(ROUTE_ROLLOVER) {
+            launchSingleTop = true
+        }
+    }
+    val navigateToArchive = {
+        navController.navigate(ROUTE_ARCHIVE) {
+            launchSingleTop = true
+        }
+    }
+    val navigateToSettings = {
+        navController.navigate(ROUTE_SETTINGS) {
+            launchSingleTop = true
+        }
+    }
+
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        containerColor = colorScheme.background,
+        contentWindowInsets = WindowInsets.safeDrawing,
+        snackbarHost = {
+            SnackbarHost(hostState = snackbarHostState)
+        },
+        bottomBar = {
+            if (showBottomBar) {
+                NavigationBar(
+                    containerColor = colorScheme.surfaceContainerLow,
+                    tonalElevation = 0.dp
+                ) {
+                    val feedSelected = currentDestination?.hierarchy?.any {
+                        it.route == ROUTE_FEED
+                    } == true
+                    NavigationBarItem(
+                        selected = feedSelected,
+                        onClick = {
+                            navController.navigate(ROUTE_FEED) {
+                                popUpTo(navController.graph.findStartDestination().id) {
+                                    saveState = true
+                                }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        },
+                        icon = {
+                            Icon(
+                                imageVector = if (feedSelected) {
+                                    Icons.AutoMirrored.Filled.FormatListBulleted
+                                } else {
+                                    Icons.AutoMirrored.Outlined.FormatListBulleted
+                                },
+                                contentDescription = stringResource(R.string.nav_feed)
+                            )
+                        },
+                        label = { Text(stringResource(R.string.nav_feed)) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = colorScheme.onPrimaryContainer,
+                            selectedTextColor = colorScheme.onSurface,
+                            indicatorColor = colorScheme.primaryContainer,
+                            unselectedIconColor = colorScheme.onSurfaceVariant,
+                            unselectedTextColor = colorScheme.onSurfaceVariant
+                        ),
+                        modifier = Modifier.testTag("nav_tab_feed")
+                    )
+
+                    val reflectionSelected = currentDestination?.hierarchy?.any {
+                        it.route == ROUTE_REFLECTION
+                    } == true
+                    NavigationBarItem(
+                        selected = reflectionSelected,
+                        onClick = {
+                            navController.navigate(ROUTE_REFLECTION) {
+                                popUpTo(navController.graph.findStartDestination().id) {
+                                    saveState = true
+                                }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        },
+                        icon = {
+                            Icon(
+                                imageVector = if (reflectionSelected) {
+                                    Icons.Filled.MenuBook
+                                } else {
+                                    Icons.Outlined.MenuBook
+                                },
+                                contentDescription = stringResource(R.string.nav_reflection)
+                            )
+                        },
+                        label = { Text(stringResource(R.string.nav_reflection)) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = colorScheme.onPrimaryContainer,
+                            selectedTextColor = colorScheme.onSurface,
+                            indicatorColor = colorScheme.primaryContainer,
+                            unselectedIconColor = colorScheme.onSurfaceVariant,
+                            unselectedTextColor = colorScheme.onSurfaceVariant
+                        ),
+                        modifier = Modifier.testTag("nav_tab_reflection")
+                    )
+                }
+            }
+        }
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+            contentAlignment = Alignment.TopCenter
+        ) {
+            NavHost(
+                navController = navController,
+                startDestination = ROUTE_FEED,
+                modifier = Modifier.fillMaxSize()
+            ) {
+                composable(ROUTE_FEED) {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.TopCenter
+                    ) {
+                        FeedScreen(
+                            uiState = uiState,
+                            onIntent = viewModel::onIntent,
+                            onOpenRollover = navigateToRollover,
+                            onOpenArchive = navigateToArchive,
+                            onOpenSettings = navigateToSettings
+                        )
+                    }
+                }
+
+                composable(ROUTE_REFLECTION) {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.TopCenter
+                    ) {
+                        DailyReflectionScreen(
+                            uiState = uiState,
+                            onIntent = viewModel::onIntent,
+                            onOpenRollover = navigateToRollover,
+                            onOpenArchive = navigateToArchive,
+                            onOpenSettings = navigateToSettings
+                        )
+                    }
+                }
+
+                composable(ROUTE_ROLLOVER) { backStackEntry ->
+                    val rolloverViewModel: MonthlyReflectionViewModel = viewModel(
+                        viewModelStoreOwner = backStackEntry,
+                        factory = monthlyReflectionViewModelFactory
+                    )
+                    val rolloverState by rolloverViewModel.uiState.collectAsStateWithLifecycle()
+
+                    LaunchedEffect(rolloverViewModel) {
+                        rolloverViewModel.effects.collect { effect ->
+                            when (effect) {
+                                is MonthlyReflectionEffect.RolloverCompleted -> {
+                                    viewModel.onIntent(
+                                        JournalIntent.NotifyRolloverCompleted(effect.targetMonth)
+                                    )
+                                    navController.popBackStack()
+                                }
+                            }
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.TopCenter
+                    ) {
+                        MonthlyReflectionScreen(
+                            uiState = rolloverState,
+                            onIntent = rolloverViewModel::onIntent,
+                            onNavigateBack = { navController.popBackStack() }
+                        )
+                    }
+                }
+
+                composable(ROUTE_ARCHIVE) { backStackEntry ->
+                    val archiveViewModel: ArchiveViewModel = viewModel(
+                        viewModelStoreOwner = backStackEntry,
+                        factory = archiveViewModelFactory
+                    )
+                    val archiveState by archiveViewModel.uiState.collectAsStateWithLifecycle()
+
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.TopCenter
+                    ) {
+                        ArchiveListScreen(
+                            uiState = archiveState,
+                            onSelectMonth = { selectedMonth ->
+                                navController.navigate(archiveMonthRoute(selectedMonth))
+                            },
+                            onNavigateBack = { navController.popBackStack() }
+                        )
+                    }
+                }
+
+                composable(
+                    route = ROUTE_ARCHIVE_MONTH,
+                    arguments = listOf(
+                        navArgument(ARG_ARCHIVE_YEAR_MONTH) {
+                            type = NavType.StringType
+                        }
+                    )
+                ) { backStackEntry ->
+                    val rawMonth = backStackEntry.arguments?.getString(ARG_ARCHIVE_YEAR_MONTH)
+                    val parsedMonth = remember(rawMonth) {
+                        rawMonth?.let { runCatching { YearMonth.parse(it) }.getOrNull() }
+                    }
+                    val archiveEntry = remember(backStackEntry) {
+                        runCatching { navController.getBackStackEntry(ROUTE_ARCHIVE) }
+                            .getOrDefault(backStackEntry)
+                    }
+                    val archiveViewModel: ArchiveViewModel = viewModel(
+                        viewModelStoreOwner = archiveEntry,
+                        factory = archiveViewModelFactory
+                    )
+                    val archiveState by archiveViewModel.uiState.collectAsStateWithLifecycle()
+
+                    LaunchedEffect(parsedMonth) {
+                        parsedMonth?.let {
+                            archiveViewModel.onIntent(ArchiveIntent.SelectMonth(it))
+                        }
+                    }
+
+                    if (parsedMonth != null) {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.TopCenter
+                        ) {
+                            ArchiveMonthScreen(
+                                yearMonth = parsedMonth,
+                                detail = archiveState.selectedMonthDetail,
+                                isLoading = archiveState.isLoadingDetail,
+                                onNavigateBack = { navController.popBackStack() }
+                            )
+                        }
+                    }
+                }
+
+                composable(ROUTE_SETTINGS) { backStackEntry ->
+                    val settingsViewModel: SettingsViewModel = viewModel(
+                        viewModelStoreOwner = backStackEntry,
+                        factory = settingsViewModelFactory
+                    )
+                    val settingsState by settingsViewModel.uiState.collectAsStateWithLifecycle()
+
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.TopCenter
+                    ) {
+                        SettingsScreen(
+                            uiState = settingsState,
+                            onIntent = settingsViewModel::onIntent,
+                            onNavigateBack = { navController.popBackStack() }
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    uiState.editingTask?.let { editingTask ->
+        TaskEditorBottomSheet(
+            task = editingTask,
+            onDismiss = { viewModel.onIntent(JournalIntent.DismissTaskEditor) },
+            onSave = { newTitle, targetDate ->
+                viewModel.onIntent(
+                    JournalIntent.SaveTaskEdits(
+                        taskId = editingTask.id,
+                        newTitle = newTitle,
+                        targetDate = targetDate
+                    )
+                )
+            },
+            onToggleCrossOut = {
+                viewModel.onIntent(JournalIntent.ToggleTaskCrossedOut(editingTask.id))
+            },
+            onDelete = {
+                viewModel.onIntent(JournalIntent.DeleteTask(editingTask.id))
+            }
+        )
+    }
+}

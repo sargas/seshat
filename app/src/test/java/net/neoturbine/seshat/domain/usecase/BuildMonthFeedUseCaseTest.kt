@@ -1,0 +1,106 @@
+package net.neoturbine.seshat.domain.usecase
+
+import net.neoturbine.seshat.domain.model.FeedOrdering
+import net.neoturbine.seshat.domain.model.Task
+import net.neoturbine.seshat.domain.model.TaskStatus
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
+
+class BuildMonthFeedUseCaseTest {
+
+    private val useCase = BuildMonthFeedUseCase()
+    private val nov2026 = YearMonth.of(2026, 11)
+
+    private fun task(
+        id: String,
+        loggedDate: LocalDate,
+        createdEpochSec: Long,
+        status: TaskStatus = TaskStatus.OPEN,
+        carryoverCount: Int = 0,
+        activeMonth: YearMonth = nov2026
+    ) = Task(
+        id = id,
+        title = "Task $id",
+        status = status,
+        loggedDate = loggedDate,
+        activeMonth = activeMonth,
+        carryoverCount = carryoverCount,
+        createdAt = Instant.ofEpochSecond(createdEpochSec)
+    )
+
+    @Test
+    fun `feed ordering sorts daily logs newest-first and omits empty days`() {
+        val tasks = listOf(
+            task("day20_early", LocalDate.of(2026, 11, 20), 100),
+            task("day20_late", LocalDate.of(2026, 11, 20), 200),
+            task("day27_first", LocalDate.of(2026, 11, 27), 300),
+            task("day27_second", LocalDate.of(2026, 11, 27), 400)
+        )
+
+        val feed = useCase(nov2026, tasks, FeedOrdering.NEWEST_FIRST)
+
+        assertEquals(
+            listOf(LocalDate.of(2026, 11, 27), LocalDate.of(2026, 11, 20)),
+            feed.dailyLogs.map { it.date }
+        )
+        assertEquals(
+            listOf("day27_second", "day27_first"),
+            feed.dailyLogs[0].tasks.map { it.id }
+        )
+        assertEquals(
+            listOf("day20_late", "day20_early"),
+            feed.dailyLogs[1].tasks.map { it.id }
+        )
+        assertTrue(feed.monthlySpread.isEmpty())
+        assertEquals(4, feed.openTaskCount)
+    }
+
+    @Test
+    fun `reflection ordering sorts daily logs oldest-first and monthly spread by carryover desc then loggedDate asc`() {
+        val tasks = listOf(
+            task("spread_1mo_later", LocalDate.of(2026, 10, 15), 10, carryoverCount = 1),
+            task("spread_1mo_earlier", LocalDate.of(2026, 10, 3), 20, carryoverCount = 1),
+            task("spread_3mo", LocalDate.of(2026, 8, 12), 30, carryoverCount = 3),
+            task("day27_first", LocalDate.of(2026, 11, 27), 300),
+            task("day27_second", LocalDate.of(2026, 11, 27), 400),
+            task("day22_only", LocalDate.of(2026, 11, 22), 150)
+        )
+
+        val feed = useCase(nov2026, tasks, FeedOrdering.OLDEST_FIRST)
+
+        assertEquals(
+            listOf("spread_3mo", "spread_1mo_earlier", "spread_1mo_later"),
+            feed.monthlySpread.map { it.id }
+        )
+        assertEquals(
+            listOf(LocalDate.of(2026, 11, 22), LocalDate.of(2026, 11, 27)),
+            feed.dailyLogs.map { it.date }
+        )
+        assertEquals(
+            listOf("day27_first", "day27_second"),
+            feed.dailyLogs[1].tasks.map { it.id }
+        )
+    }
+
+    @Test
+    fun `excludes migrated and other-month tasks and counts only open visible tasks`() {
+        val tasks = listOf(
+            task("open_daily", LocalDate.of(2026, 11, 27), 100, status = TaskStatus.OPEN),
+            task("done_daily", LocalDate.of(2026, 11, 27), 101, status = TaskStatus.DONE),
+            task("crossed_daily", LocalDate.of(2026, 11, 27), 102, status = TaskStatus.CROSSED_OUT),
+            task("migrated_row", LocalDate.of(2026, 11, 1), 103, status = TaskStatus.MIGRATED),
+            task("open_spread", LocalDate.of(2026, 10, 4), 104, status = TaskStatus.OPEN, carryoverCount = 1),
+            task("other_month", LocalDate.of(2026, 10, 29), 105, activeMonth = YearMonth.of(2026, 10))
+        )
+
+        val feed = useCase(nov2026, tasks, FeedOrdering.NEWEST_FIRST)
+
+        assertEquals(2, feed.openTaskCount)
+        assertEquals(3, feed.dailyLogs.single().tasks.size)
+        assertEquals(1, feed.monthlySpread.size)
+    }
+}

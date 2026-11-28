@@ -1,0 +1,540 @@
+package net.neoturbine.seshat.presentation.screens
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.FormatStrikethrough
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import net.neoturbine.seshat.R
+import net.neoturbine.seshat.presentation.components.EmptyJournalState
+import net.neoturbine.seshat.presentation.components.formatMonthHeader
+import net.neoturbine.seshat.presentation.components.formatMonthName
+import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionIntent
+import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionUiState
+import net.neoturbine.seshat.presentation.rollover.RolloverChoice
+import net.neoturbine.seshat.presentation.rollover.RolloverTriageItem
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+private val RolloverDateFormatter = DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
+
+@Composable
+fun MonthlyReflectionScreen(
+    uiState: MonthlyReflectionUiState,
+    onIntent: (MonthlyReflectionIntent) -> Unit,
+    onNavigateBack: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val targetMonthHeader = remember(uiState.targetYearMonth) {
+        formatMonthHeader(uiState.targetYearMonth)
+    }
+    val targetMonthName = remember(uiState.targetYearMonth) {
+        formatMonthName(uiState.targetYearMonth)
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .widthIn(max = 640.dp)
+            .imePadding()
+            .testTag("monthly_reflection_screen")
+    ) {
+        // Editorial top header showing only the target month this rollover prepares for
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 8.dp, end = 20.dp, top = 12.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(
+                onClick = onNavigateBack,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("rollover_back_button")
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                    contentDescription = stringResource(R.string.rollover_back_cd),
+                    tint = colorScheme.onSurface
+                )
+            }
+
+            Spacer(modifier = Modifier.width(4.dp))
+
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = targetMonthHeader,
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = colorScheme.onSurface,
+                    modifier = Modifier.testTag("rollover_month_header")
+                )
+                Text(
+                    text = stringResource(R.string.rollover_subtitle),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        HorizontalDivider(
+            thickness = 0.75.dp,
+            color = colorScheme.outlineVariant.copy(alpha = 0.6f)
+        )
+
+        when {
+            uiState.isLoading -> {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(
+                        color = colorScheme.primary,
+                        strokeWidth = 2.dp
+                    )
+                }
+            }
+
+            !uiState.isRolloverEligible -> {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    EmptyJournalState(
+                        title = stringResource(R.string.rollover_not_needed_title),
+                        body = stringResource(R.string.rollover_not_needed_body),
+                        modifier = Modifier.testTag("rollover_not_needed_state")
+                    )
+                }
+            }
+
+            uiState.items.isEmpty() -> {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    EmptyJournalState(
+                        title = stringResource(R.string.rollover_all_clear_title, targetMonthHeader),
+                        body = stringResource(R.string.rollover_all_clear_body),
+                        modifier = Modifier.testTag("rollover_all_clear_state")
+                    )
+                }
+            }
+
+            else -> {
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .testTag("rollover_checklist"),
+                    contentPadding = PaddingValues(
+                        start = 20.dp,
+                        end = 20.dp,
+                        top = 16.dp,
+                        bottom = 24.dp
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    item(key = "rollover_universal_nudge") {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = colorScheme.surfaceContainerLow,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("rollover_universal_nudge")
+                        ) {
+                            Text(
+                                text = stringResource(R.string.rollover_nudge),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
+                            )
+                        }
+                    }
+
+                    items(
+                        items = uiState.items,
+                        key = { item -> "rollover_item_${item.task.id}" }
+                    ) { item ->
+                        RolloverTriageCard(
+                            item = item,
+                            today = uiState.today,
+                            onSelectChoice = { choice ->
+                                onIntent(MonthlyReflectionIntent.SelectChoice(item.task.id, choice))
+                            },
+                            onRewordTextChanged = { text ->
+                                onIntent(MonthlyReflectionIntent.UpdateRewordText(item.task.id, text))
+                            }
+                        )
+                    }
+                }
+            }
+        }
+
+        // Sticky bottom commit bar
+        if (!uiState.isLoading && uiState.isRolloverEligible) {
+            Surface(
+                color = colorScheme.surface,
+                tonalElevation = 0.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    HorizontalDivider(
+                        thickness = 0.75.dp,
+                        color = colorScheme.outlineVariant.copy(alpha = 0.75f)
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        if (uiState.items.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = stringResource(
+                                        R.string.rollover_progress_count,
+                                        uiState.decidedCount,
+                                        uiState.items.size
+                                    ),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colorScheme.onSurface,
+                                    modifier = Modifier.testTag("rollover_progress_text")
+                                )
+                                Text(
+                                    text = stringResource(
+                                        R.string.rollover_tally_summary,
+                                        uiState.carryOverCount,
+                                        uiState.markDoneCount,
+                                        uiState.crossOutCount
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.testTag("rollover_tally_text")
+                                )
+                            }
+                        }
+
+                        Button(
+                            onClick = { onIntent(MonthlyReflectionIntent.CommitRollover) },
+                            enabled = uiState.canCommit,
+                            shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(vertical = 14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .minimumInteractiveComponentSize()
+                                .testTag("rollover_commit_button")
+                        ) {
+                            if (uiState.isCommitting) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    color = colorScheme.onPrimary,
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Text(
+                                    text = stringResource(R.string.rollover_commit_button, targetMonthName),
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RolloverTriageCard(
+    item: RolloverTriageItem,
+    today: LocalDate,
+    onSelectChoice: (RolloverChoice) -> Unit,
+    onRewordTextChanged: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val task = item.task
+    val loggedLabel = remember(task.loggedDate) {
+        task.loggedDate.format(RolloverDateFormatter)
+    }
+
+    val cardBorderColor = if (item.isValidDecision) {
+        colorScheme.primary.copy(alpha = 0.4f)
+    } else {
+        colorScheme.outlineVariant.copy(alpha = 0.85f)
+    }
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, cardBorderColor),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("rollover_card_${task.id}")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = task.title,
+                style = MaterialTheme.typography.bodyLarge.copy(
+                    fontWeight = FontWeight.Medium
+                ),
+                color = colorScheme.onSurface,
+                modifier = Modifier.testTag("rollover_task_title_${task.id}")
+            )
+
+            // Context pills: logged date, optional carryover history badge, optional target date
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.rollover_logged_date, loggedLabel),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colorScheme.onSurfaceVariant,
+                    modifier = Modifier.align(Alignment.CenterVertically)
+                )
+
+                if (task.carryoverCount >= 1) {
+                    val historyLabel = if (task.carryoverCount == 1) {
+                        stringResource(R.string.rollover_carryover_history_singular)
+                    } else {
+                        stringResource(R.string.rollover_carryover_history_plural, task.carryoverCount)
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.testTag("rollover_history_badge_${task.id}")
+                    ) {
+                        Text(
+                            text = historyLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+
+                task.targetDate?.let { targetDate ->
+                    RolloverTargetDatePill(targetDate = targetDate, today = today)
+                }
+            }
+
+            // Explicit 4-way decision controls
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                RolloverDecisionChip(
+                    label = stringResource(R.string.rollover_action_carry_over),
+                    icon = Icons.AutoMirrored.Outlined.ArrowForward,
+                    selected = item.selectedChoice == RolloverChoice.CARRY_OVER,
+                    onClick = { onSelectChoice(RolloverChoice.CARRY_OVER) },
+                    testTag = "rollover_choice_carry_${task.id}"
+                )
+                RolloverDecisionChip(
+                    label = stringResource(R.string.rollover_action_reword_carry),
+                    icon = Icons.Outlined.Edit,
+                    selected = item.selectedChoice == RolloverChoice.REWORD_AND_CARRY,
+                    onClick = { onSelectChoice(RolloverChoice.REWORD_AND_CARRY) },
+                    testTag = "rollover_choice_reword_${task.id}"
+                )
+                RolloverDecisionChip(
+                    label = stringResource(R.string.rollover_action_mark_done),
+                    icon = Icons.Outlined.Check,
+                    selected = item.selectedChoice == RolloverChoice.MARK_DONE,
+                    onClick = { onSelectChoice(RolloverChoice.MARK_DONE) },
+                    testTag = "rollover_choice_done_${task.id}"
+                )
+                RolloverDecisionChip(
+                    label = stringResource(R.string.rollover_action_cross_out),
+                    icon = Icons.Outlined.FormatStrikethrough,
+                    selected = item.selectedChoice == RolloverChoice.CROSS_OUT,
+                    onClick = { onSelectChoice(RolloverChoice.CROSS_OUT) },
+                    testTag = "rollover_choice_cross_${task.id}"
+                )
+            }
+
+            // Inline Reword & Carry editor
+            AnimatedVisibility(
+                visible = item.selectedChoice == RolloverChoice.REWORD_AND_CARRY,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    OutlinedTextField(
+                        value = item.rewordText,
+                        onValueChange = onRewordTextChanged,
+                        label = { Text(stringResource(R.string.rollover_reword_label)) },
+                        placeholder = { Text(stringResource(R.string.rollover_reword_placeholder)) },
+                        isError = item.isRewordBlankError,
+                        supportingText = {
+                            Text(
+                                text = if (item.isRewordBlankError) {
+                                    stringResource(R.string.rollover_reword_error_blank)
+                                } else {
+                                    stringResource(R.string.rollover_reword_helper)
+                                },
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                        },
+                        singleLine = false,
+                        maxLines = 3,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = colorScheme.primary,
+                            unfocusedBorderColor = colorScheme.outlineVariant,
+                            focusedContainerColor = colorScheme.surface,
+                            unfocusedContainerColor = colorScheme.surface
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("rollover_reword_input_${task.id}")
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RolloverDecisionChip(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
+    testTag: String
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium
+            )
+        },
+        leadingIcon = {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp)
+            )
+        },
+        shape = RoundedCornerShape(10.dp),
+        colors = FilterChipDefaults.filterChipColors(
+            selectedContainerColor = colorScheme.primaryContainer,
+            selectedLabelColor = colorScheme.onPrimaryContainer,
+            selectedLeadingIconColor = colorScheme.onPrimaryContainer,
+            containerColor = colorScheme.surface,
+            labelColor = colorScheme.onSurfaceVariant,
+            iconColor = colorScheme.onSurfaceVariant
+        ),
+        border = FilterChipDefaults.filterChipBorder(
+            enabled = true,
+            selected = selected,
+            borderColor = colorScheme.outlineVariant,
+            selectedBorderColor = colorScheme.primary.copy(alpha = 0.5f)
+        ),
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .testTag(testTag)
+    )
+}
+
+@Composable
+private fun RolloverTargetDatePill(
+    targetDate: LocalDate,
+    today: LocalDate
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val isApproaching = !targetDate.isAfter(today.plusDays(7))
+    val formatted = remember(targetDate) { targetDate.format(RolloverDateFormatter) }
+
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = if (isApproaching) colorScheme.tertiaryContainer else Color.Transparent,
+        border = if (isApproaching) null else BorderStroke(1.dp, colorScheme.outlineVariant)
+    ) {
+        Text(
+            text = stringResource(R.string.target_date_pill, formatted),
+            style = MaterialTheme.typography.labelSmall,
+            color = if (isApproaching) colorScheme.onTertiaryContainer else colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+        )
+    }
+}

@@ -1,0 +1,61 @@
+package net.neoturbine.seshat.presentation.journal
+
+import net.neoturbine.seshat.domain.model.MonthFeed
+import net.neoturbine.seshat.domain.model.Task
+import java.time.LocalDate
+import java.time.YearMonth
+
+data class JournalUiState(
+    val activeYearMonth: YearMonth,
+    val today: LocalDate,
+    val pendingRolloverTarget: YearMonth? = null,
+    val feed: MonthFeed,
+    val reflectionFeed: MonthFeed,
+    val captureText: String = "",
+    val editingTask: Task? = null,
+    val isLoading: Boolean = true
+) {
+    val hasPendingRollover: Boolean
+        get() = pendingRolloverTarget != null
+}
+
+sealed interface JournalIntent {
+    data class CaptureTextChanged(val value: String) : JournalIntent
+    data object SubmitCapture : JournalIntent
+    data class ToggleTaskDone(val taskId: String) : JournalIntent
+    data class ToggleTaskCrossedOut(val taskId: String) : JournalIntent
+    data class OpenTaskEditor(val taskId: String) : JournalIntent
+    data object DismissTaskEditor : JournalIntent
+    data class SaveTaskEdits(
+        val taskId: String,
+        val newTitle: String,
+        val targetDate: LocalDate?
+    ) : JournalIntent
+    data class DeleteTask(val taskId: String) : JournalIntent
+    data class PerformUndo(val action: UndoAction) : JournalIntent
+    data object RefreshClock : JournalIntent
+    data class NotifyRolloverCompleted(val targetMonth: YearMonth) : JournalIntent
+}
+
+enum class SnackbarKind {
+    TASK_DONE,
+    TASK_REOPENED,
+    TASK_CROSSED_OUT,
+    TASK_RESTORED,
+    TASK_DELETED
+}
+
+sealed interface UndoAction {
+    data class RestoreTask(val snapshot: Task) : UndoAction
+}
+
+sealed interface JournalEffect {
+    data class ShowUndoSnackbar(
+        val kind: SnackbarKind,
+        val undoAction: UndoAction
+    ) : JournalEffect
+
+    data class ShowRolloverCompletedSnackbar(
+        val targetMonth: YearMonth
+    ) : JournalEffect
+}

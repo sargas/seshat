@@ -1,11 +1,100 @@
-<div align="center">
+# Seshat
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+**Seshat** is a calm, local-first Android rolling monthly bullet journal built with Kotlin, Jetpack Compose, Material 3, Room, and Jetpack DataStore. It preserves the tactile rhythm and healthy gravity of a paper bullet journal—always capturing into Today, flipping between newest-first daytime capture and oldest-to-newest reflection, keeping resolved tasks softly visible without visual noise, and treating missed days with zero guilt.
 
-  <h1>Built with AI Studio</h2>
+---
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+## Architecture & Project Structure
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+Seshat uses **Decoupled MVI + Ports & Adapters (Hexagonal / Clean Architecture)**, enforced automatically in CI/local test runs via **Konsist** (`ArchitectureKonsistTest`).
 
-</div>
+```text
+app/src/main/java/net/neoturbine/seshat/
+├── domain/          # Pure Kotlin ONLY — zero Android, Room, DataStore, or Compose imports
+│   ├── model/       # Immutable entities (Task, TaskStatus, MonthFeed, RolloverDecision, ArchivedMonthSummary/Detail, ThemePreference, DisplayPreferences, JournalStats)
+│   ├── port/        # Outbound interfaces (TaskRepository, JournalPreferencesRepository, ClockProvider)
+│   └── usecase/     # Pure business rules (BuildMonthFeedUseCase, BuildRolloverQueueUseCase, ExecuteMonthlyReflectionUseCase, BuildArchiveUseCase)
+├── data/            # Android persistence adapters implementing domain ports
+│   ├── local/       # Room single-table TaskEntity, TaskDao (@Transaction rollover, archive & stats queries), SeshatDatabase, mappers
+│   └── repository/  # RoomTaskRepository, DataStorePreferencesRepository
+├── presentation/    # Jetpack Compose MVI UI depending strictly on domain
+│   ├── journal/     # JournalContract, JournalViewModel (feed, reflection, rollover detection)
+│   ├── rollover/    # MonthlyReflectionContract, MonthlyReflectionViewModel (scrollable triage & atomic commit)
+│   ├── archive/     # ArchiveContract, ArchiveViewModel (closed months list & read-only snapshot viewer)
+│   ├── settings/    # SettingsContract, SettingsViewModel (theme mode, Dynamic Color & local durability stats)
+│   ├── components/  # Stateless composables (TaskRow, ArchiveTaskRow, QuickCaptureBar, RolloverBanner, JournalHeaderMenu, TaskEditorBottomSheet)
+│   ├── screens/     # FeedScreen, DailyReflectionScreen, MonthlyReflectionScreen, ArchiveListScreen, ArchiveMonthScreen, SettingsScreen
+│   └── SeshatApp.kt # Conditional M3 NavigationBar shell + SnackbarHost + NavHost + ON_RESUME clock refresh
+├── ui/theme/        # Warm Paper & Ink M3 Light/Dark schemes, SeshatExtendedColors calibrated ink tokens & bundled typography
+└── app/             # Composition root (SeshatApplication, SeshatContainer) wiring adapters to UI
+```
+
+### Persistence Schema (`tasks` table) & Backup Durability
+A single Room table models both **Daily Logs** (`carryover_count == 0`) and the **Monthly Spread** (`carryover_count >= 1`), storing append-only monthly rollover snapshots (`MIGRATED` status + `origin_task_id` + `carryover_count + 1`) for immutable Past Months Archive pages and future v2 plain-text sync adapters. Device durability in v1 relies on **Android Auto Backup** and device-to-device transfer (`backup_rules.xml` & `data_extraction_rules.xml`), configured to include the full SQLite database directory (covering Room WAL/SHM journal files alongside `seshat.db`) and Jetpack DataStore preferences.
+
+---
+
+## Coding Guidelines
+
+1. **Strict Layer Boundaries (Enforced by Konsist)**:
+   - `domain` must remain **100% pure Kotlin** (`kotlin.*`, `java.time.*`, `kotlinx.coroutines.*` only). Never import `android.*`, `androidx.*`, Room, DataStore, or Compose into `domain`.
+   - `data` may depend only on `domain` (never `presentation`). All Room `@Entity` and `@Dao` classes belong strictly inside `data.local`.
+   - `presentation` may depend only on `domain` and `ui.theme` (never `data`, `androidx.room.*`, or `androidx.datastore.*`).
+   - Only `app` (Composition Root) wires concrete `data` implementations into `presentation` factories.
+2. **MVI Unidirectional Data Flow**:
+   - Every screen observes a single immutable `StateFlow<UiState>` via `collectAsStateWithLifecycle()`.
+   - User interactions are modeled as discrete sealed `Intent` types dispatched through `onIntent(...)`.
+   - One-off UI events (e.g., Undo snackbars, rollover completion navigation/toast) are emitted via `SharedFlow<Effect>`, never stored as sticky flags in `UiState`.
+   - `ViewModel` classes must never expose public `MutableStateFlow` or `MutableSharedFlow` properties.
+3. **Visual Subtlety & Material 3 Rules**:
+   - Never hardcode hex colors inside composables; consume `MaterialTheme.colorScheme` and `SeshatThemeTokens.extendedColors` defined in `ui/theme/Color.kt` and `Theme.kt`.
+   - `DONE` (`x`) and `CROSSED_OUT` (`•`) rows intentionally share identical calibrated faded ink (`SeshatThemeTokens.extendedColors.resolvedInk` — tuned separately for Archival Parchment daylight legibility, Evening Desk OLED contrast, and Material You Dynamic Color) with strikethrough so resolved items recede softly and never compete with `OPEN` bullets.
+   - In the read-only Past Months Archive, `MIGRATED` rows render with a classic right chevron (`>`) in the same calibrated `resolvedInk` **without strikethrough**, keeping carried-forward history distinct from completed and crossed-out entries.
+   - Optional target-date pills (`by MMM d`) use neutral `outlineVariant` borders by default and shift to muted `tertiaryContainer` / `onTertiaryContainer` only when open and within 7 days of the target date.
+   - All interactive controls must preserve a minimum `48dp × 48dp` touch target (`minimumInteractiveComponentSize()`), meaningful `contentDescription` semantics, and stable `Modifier.testTag(...)` identifiers.
+4. **Modern Android First (Zero Legacy Shims)**:
+   - Targets modern Pixel Android (`minSdk = 35`, `compileSdk = 36`, `targetSdk = 36`) using native `java.time` (`LocalDate`, `YearMonth`, `Instant`) and native Material You dynamic color APIs without desugaring or legacy version branches.
+   - Keep Gradle dependencies minimal—actively remove any unused dependencies rather than leaving them commented out.
+5. **Testing Conventions**:
+   - Run all verification locally via `gradle :app:testDebugUnitTest` (JUnit 4, Konsist, `kotlinx-coroutines-test`, Room in-memory + Robolectric, Compose UI test).
+   - Inject `ClockProvider` for all date/time logic so day boundaries, 7-day deadline shifts, and month rollovers remain deterministic under test.
+
+---
+
+## Delivery Milestones
+
+### Milestone 1: Usable Core Feed *(Implemented)*
+- Clean Gradle project (`minSdk = 35`, zero unused dependencies), Room 11-column schema, Jetpack DataStore preferences, Warm Paper & Ink editorial theme with bundled local fonts (`Newsreader`, `Plus Jakarta Sans`, `JetBrains Mono`), custom minimalist adaptive launcher icon, and pure-Kotlin domain/MVI architecture enforced by Konsist.
+- **Feed Tab (Newest-First)**: Editorial active-month header with open-task counter, persistent plain-text Quick-Capture Bar directly below the header, Daily Log sections grouped newest-first (omitting empty days), and carried-over Monthly Spread section below.
+- **Daily Reflection Tab (Oldest-to-Newest)**: Opens directly at the top of the carried-over Monthly Spread followed by Daily Logs ascending down to Today, with in-place task actions.
+- **Task Lifecycle & Editing**: `OPEN` (`•`), `DONE` (`x`), and `CROSSED_OUT` (`•`) toggles with unified faded strikethrough styling, Undo snackbar, long-press / overflow contextual menu, and clean Material 3 Modal Bottom Sheet editor with UTC Material 3 DatePicker for optional target dates.
+- **Automated Verification**: Konsist architecture guardrails, pure-Kotlin domain & ViewModel unit tests, Room in-memory DAO tests, and Robolectric Compose UI tests.
+
+### Milestone 2: Monthly Rollover & Archive *(Implemented)*
+- **Month-Change Detection & Guilt-Free Banner**: Automatically detects `YearMonth.now() > activeYearMonth` (including foreground `ON_RESUME` clock refresh) and surfaces a calm top-of-feed banner naming only the new month (`"<Month> is here — Start Rollover"`) without blocking quick capture or calling out missed months. A single header overflow menu (`⋮`) houses **Past Months Archive** (always available) and **Monthly Reflection** (when a new calendar month has started).
+- **Monthly Reflection (Rollover Gate)**: Full-screen scrollable checklist ordered oldest-to-newest with a target-month-only header, universal low-pressure `"Carry forward as-is, reword into a smaller next step, or drop (cross out)?"` nudge, carryover history badges (`>= 1` month), explicit per-item decisions (**Carry over**, **Reword & carry** with inline editor preserving original archival wording, **Mark done**, **Cross out**), zero-open-tasks fast path, and an atomic Room `@Transaction` commit bar at the bottom using the append-only snapshot model (`MIGRATED` + `origin_task_id` + `carryover_count + 1`).
+- **Multi-Month Gaps & Year Boundaries**: Advances directly across 2+ skipped calendar months (e.g., Sep → Dec) and year boundaries (Dec → Jan) in a single pass with zero empty intermediate months.
+- **Read-Only Past Months Archive**: Lists closed `YearMonth` snapshots in reverse chronological order with summary counts (`done · carried · dropped`) and opens a strictly read-only month view rendering `DONE` (`x` strikethrough), `CROSSED_OUT` (`•` strikethrough), and `MIGRATED` (`>` faded, no strikethrough).
+- **Automated Verification**: Pure-Kotlin domain unit tests covering multi-month gaps, empty/all-resolved months, year boundaries, reword history preservation, and early-rollover guards; ViewModel unit tests; Room transactional DAO Robolectric tests; Compose UI Robolectric tests; and Konsist architecture verification.
+
+### Milestone 3: Durability & Visual Polish *(Implemented)*
+- **Settings & Appearance Preferences**: Full-screen **Settings** route accessible from the header overflow menu (`⋮`) with DataStore-persisted **System / Light / Dark** theme mode selection, reactive edge-to-edge system bar icon contrast syncing, a **Material You Dynamic Color** toggle, an inline **Live Ink Preview** card showing open vs. resolved contrast in real time, and an editorial **Data & Backup** status card summarizing local entries and archived months.
+- **Calibrated Light & Dark Contrast Tokens**: Replaced the single flat `0.36f` alpha with dedicated `SeshatExtendedColors` tokens (`resolvedInk`, `resolvedOutline`, `resolvedContainer`, `mutedActionIcon`) calibrated separately for *Archival Parchment* daylight scanning (`#8C857A`), *Evening Desk* OLED legibility (`#6E6960`), and Material You Dynamic Color palettes across active rows and Past Months Archive views.
+- **Android Auto Backup Hardening**: Audited and updated `backup_rules.xml` and `data_extraction_rules.xml` (`cloud-backup` and `device-transfer`) to back up the full SQLite database directory (ensuring Room WAL/SHM journals stay consistent with `seshat.db`) alongside Jetpack DataStore preferences. Manual JSON export/import was intentionally omitted for v1 in favor of Android Auto Backup, with plain-text two-way sync deferred to the v2 backlog.
+- **Automated Verification**: ViewModel unit tests (`SettingsViewModelTest`), Room journal-stats DAO Robolectric tests, Compose UI Robolectric tests covering Settings navigation and live preference toggles, and Konsist architecture verification.
+
+---
+
+## Future / v2 Backlog *(Post-Usage Validation)*
+
+Only pursue after daily v1 usage validates real need:
+
+- Two-way sync with human-readable plain-text files compatible with **Obsidian** (`.md`) or **Emacs Org-mode** (`.org`).
+- Home-screen widget via Jetpack Glance (open count, quick-add trigger, recent open items).
+- Single gentle daily review nudge (optional morning notification to prompt top-down reflection on non-commute days).
+- Fixed, lightweight context tags (e.g., `Home`, `Errand`, `Quick`, `Deep`) for filtering the Monthly Spread on weekends.
+- Optional Wear OS quick voice-capture tile or companion sync.
+- Cross Out vs. Delete UX refinement and optional visual distinction controls.
+- Tablet / large-screen adaptive layouts and Wear OS / smartwatch UIs.
+- Lightweight inline natural-language date parsing during quick capture (e.g., `"by Friday"`).
+- Custom monochrome Seshat launcher icon illustration refinement.

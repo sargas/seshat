@@ -1,0 +1,406 @@
+package net.neoturbine.seshat.presentation
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToKey
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
+import net.neoturbine.seshat.domain.model.DisplayPreferences
+import net.neoturbine.seshat.domain.model.Task
+import net.neoturbine.seshat.domain.model.TaskStatus
+import net.neoturbine.seshat.domain.model.ThemePreference
+import net.neoturbine.seshat.domain.port.ClockProvider
+import net.neoturbine.seshat.domain.port.JournalPreferencesRepository
+import net.neoturbine.seshat.domain.port.TaskRepository
+import net.neoturbine.seshat.domain.usecase.BuildArchiveUseCase
+import net.neoturbine.seshat.domain.usecase.BuildMonthFeedUseCase
+import net.neoturbine.seshat.domain.usecase.BuildRolloverQueueUseCase
+import net.neoturbine.seshat.domain.usecase.ExecuteMonthlyReflectionUseCase
+import net.neoturbine.seshat.presentation.archive.ArchiveViewModel
+import net.neoturbine.seshat.presentation.journal.JournalViewModel
+import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionViewModel
+import net.neoturbine.seshat.presentation.settings.SettingsViewModel
+import net.neoturbine.seshat.ui.theme.SeshatTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class SeshatUiRobolectricTest {
+
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    private class TestHarness(
+        initialActiveMonth: YearMonth = YearMonth.of(2026, 11),
+        today: LocalDate = LocalDate.of(2026, 11, 27),
+        initialTasks: List<Task> = emptyList()
+    ) {
+        val store = MutableStateFlow(initialTasks.associateBy { it.id })
+        val month = MutableStateFlow(initialActiveMonth)
+        val displayPrefs = MutableStateFlow(DisplayPreferences())
+        private var nextId = 1
+
+        val taskRepo: TaskRepository = object : TaskRepository {
+            override fun observeActiveMonthTasks(activeMonth: YearMonth): Flow<List<Task>> =
+                store.map { it.values.filter { t -> t.activeMonth == activeMonth && t.status != TaskStatus.MIGRATED } }
+
+            override suspend fun getActiveMonthTasks(activeMonth: YearMonth): List<Task> =
+                store.value.values.filter { it.activeMonth == activeMonth && it.status != TaskStatus.MIGRATED }
+
+            override suspend fun getTaskById(id: String): Task? = store.value[id]
+
+            override suspend fun upsertTask(task: Task) {
+                store.value = store.value + (task.id to task)
+            }
+
+            override suspend fun deleteTask(id: String) {
+                store.value = store.value - id
+            }
+
+            override suspend fun applyRollover(
+                updatedClosingTasks: List<Task>,
+                insertedTargetTasks: List<Task>
+            ) {
+                val next = store.value.toMutableMap()
+                updatedClosingTasks.forEach { next[it.id] = it }
+                insertedTargetTasks.forEach { next[it.id] = it }
+                store.value = next
+            }
+
+            override fun observeClosedMonthsTasks(beforeMonth: YearMonth): Flow<List<Task>> =
+                store.map { it.values.filter { t -> t.activeMonth.isBefore(beforeMonth) } }
+
+            override fun observeAllTasksForMonth(yearMonth: YearMonth): Flow<List<Task>> =
+                store.map { it.values.filter { t -> t.activeMonth == yearMonth } }
+
+            override fun observeTotalTaskCount(): Flow<Int> = store.map { it.size }
+
+            override fun observeArchivedMonthCount(beforeMonth: YearMonth): Flow<Int> =
+                store.map { map ->
+                    map.values.filter { it.activeMonth.isBefore(beforeMonth) }
+                        .map { it.activeMonth }
+                        .distinct()
+                        .size
+                }
+        }
+
+        val prefsRepo: JournalPreferencesRepository = object : JournalPreferencesRepository {
+            override fun observeActiveYearMonth(): Flow<YearMonth> = month
+            override suspend fun setActiveYearMonth(yearMonth: YearMonth) {
+                month.value = yearMonth
+            }
+
+            override fun observeDisplayPreferences(): Flow<DisplayPreferences> = displayPrefs
+            override suspend fun setThemePreference(preference: ThemePreference) {
+                displayPrefs.value = displayPrefs.value.copy(themePreference = preference)
+            }
+
+            override suspend fun setDynamicColor(enabled: Boolean) {
+                displayPrefs.value = displayPrefs.value.copy(dynamicColor = enabled)
+            }
+        }
+
+        val clock: ClockProvider = object : ClockProvider {
+            override fun today(): LocalDate = today
+            override fun currentYearMonth(): YearMonth = YearMonth.from(today)
+            override fun now(): Instant = Instant.parse("2026-12-01T18:00:00Z")
+        }
+
+        val journalViewModel = JournalViewModel(
+            taskRepository = taskRepo,
+            preferencesRepository = prefsRepo,
+            buildMonthFeedUseCase = BuildMonthFeedUseCase(),
+            clockProvider = clock,
+            idGenerator = { "ui-${nextId++}" }
+        )
+
+        val rolloverFactory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                val queueUseCase = BuildRolloverQueueUseCase()
+                val executeUseCase = ExecuteMonthlyReflectionUseCase(
+                    taskRepository = taskRepo,
+                    preferencesRepository = prefsRepo,
+                    buildRolloverQueueUseCase = queueUseCase,
+                    clockProvider = clock,
+                    idGenerator = { "carried-${nextId++}" }
+                )
+                return MonthlyReflectionViewModel(
+                    taskRepository = taskRepo,
+                    preferencesRepository = prefsRepo,
+                    buildRolloverQueueUseCase = queueUseCase,
+                    executeMonthlyReflectionUseCase = executeUseCase,
+                    clockProvider = clock
+                ) as T
+            }
+        }
+
+        val archiveFactory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                return ArchiveViewModel(
+                    taskRepository = taskRepo,
+                    preferencesRepository = prefsRepo,
+                    buildArchiveUseCase = BuildArchiveUseCase(),
+                    clockProvider = clock
+                ) as T
+            }
+        }
+
+        val settingsFactory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                return SettingsViewModel(
+                    preferencesRepository = prefsRepo,
+                    taskRepository = taskRepo
+                ) as T
+            }
+        }
+    }
+
+    @Test
+    fun `quick capture toggle done edit in bottom sheet and switch to reflection tab`() {
+        val harness = TestHarness()
+
+        composeTestRule.setContent {
+            SeshatTheme {
+                SeshatApp(
+                    viewModel = harness.journalViewModel,
+                    monthlyReflectionViewModelFactory = harness.rolloverFactory,
+                    archiveViewModelFactory = harness.archiveFactory,
+                    settingsViewModelFactory = harness.settingsFactory
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // 1. Clean empty state on launch & no rollover banner during active month
+        composeTestRule.onNodeWithTag("feed_empty_state").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("feed_open_count").assertTextContains("0 open")
+        composeTestRule.onNodeWithTag("rollover_banner").assertDoesNotExist()
+
+        // 2. Quick capture plain text
+        composeTestRule.onNodeWithTag("quick_capture_input").performTextInput("Buy espresso beans")
+        composeTestRule.onNodeWithTag("quick_capture_submit_button").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("task_title_ui-1", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText("Buy espresso beans").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("feed_open_count").assertTextContains("1 open")
+
+        // 3. Toggle done via bullet glyph -> shows x glyph and 0 open
+        composeTestRule.onNodeWithTag("task_glyph_ui-1").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("feed_open_count").assertTextContains("0 open")
+
+        // 4. Tap row to edit title via bottom sheet
+        composeTestRule.onNodeWithTag("task_row_ui-1").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("editor_title_input").performTextClearance()
+        composeTestRule.onNodeWithTag("editor_title_input").performTextInput("Buy light-roast beans")
+        composeTestRule.onNodeWithTag("editor_save_button").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Buy light-roast beans").assertIsDisplayed()
+
+        // 5. Switch to Daily Reflection tab and return via Feed tab
+        composeTestRule.onNodeWithTag("nav_tab_reflection").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("reflection_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Buy light-roast beans").assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("nav_tab_feed").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("feed_screen").assertIsDisplayed()
+    }
+
+    @Test
+    fun `guilt-free rollover banner checklist triage reword commit and read-only archive viewer`() {
+        val nov = YearMonth.of(2026, 11)
+        val harness = TestHarness(
+            initialActiveMonth = nov,
+            today = LocalDate.of(2026, 12, 2),
+            initialTasks = listOf(
+                Task(
+                    id = "nov-open-1",
+                    title = "Update LinkedIn",
+                    status = TaskStatus.OPEN,
+                    loggedDate = LocalDate.of(2026, 11, 5),
+                    activeMonth = nov,
+                    createdAt = Instant.ofEpochMilli(100L)
+                ),
+                Task(
+                    id = "nov-open-2",
+                    title = "Schedule emissions test",
+                    status = TaskStatus.OPEN,
+                    loggedDate = LocalDate.of(2026, 11, 14),
+                    activeMonth = nov,
+                    createdAt = Instant.ofEpochMilli(200L)
+                )
+            )
+        )
+
+        composeTestRule.setContent {
+            SeshatTheme {
+                SeshatApp(
+                    viewModel = harness.journalViewModel,
+                    monthlyReflectionViewModelFactory = harness.rolloverFactory,
+                    archiveViewModelFactory = harness.archiveFactory,
+                    settingsViewModelFactory = harness.settingsFactory
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // 1. Guilt-free rollover banner appears naming only December
+        composeTestRule.onNodeWithTag("rollover_banner").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("rollover_banner_title", useUnmergedTree = true)
+            .assertTextContains("December is here")
+
+        // 2. Tap banner -> opens Monthly Reflection screen titled solely with December 2026
+        composeTestRule.onNodeWithTag("rollover_banner").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("monthly_reflection_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("rollover_month_header").assertTextContains("December 2026")
+        composeTestRule.onNodeWithTag("rollover_commit_button").assertIsNotEnabled()
+
+        // 3. Reword & Carry first task; Mark Done second task
+        composeTestRule.onNodeWithTag("rollover_choice_reword_nov-open-1").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("rollover_reword_input_nov-open-1").performTextClearance()
+        composeTestRule.onNodeWithTag("rollover_reword_input_nov-open-1")
+            .performTextInput("Draft 3 bullet points for current role")
+
+        composeTestRule.onNodeWithTag("rollover_checklist")
+            .performScrollToKey("rollover_item_nov-open-2")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("rollover_choice_done_nov-open-2").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("rollover_commit_button").assertIsEnabled()
+        composeTestRule.onNodeWithTag("rollover_commit_button").performClick()
+        composeTestRule.waitForIdle()
+
+        // 4. Feed advances to December 2026 seeded with carried-over Monthly Spread item
+        composeTestRule.onNodeWithTag("feed_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("feed_month_header").assertTextContains("December 2026")
+        composeTestRule.onNodeWithTag("rollover_banner").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("feed_monthly_spread_header").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Draft 3 bullet points for current role").assertIsDisplayed()
+
+        // 5. Open single overflow menu -> Past Months Archive -> November 2026
+        composeTestRule.onNodeWithTag("header_overflow_menu_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("menu_monthly_reflection").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("menu_past_months_archive").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("archive_list_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("archive_month_card_2026-11").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("archive_month_card_2026-11").performClick()
+        composeTestRule.waitForIdle()
+
+        // 6. Read-only archive shows original un-reworded wording with '>' glyph & completed 'x' glyph
+        composeTestRule.onNodeWithTag("archive_month_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("archive_detail_month_header").assertTextContains("November 2026")
+        composeTestRule.onNodeWithText("Update LinkedIn").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("archive_task_glyph_nov-open-1", useUnmergedTree = true)
+            .assertTextContains(">")
+        composeTestRule.onNodeWithTag("archive_task_glyph_nov-open-2", useUnmergedTree = true)
+            .assertTextContains("x")
+    }
+
+    @Test
+    fun `navigates to settings toggles theme and dynamic color and shows live preview and backup stats`() {
+        val nov = YearMonth.of(2026, 11)
+        val dec = YearMonth.of(2026, 12)
+        val harness = TestHarness(
+            initialActiveMonth = dec,
+            today = LocalDate.of(2026, 12, 4),
+            initialTasks = listOf(
+                Task(
+                    id = "nov-done-1",
+                    title = "Archived task",
+                    status = TaskStatus.DONE,
+                    loggedDate = LocalDate.of(2026, 11, 10),
+                    activeMonth = nov,
+                    createdAt = Instant.ofEpochMilli(100L)
+                ),
+                Task(
+                    id = "dec-open-1",
+                    title = "Current task",
+                    status = TaskStatus.OPEN,
+                    loggedDate = LocalDate.of(2026, 12, 4),
+                    activeMonth = dec,
+                    createdAt = Instant.ofEpochMilli(200L)
+                )
+            )
+        )
+
+        composeTestRule.setContent {
+            SeshatTheme {
+                SeshatApp(
+                    viewModel = harness.journalViewModel,
+                    monthlyReflectionViewModelFactory = harness.rolloverFactory,
+                    archiveViewModelFactory = harness.archiveFactory,
+                    settingsViewModelFactory = harness.settingsFactory
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // 1. Open overflow menu -> Settings
+        composeTestRule.onNodeWithTag("header_overflow_menu_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("menu_settings").performClick()
+        composeTestRule.waitForIdle()
+
+        // 2. Settings screen renders Appearance, Live Ink Preview, and Auto Backup stats
+        composeTestRule.onNodeWithTag("settings_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_live_preview_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_preview_palette_label")
+            .assertTextContains("Warm Paper & Ink")
+
+        // 3. Switch Theme to Dark and enable Dynamic Color
+        composeTestRule.onNodeWithTag("settings_theme_dark").performClick()
+        composeTestRule.onNodeWithTag("settings_dynamic_color_switch").performClick()
+        composeTestRule.waitForIdle()
+
+        assertEquals(ThemePreference.DARK, harness.displayPrefs.value.themePreference)
+        assertTrue(harness.displayPrefs.value.dynamicColor)
+        composeTestRule.onNodeWithTag("settings_preview_palette_label")
+            .assertTextContains("Material You")
+
+        // 4. Scroll to Data & Backup section and verify local journal stats
+        composeTestRule.onNodeWithTag("settings_list").performScrollToKey("section_durability")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_journal_stats")
+            .assertTextContains("2 entries · 1 archived month")
+
+        // 5. Navigate back to Feed
+        composeTestRule.onNodeWithTag("settings_back_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("feed_screen").assertIsDisplayed()
+    }
+}
