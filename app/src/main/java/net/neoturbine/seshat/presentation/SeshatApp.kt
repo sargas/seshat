@@ -282,7 +282,6 @@ fun SeshatApp(
                         DailyReflectionScreen(
                             uiState = uiState,
                             onIntent = viewModel::onIntent,
-                            onOpenRollover = navigateToRollover,
                             onOpenArchive = navigateToArchive,
                             onOpenSettings = navigateToSettings
                         )

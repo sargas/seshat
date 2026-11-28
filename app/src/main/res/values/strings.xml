@@ -64,7 +64,6 @@
     <!-- Header Overflow Menu -->
     <string name="header_more_options_cd">Journal options</string>
     <string name="menu_past_months_archive">Past Months Archive</string>
-    <string name="menu_monthly_reflection">Monthly Reflection</string>
 
     <!-- Rollover Banner (Guilt-Free: target month only) -->
     <string name="rollover_banner_title">%1$s is here</string>
@@ -74,18 +73,19 @@
     <!-- Monthly Reflection (Rollover Gate) -->
     <string name="rollover_subtitle">Monthly Reflection</string>
     <string name="rollover_back_cd">Navigate back</string>
-    <string name="rollover_nudge">Carry forward as-is, reword into a smaller next step, or drop (cross out)?</string>
+    <string name="rollover_nudge">Carry forward as-is, edit into a smaller next step, or drop (cross out)?</string>
     <string name="rollover_logged_date">Logged %1$s</string>
     <string name="rollover_carryover_history_singular">Carried over 1 month</string>
     <string name="rollover_carryover_history_plural">Carried over %1$d months</string>
     <string name="rollover_action_carry_over">Carry over</string>
-    <string name="rollover_action_reword_carry">Reword &amp; carry</string>
+    <string name="rollover_action_edit_carry">Edit &amp; carry</string>
     <string name="rollover_action_mark_done">Mark done</string>
     <string name="rollover_action_cross_out">Cross out</string>
-    <string name="rollover_reword_label">Reword next step</string>
-    <string name="rollover_reword_placeholder">Write a smaller, concrete next step</string>
-    <string name="rollover_reword_helper">Original wording stays preserved in archive.</string>
-    <string name="rollover_reword_error_blank">Enter a task title to carry forward</string>
+    <string name="rollover_edit_label">Task</string>
+    <string name="rollover_edit_placeholder">Write a smaller, concrete next step</string>
+    <string name="rollover_edit_helper">Original entry stays preserved in archive.</string>
+    <string name="rollover_edit_error_blank">Enter a task title to carry forward</string>
+    <string name="rollover_edit_target_date_label">Target date (optional)</string>
     <string name="rollover_progress_count">%1$d of %2$d decided</string>
     <string name="rollover_tally_summary">%1$d carry · %2$d done · %3$d cross out</string>
     <string name="rollover_commit_button">Complete %1$s Rollover</string>

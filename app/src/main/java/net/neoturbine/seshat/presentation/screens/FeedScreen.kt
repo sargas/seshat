@@ -101,9 +101,7 @@ fun FeedScreen(
                 Spacer(modifier = Modifier.width(2.dp))
 
                 JournalHeaderOverflowMenu(
-                    hasPendingRollover = uiState.hasPendingRollover,
                     onOpenArchive = onOpenArchive,
-                    onOpenRollover = onOpenRollover,
                     onOpenSettings = onOpenSettings
                 )
             }

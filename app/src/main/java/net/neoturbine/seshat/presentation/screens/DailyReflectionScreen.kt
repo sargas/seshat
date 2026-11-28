@@ -35,7 +35,6 @@ import net.neoturbine.seshat.presentation.journal.JournalUiState
 fun DailyReflectionScreen(
     uiState: JournalUiState,
     onIntent: (JournalIntent) -> Unit,
-    onOpenRollover: () -> Unit,
     onOpenArchive: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
@@ -75,9 +74,7 @@ fun DailyReflectionScreen(
             }
 
             JournalHeaderOverflowMenu(
-                hasPendingRollover = uiState.hasPendingRollover,
                 onOpenArchive = onOpenArchive,
-                onOpenRollover = onOpenRollover,
                 onOpenSettings = onOpenSettings
             )
         }

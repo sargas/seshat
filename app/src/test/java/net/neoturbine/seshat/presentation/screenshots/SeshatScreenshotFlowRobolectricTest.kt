@@ -153,8 +153,8 @@ class SeshatScreenshotFlowRobolectricTest {
             seq = 3,
             section = sectionEmpty,
             stepKey = "overflow_menu_active_month",
-            title = "Overflow Menu — Active Month",
-            description = "Header menu mid-month exposes Past Months Archive and Settings while hiding Monthly Reflection."
+            title = "Overflow Menu — Archive & Settings",
+            description = "Header menu stays calm and minimal, housing only Past Months Archive and Settings."
         )
 
         composeTestRule.onNodeWithTag("menu_past_months_archive").performClick()
@@ -307,45 +307,50 @@ class SeshatScreenshotFlowRobolectricTest {
             description = "Clock jumped to Nov 3, 2026: calm banner appears without blocking quick capture or shaming overdue items."
         )
 
-        // Overflow menu while rollover is pending now includes Monthly Reflection
-        composeTestRule.onNodeWithTag("header_overflow_menu_button").performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("menu_monthly_reflection").assertIsDisplayed()
-        snap(
-            seq = 12,
-            section = sectionFirstRollover,
-            stepKey = "overflow_menu_pending_rollover",
-            title = "Overflow Menu — Pending Rollover",
-            description = "Monthly Reflection entry dynamically appears in the header menu when a new calendar month begins."
-        )
-
-        // Enter Monthly Reflection screen
-        composeTestRule.onNodeWithTag("menu_monthly_reflection").performClick()
+        // Enter Monthly Reflection directly via the gentle rollover banner (not in overflow menu)
+        composeTestRule.onNodeWithTag("rollover_banner").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("monthly_reflection_screen").assertIsDisplayed()
         composeTestRule.onNodeWithTag("rollover_month_header").assertTextContains("November 2026")
         composeTestRule.onNodeWithTag("rollover_commit_button").assertIsNotEnabled()
         snap(
-            seq = 13,
+            seq = 12,
             section = sectionFirstRollover,
             stepKey = "monthly_reflection_undecided",
             title = "Monthly Reflection — Undecided Queue",
             description = "Target-month header ('November 2026'), universal nudge, and 3 open October tasks awaiting explicit decisions."
         )
 
-        // Triage all 3 tasks: Reword & Carry (task-2), Carry Over (task-4), Mark Done (task-1)
+        // Triage all 3 tasks: Edit & Carry (task-2 with upcoming Nov 18 date preserved),
+        // Edit & Carry -> Carry Over (task-4 whose past Oct 20 date defaults to no target with no guilt),
+        // Mark Done (task-1)
         composeTestRule.onNodeWithTag("rollover_checklist")
             .performScrollToKey("rollover_item_task-2")
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("rollover_choice_reword_task-2").performClick()
+        composeTestRule.onNodeWithTag("rollover_choice_edit_task-2").performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("rollover_reword_input_task-2").performTextClearance()
-        composeTestRule.onNodeWithTag("rollover_reword_input_task-2")
+        composeTestRule.onNodeWithTag("rollover_edit_input_task-2").performTextClearance()
+        composeTestRule.onNodeWithTag("rollover_edit_input_task-2")
             .performTextInput("Outline 3 key Q4 findings")
+        composeTestRule.onNodeWithTag("rollover_edit_target_date_button_task-2")
+            .assertTextContains("by Nov 18, 2026")
 
+        // Open Edit & Carry on task-4 to verify past Oct 20 date defaults to no target (no guilt)
         composeTestRule.onNodeWithTag("rollover_checklist")
             .performScrollToKey("rollover_item_task-4")
         composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("rollover_choice_edit_task-4").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("rollover_edit_target_date_button_task-4")
+            .assertTextContains("Set target date")
+        composeTestRule.onNodeWithTag("rollover_edit_clear_date_button_task-4").assertDoesNotExist()
+        snap(
+            seq = 13,
+            section = sectionFirstRollover,
+            stepKey = "monthly_reflection_edit_past_date_cleared",
+            title = "Monthly Reflection — Past Target Cleared Without Guilt",
+            description = "Editing a task whose previous target date passed defaults cleanly to no target date."
+        )
         composeTestRule.onNodeWithTag("rollover_choice_carry_task-4").performClick()
 
         composeTestRule.onNodeWithTag("rollover_checklist")
@@ -354,7 +359,7 @@ class SeshatScreenshotFlowRobolectricTest {
         composeTestRule.onNodeWithTag("rollover_choice_done_task-1").performClick()
         composeTestRule.waitForIdle()
 
-        // Scroll back to show the expanded Reword & Carry card with tallies & enabled commit CTA
+        // Scroll back to show the expanded Edit & Carry card with preserved upcoming target date & enabled commit CTA
         composeTestRule.onNodeWithTag("rollover_checklist")
             .performScrollToKey("rollover_item_task-2")
         composeTestRule.waitForIdle()
@@ -363,8 +368,8 @@ class SeshatScreenshotFlowRobolectricTest {
             seq = 14,
             section = sectionFirstRollover,
             stepKey = "monthly_reflection_triaged",
-            title = "Monthly Reflection — Reword & Carry Expanded",
-            description = "All 3 tasks decided with inline Reword & Carry editor active, live tally summary, and enabled commit button."
+            title = "Monthly Reflection — Edit & Carry Expanded",
+            description = "All 3 tasks decided with inline Edit & Carry title + upcoming target date ('by Nov 18, 2026') preserved, live tallies, and enabled commit button."
         )
 
         // Commit rollover -> wait for navigation back to November Feed with completion snackbar visible
@@ -531,7 +536,7 @@ class SeshatScreenshotFlowRobolectricTest {
             section = sectionAllClear,
             stepKey = "archive_month_detail_october",
             title = "Read-Only Archive — October 2026 Detail",
-            description = "Immutable history displaying original un-reworded text with '>' migrated, 'x' done, and crossed-out glyphs."
+            description = "Immutable history displaying original unedited text with '>' migrated, 'x' done, and crossed-out glyphs."
         )
 
         // Return to Feed -> Settings

@@ -3,7 +3,6 @@ package net.neoturbine.seshat.presentation.components
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.EventRepeat
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Settings
@@ -26,14 +25,11 @@ import androidx.compose.ui.unit.dp
 import net.neoturbine.seshat.R
 
 /**
- * Single editorial overflow menu housing Monthly Reflection (when a new calendar month
- * has started), Past Months Archive, and Settings.
+ * Single editorial overflow menu housing Past Months Archive and Settings.
  */
 @Composable
 fun JournalHeaderOverflowMenu(
-    hasPendingRollover: Boolean,
     onOpenArchive: () -> Unit,
-    onOpenRollover: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -58,25 +54,6 @@ fun JournalHeaderOverflowMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false }
         ) {
-            if (hasPendingRollover) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.menu_monthly_reflection)) },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Outlined.EventRepeat,
-                            contentDescription = null,
-                            tint = colorScheme.primary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    },
-                    onClick = {
-                        expanded = false
-                        onOpenRollover()
-                    },
-                    modifier = Modifier.testTag("menu_monthly_reflection")
-                )
-            }
-
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.menu_past_months_archive)) },
                 leadingIcon = {

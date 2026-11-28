@@ -38,13 +38,13 @@ class ExecuteMonthlyReflectionUseCaseTest {
             carryoverCount = 1,
             createdAt = Instant.ofEpochMilli(100L)
         )
-        val tReword = Task(
-            id = "t-reword",
+        val tEdit = Task(
+            id = "t-edit",
             title = "Update LinkedIn",
             status = TaskStatus.OPEN,
             loggedDate = LocalDate.of(2026, 11, 5),
             activeMonth = nov,
-            targetDate = LocalDate.of(2026, 12, 20),
+            targetDate = LocalDate.of(2026, 11, 20),
             carryoverCount = 0,
             createdAt = Instant.ofEpochMilli(200L)
         )
@@ -67,7 +67,7 @@ class ExecuteMonthlyReflectionUseCaseTest {
             createdAt = Instant.ofEpochMilli(400L)
         )
 
-        val repo = InMemoryTaskRepository(listOf(tCarry, tReword, tDone, tCross))
+        val repo = InMemoryTaskRepository(listOf(tCarry, tEdit, tDone, tCross))
         val prefs = InMemoryPrefsRepository(nov)
         var nextId = 1
         val useCase = ExecuteMonthlyReflectionUseCase(
@@ -78,12 +78,16 @@ class ExecuteMonthlyReflectionUseCaseTest {
             idGenerator = { "new-${nextId++}" }
         )
 
+        val newTargetDate = LocalDate.of(2026, 12, 22)
         val outcome = useCase(
             closingMonth = nov,
             targetMonth = dec,
             decisions = mapOf(
                 "t-carry" to RolloverDecision.CarryOver,
-                "t-reword" to RolloverDecision.RewordAndCarryOver("  Draft 3 bullet points for current role  "),
+                "t-edit" to RolloverDecision.EditAndCarryOver(
+                    newTitle = "  Draft 3 bullet points for current role  ",
+                    targetDate = newTargetDate
+                ),
                 "t-done" to RolloverDecision.MarkDone,
                 "t-cross" to RolloverDecision.CrossOut
             )
@@ -104,9 +108,10 @@ class ExecuteMonthlyReflectionUseCaseTest {
         assertEquals("Replace fridge water filter", closedCarry.title)
         assertEquals(rolloverNow, closedCarry.resolvedAt)
 
-        val closedReword = repo.getTaskById("t-reword")!!
-        assertEquals(TaskStatus.MIGRATED, closedReword.status)
-        assertEquals("Update LinkedIn", closedReword.title) // Original wording preserved in archive
+        val closedEdit = repo.getTaskById("t-edit")!!
+        assertEquals(TaskStatus.MIGRATED, closedEdit.status)
+        assertEquals("Update LinkedIn", closedEdit.title) // Original wording preserved in archive
+        assertEquals(LocalDate.of(2026, 11, 20), closedEdit.targetDate) // Original date preserved in archive
 
         val closedDone = repo.getTaskById("t-done")!!
         assertEquals(TaskStatus.DONE, closedDone.status)
@@ -129,13 +134,63 @@ class ExecuteMonthlyReflectionUseCaseTest {
         assertEquals(tCarry.targetDate, childCarry.targetDate)
         assertNull(childCarry.resolvedAt)
 
-        val childReword = decTasks.first { it.originTaskId == "t-reword" }
-        assertEquals("Draft 3 bullet points for current role", childReword.title)
-        assertEquals(TaskStatus.OPEN, childReword.status)
-        assertEquals(dec, childReword.activeMonth)
-        assertEquals(1, childReword.carryoverCount)
-        assertEquals(tReword.loggedDate, childReword.loggedDate)
-        assertEquals(tReword.targetDate, childReword.targetDate)
+        val childEdit = decTasks.first { it.originTaskId == "t-edit" }
+        assertEquals("Draft 3 bullet points for current role", childEdit.title)
+        assertEquals(TaskStatus.OPEN, childEdit.status)
+        assertEquals(dec, childEdit.activeMonth)
+        assertEquals(1, childEdit.carryoverCount)
+        assertEquals(tEdit.loggedDate, childEdit.loggedDate)
+        assertEquals(newTargetDate, childEdit.targetDate)
+    }
+
+    @Test
+    fun `carry over clears past target dates without guilt while preserving upcoming ones`() = runTest {
+        val nov = YearMonth.of(2026, 11)
+        val dec = YearMonth.of(2026, 12)
+        val pastTargetTask = Task(
+            id = "t-past",
+            title = "Renew library card",
+            status = TaskStatus.OPEN,
+            loggedDate = LocalDate.of(2026, 11, 3),
+            activeMonth = nov,
+            targetDate = LocalDate.of(2026, 11, 15),
+            createdAt = Instant.ofEpochMilli(100L)
+        )
+        val todayTargetTask = Task(
+            id = "t-today",
+            title = "Submit reimbursement",
+            status = TaskStatus.OPEN,
+            loggedDate = LocalDate.of(2026, 11, 20),
+            activeMonth = nov,
+            targetDate = LocalDate.of(2026, 12, 1),
+            createdAt = Instant.ofEpochMilli(200L)
+        )
+
+        val repo = InMemoryTaskRepository(listOf(pastTargetTask, todayTargetTask))
+        val prefs = InMemoryPrefsRepository(nov)
+        var nextId = 1
+        val useCase = ExecuteMonthlyReflectionUseCase(
+            taskRepository = repo,
+            preferencesRepository = prefs,
+            buildRolloverQueueUseCase = BuildRolloverQueueUseCase(),
+            clockProvider = FixedClock(LocalDate.of(2026, 12, 1), rolloverNow),
+            idGenerator = { "dec-${nextId++}" }
+        )
+
+        useCase(
+            closingMonth = nov,
+            targetMonth = dec,
+            decisions = mapOf(
+                "t-past" to RolloverDecision.CarryOver,
+                "t-today" to RolloverDecision.CarryOver
+            )
+        )
+
+        val decTasks = repo.getActiveMonthTasks(dec)
+        assertNull(decTasks.first { it.originTaskId == "t-past" }.targetDate)
+        assertEquals(LocalDate.of(2026, 12, 1), decTasks.first { it.originTaskId == "t-today" }.targetDate)
+        // Closing snapshot keeps historical target date intact
+        assertEquals(LocalDate.of(2026, 11, 15), repo.getTaskById("t-past")!!.targetDate)
     }
 
     @Test
@@ -279,7 +334,7 @@ class ExecuteMonthlyReflectionUseCaseTest {
     }
 
     @Test(expected = IllegalArgumentException::class)
-    fun `rejects blank reworded title`() = runTest {
+    fun `rejects blank edited title`() = runTest {
         val nov = YearMonth.of(2026, 11)
         val dec = YearMonth.of(2026, 12)
         val openTask = Task(
@@ -302,7 +357,7 @@ class ExecuteMonthlyReflectionUseCaseTest {
         useCase(
             closingMonth = nov,
             targetMonth = dec,
-            decisions = mapOf("t-1" to RolloverDecision.RewordAndCarryOver("   "))
+            decisions = mapOf("t-1" to RolloverDecision.EditAndCarryOver("   "))
         )
     }
 

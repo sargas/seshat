@@ -28,11 +28,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FormatStrikethrough
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -43,9 +48,14 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -62,12 +72,16 @@ import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionIntent
 import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionUiState
 import net.neoturbine.seshat.presentation.rollover.RolloverChoice
 import net.neoturbine.seshat.presentation.rollover.RolloverTriageItem
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 private val RolloverDateFormatter = DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
+private val RolloverEditTargetDateFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.getDefault())
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MonthlyReflectionScreen(
     uiState: MonthlyReflectionUiState,
@@ -82,6 +96,7 @@ fun MonthlyReflectionScreen(
     val targetMonthName = remember(uiState.targetYearMonth) {
         formatMonthName(uiState.targetYearMonth)
     }
+    var datePickerTaskId by remember { mutableStateOf<String?>(null) }
 
     Column(
         modifier = modifier
@@ -218,8 +233,14 @@ fun MonthlyReflectionScreen(
                             onSelectChoice = { choice ->
                                 onIntent(MonthlyReflectionIntent.SelectChoice(item.task.id, choice))
                             },
-                            onRewordTextChanged = { text ->
-                                onIntent(MonthlyReflectionIntent.UpdateRewordText(item.task.id, text))
+                            onEditedTitleChanged = { text ->
+                                onIntent(MonthlyReflectionIntent.UpdateEditedTitle(item.task.id, text))
+                            },
+                            onOpenDatePicker = {
+                                datePickerTaskId = item.task.id
+                            },
+                            onClearTargetDate = {
+                                onIntent(MonthlyReflectionIntent.UpdateEditedTargetDate(item.task.id, null))
                             }
                         )
                     }
@@ -305,6 +326,59 @@ fun MonthlyReflectionScreen(
             }
         }
     }
+
+    val activeDatePickerItem = datePickerTaskId?.let { activeId ->
+        uiState.items.firstOrNull { it.task.id == activeId }
+    }
+    if (activeDatePickerItem != null) {
+        val initialSelectedMillis = activeDatePickerItem.editedTargetDate
+            ?.atStartOfDay(ZoneOffset.UTC)
+            ?.toInstant()
+            ?.toEpochMilli()
+        val initialDisplayedMonthMillis = (activeDatePickerItem.editedTargetDate ?: uiState.today)
+            .atStartOfDay(ZoneOffset.UTC)
+            .toInstant()
+            .toEpochMilli()
+        val datePickerState = rememberDatePickerState(
+            initialSelectedDateMillis = initialSelectedMillis,
+            initialDisplayedMonthMillis = initialDisplayedMonthMillis
+        )
+
+        DatePickerDialog(
+            onDismissRequest = { datePickerTaskId = null },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val selectedDate = datePickerState.selectedDateMillis?.let { millis ->
+                            Instant.ofEpochMilli(millis)
+                                .atZone(ZoneOffset.UTC)
+                                .toLocalDate()
+                        }
+                        onIntent(
+                            MonthlyReflectionIntent.UpdateEditedTargetDate(
+                                taskId = activeDatePickerItem.task.id,
+                                targetDate = selectedDate
+                            )
+                        )
+                        datePickerTaskId = null
+                    },
+                    modifier = Modifier.testTag("rollover_date_picker_confirm_button")
+                ) {
+                    Text(stringResource(R.string.target_date_picker_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { datePickerTaskId = null },
+                    modifier = Modifier.testTag("rollover_date_picker_cancel_button")
+                ) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            }
+        ) {
+            DatePicker(state = datePickerState)
+        }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -313,7 +387,9 @@ private fun RolloverTriageCard(
     item: RolloverTriageItem,
     today: LocalDate,
     onSelectChoice: (RolloverChoice) -> Unit,
-    onRewordTextChanged: (String) -> Unit,
+    onEditedTitleChanged: (String) -> Unit,
+    onOpenDatePicker: () -> Unit,
+    onClearTargetDate: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colorScheme = MaterialTheme.colorScheme
@@ -321,6 +397,7 @@ private fun RolloverTriageCard(
     val loggedLabel = remember(task.loggedDate) {
         task.loggedDate.format(RolloverDateFormatter)
     }
+    val upcomingTargetDate = task.targetDate?.takeUnless { it.isBefore(today) }
 
     val cardBorderColor = if (item.isValidDecision) {
         colorScheme.primary.copy(alpha = 0.4f)
@@ -351,7 +428,7 @@ private fun RolloverTriageCard(
                 modifier = Modifier.testTag("rollover_task_title_${task.id}")
             )
 
-            // Context pills: logged date, optional carryover history badge, optional target date
+            // Context pills: logged date, optional carryover history badge, upcoming target date only (no past-date guilt)
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -383,7 +460,7 @@ private fun RolloverTriageCard(
                     }
                 }
 
-                task.targetDate?.let { targetDate ->
+                upcomingTargetDate?.let { targetDate ->
                     RolloverTargetDatePill(targetDate = targetDate, today = today)
                 }
             }
@@ -401,11 +478,11 @@ private fun RolloverTriageCard(
                     testTag = "rollover_choice_carry_${task.id}"
                 )
                 RolloverDecisionChip(
-                    label = stringResource(R.string.rollover_action_reword_carry),
+                    label = stringResource(R.string.rollover_action_edit_carry),
                     icon = Icons.Outlined.Edit,
-                    selected = item.selectedChoice == RolloverChoice.REWORD_AND_CARRY,
-                    onClick = { onSelectChoice(RolloverChoice.REWORD_AND_CARRY) },
-                    testTag = "rollover_choice_reword_${task.id}"
+                    selected = item.selectedChoice == RolloverChoice.EDIT_AND_CARRY,
+                    onClick = { onSelectChoice(RolloverChoice.EDIT_AND_CARRY) },
+                    testTag = "rollover_choice_edit_${task.id}"
                 )
                 RolloverDecisionChip(
                     label = stringResource(R.string.rollover_action_mark_done),
@@ -423,9 +500,9 @@ private fun RolloverTriageCard(
                 )
             }
 
-            // Inline Reword & Carry editor
+            // Inline Edit & Carry editor (title + optional target date)
             AnimatedVisibility(
-                visible = item.selectedChoice == RolloverChoice.REWORD_AND_CARRY,
+                visible = item.selectedChoice == RolloverChoice.EDIT_AND_CARRY,
                 enter = expandVertically() + fadeIn(),
                 exit = shrinkVertically() + fadeOut()
             ) {
@@ -433,20 +510,20 @@ private fun RolloverTriageCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     OutlinedTextField(
-                        value = item.rewordText,
-                        onValueChange = onRewordTextChanged,
-                        label = { Text(stringResource(R.string.rollover_reword_label)) },
-                        placeholder = { Text(stringResource(R.string.rollover_reword_placeholder)) },
-                        isError = item.isRewordBlankError,
+                        value = item.editedTitle,
+                        onValueChange = onEditedTitleChanged,
+                        label = { Text(stringResource(R.string.rollover_edit_label)) },
+                        placeholder = { Text(stringResource(R.string.rollover_edit_placeholder)) },
+                        isError = item.isEditBlankError,
                         supportingText = {
                             Text(
-                                text = if (item.isRewordBlankError) {
-                                    stringResource(R.string.rollover_reword_error_blank)
+                                text = if (item.isEditBlankError) {
+                                    stringResource(R.string.rollover_edit_error_blank)
                                 } else {
-                                    stringResource(R.string.rollover_reword_helper)
+                                    stringResource(R.string.rollover_edit_helper)
                                 },
                                 style = MaterialTheme.typography.labelSmall
                             )
@@ -462,8 +539,75 @@ private fun RolloverTriageCard(
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("rollover_reword_input_${task.id}")
+                            .testTag("rollover_edit_input_${task.id}")
                     )
+
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = stringResource(R.string.rollover_edit_target_date_label),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colorScheme.onSurfaceVariant
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Surface(
+                                onClick = onOpenDatePicker,
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (item.editedTargetDate != null) {
+                                    colorScheme.surfaceContainer
+                                } else {
+                                    colorScheme.surface
+                                },
+                                border = BorderStroke(1.dp, colorScheme.outlineVariant),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("rollover_edit_target_date_button_${task.id}")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.CalendarToday,
+                                        contentDescription = null,
+                                        tint = colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = item.editedTargetDate?.let { date ->
+                                            stringResource(
+                                                R.string.target_date_pill,
+                                                date.format(RolloverEditTargetDateFormatter)
+                                            )
+                                        } ?: stringResource(R.string.target_date_add),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = colorScheme.onSurface
+                                    )
+                                }
+                            }
+
+                            if (item.editedTargetDate != null) {
+                                IconButton(
+                                    onClick = onClearTargetDate,
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("rollover_edit_clear_date_button_${task.id}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Close,
+                                        contentDescription = stringResource(R.string.action_clear_date),
+                                        tint = colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }

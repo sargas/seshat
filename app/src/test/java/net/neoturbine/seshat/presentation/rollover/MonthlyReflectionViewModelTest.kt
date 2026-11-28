@@ -24,6 +24,7 @@ import net.neoturbine.seshat.domain.usecase.ExecuteMonthlyReflectionUseCase
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -47,7 +48,7 @@ class MonthlyReflectionViewModelTest {
     }
 
     @Test
-    fun `gates commit until all open items have valid decisions including non-blank reword text`() = runTest(testDispatcher) {
+    fun `gates commit until all open items have valid decisions including non-blank edited title and target date`() = runTest(testDispatcher) {
         val nov = YearMonth.of(2026, 11)
         val dec = YearMonth.of(2026, 12)
         val task1 = Task(
@@ -56,6 +57,7 @@ class MonthlyReflectionViewModelTest {
             status = TaskStatus.OPEN,
             loggedDate = LocalDate.of(2026, 11, 2),
             activeMonth = nov,
+            targetDate = LocalDate.of(2026, 12, 18), // upcoming -> kept as default
             createdAt = Instant.ofEpochMilli(100L)
         )
         val task2 = Task(
@@ -64,6 +66,7 @@ class MonthlyReflectionViewModelTest {
             status = TaskStatus.OPEN,
             loggedDate = LocalDate.of(2026, 11, 18),
             activeMonth = nov,
+            targetDate = LocalDate.of(2026, 11, 25), // past -> defaults to null
             createdAt = Instant.ofEpochMilli(200L)
         )
 
@@ -98,16 +101,21 @@ class MonthlyReflectionViewModelTest {
         assertTrue(initial.isRolloverEligible)
         assertEquals(2, initial.items.size)
         assertFalse(initial.canCommit)
+        // Verify default target date behavior: upcoming preserved, past cleared to null
+        assertEquals(LocalDate.of(2026, 12, 18), initial.items.first { it.task.id == "t-1" }.editedTargetDate)
+        assertNull(initial.items.first { it.task.id == "t-2" }.editedTargetDate)
 
-        // Choose Reword & Carry for task1, clear text -> invalid so commit stays disabled
-        viewModel.onIntent(MonthlyReflectionIntent.SelectChoice("t-1", RolloverChoice.REWORD_AND_CARRY))
-        viewModel.onIntent(MonthlyReflectionIntent.UpdateRewordText("t-1", "   "))
+        // Choose Edit & Carry for task1, clear text -> invalid so commit stays disabled
+        viewModel.onIntent(MonthlyReflectionIntent.SelectChoice("t-1", RolloverChoice.EDIT_AND_CARRY))
+        viewModel.onIntent(MonthlyReflectionIntent.UpdateEditedTitle("t-1", "   "))
         viewModel.onIntent(MonthlyReflectionIntent.SelectChoice("t-2", RolloverChoice.MARK_DONE))
         assertFalse(viewModel.uiState.value.canCommit)
         assertEquals(1, viewModel.uiState.value.decidedCount)
 
-        // Enter valid reworded text -> commit enables
-        viewModel.onIntent(MonthlyReflectionIntent.UpdateRewordText("t-1", "Book AWS SAA exam slot"))
+        // Enter valid edited title and update target date -> commit enables
+        val updatedDate = LocalDate.of(2026, 12, 28)
+        viewModel.onIntent(MonthlyReflectionIntent.UpdateEditedTitle("t-1", "Book AWS SAA exam slot"))
+        viewModel.onIntent(MonthlyReflectionIntent.UpdateEditedTargetDate("t-1", updatedDate))
         val ready = viewModel.uiState.value
         assertTrue(ready.canCommit)
         assertEquals(2, ready.decidedCount)
@@ -124,6 +132,67 @@ class MonthlyReflectionViewModelTest {
         val decTasks = repo.getActiveMonthTasks(dec)
         assertEquals(1, decTasks.size)
         assertEquals("Book AWS SAA exam slot", decTasks.single().title)
+        assertEquals(updatedDate, decTasks.single().targetDate)
+    }
+
+    @Test
+    fun `defaults edited target date to existing date when today or future and null when past`() = runTest(testDispatcher) {
+        val nov = YearMonth.of(2026, 11)
+        val today = LocalDate.of(2026, 12, 3)
+        val tasks = listOf(
+            Task(
+                id = "t-past",
+                title = "Past due",
+                status = TaskStatus.OPEN,
+                loggedDate = LocalDate.of(2026, 11, 2),
+                activeMonth = nov,
+                targetDate = LocalDate.of(2026, 12, 2),
+                createdAt = Instant.ofEpochMilli(100L)
+            ),
+            Task(
+                id = "t-today",
+                title = "Due today",
+                status = TaskStatus.OPEN,
+                loggedDate = LocalDate.of(2026, 11, 5),
+                activeMonth = nov,
+                targetDate = today,
+                createdAt = Instant.ofEpochMilli(200L)
+            ),
+            Task(
+                id = "t-future",
+                title = "Due later",
+                status = TaskStatus.OPEN,
+                loggedDate = LocalDate.of(2026, 11, 8),
+                activeMonth = nov,
+                targetDate = LocalDate.of(2026, 12, 20),
+                createdAt = Instant.ofEpochMilli(300L)
+            )
+        )
+
+        val repo = FakeRolloverTaskRepo(tasks)
+        val prefs = FakeRolloverPrefsRepo(nov)
+        val clock = FakeRolloverClock(today)
+        val queueUseCase = BuildRolloverQueueUseCase()
+        val executeUseCase = ExecuteMonthlyReflectionUseCase(
+            taskRepository = repo,
+            preferencesRepository = prefs,
+            buildRolloverQueueUseCase = queueUseCase,
+            clockProvider = clock
+        )
+
+        val viewModel = MonthlyReflectionViewModel(
+            taskRepository = repo,
+            preferencesRepository = prefs,
+            buildRolloverQueueUseCase = queueUseCase,
+            executeMonthlyReflectionUseCase = executeUseCase,
+            clockProvider = clock
+        )
+        advanceUntilIdle()
+
+        val itemsById = viewModel.uiState.value.items.associateBy { it.task.id }
+        assertNull(itemsById.getValue("t-past").editedTargetDate)
+        assertEquals(today, itemsById.getValue("t-today").editedTargetDate)
+        assertEquals(LocalDate.of(2026, 12, 20), itemsById.getValue("t-future").editedTargetDate)
     }
 
     @Test

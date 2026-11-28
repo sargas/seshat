@@ -16,6 +16,7 @@ import net.neoturbine.seshat.domain.port.JournalPreferencesRepository
 import net.neoturbine.seshat.domain.port.TaskRepository
 import net.neoturbine.seshat.domain.usecase.BuildRolloverQueueUseCase
 import net.neoturbine.seshat.domain.usecase.ExecuteMonthlyReflectionUseCase
+import java.time.LocalDate
 
 class MonthlyReflectionViewModel(
     private val taskRepository: TaskRepository,
@@ -60,7 +61,12 @@ class MonthlyReflectionViewModel(
                 closingYearMonth = activeMonth,
                 targetYearMonth = targetMonth,
                 today = today,
-                items = queue.map { task -> RolloverTriageItem(task = task) },
+                items = queue.map { task ->
+                    RolloverTriageItem(
+                        task = task,
+                        editedTargetDate = task.targetDate?.takeUnless { it.isBefore(today) }
+                    )
+                },
                 isLoading = false,
                 isCommitting = false
             )
@@ -70,7 +76,11 @@ class MonthlyReflectionViewModel(
     fun onIntent(intent: MonthlyReflectionIntent) {
         when (intent) {
             is MonthlyReflectionIntent.SelectChoice -> selectChoice(intent.taskId, intent.choice)
-            is MonthlyReflectionIntent.UpdateRewordText -> updateRewordText(intent.taskId, intent.text)
+            is MonthlyReflectionIntent.UpdateEditedTitle -> updateEditedTitle(intent.taskId, intent.text)
+            is MonthlyReflectionIntent.UpdateEditedTargetDate -> updateEditedTargetDate(
+                intent.taskId,
+                intent.targetDate
+            )
             MonthlyReflectionIntent.CommitRollover -> commitRollover()
         }
     }
@@ -89,14 +99,31 @@ class MonthlyReflectionViewModel(
         }
     }
 
-    private fun updateRewordText(taskId: String, text: String) {
+    private fun updateEditedTitle(taskId: String, text: String) {
         _uiState.update { state ->
             state.copy(
                 items = state.items.map { item ->
                     if (item.task.id == taskId) {
                         item.copy(
-                            selectedChoice = RolloverChoice.REWORD_AND_CARRY,
-                            rewordText = text
+                            selectedChoice = RolloverChoice.EDIT_AND_CARRY,
+                            editedTitle = text
+                        )
+                    } else {
+                        item
+                    }
+                }
+            )
+        }
+    }
+
+    private fun updateEditedTargetDate(taskId: String, targetDate: LocalDate?) {
+        _uiState.update { state ->
+            state.copy(
+                items = state.items.map { item ->
+                    if (item.task.id == taskId) {
+                        item.copy(
+                            selectedChoice = RolloverChoice.EDIT_AND_CARRY,
+                            editedTargetDate = targetDate
                         )
                     } else {
                         item

@@ -1,5 +1,6 @@
 package net.neoturbine.seshat.domain.model
 
+import java.time.LocalDate
 import java.time.YearMonth
 
 /**
@@ -9,8 +10,11 @@ sealed interface RolloverDecision {
     /** Carry forward into the new month's Monthly Spread with original title intact. */
     data object CarryOver : RolloverDecision
 
-    /** Rewrite into a smaller concrete next step for the new month while keeping original history archived. */
-    data class RewordAndCarryOver(val newTitle: String) : RolloverDecision
+    /** Edit title and/or optional target date for the new month while keeping original history archived. */
+    data class EditAndCarryOver(
+        val newTitle: String,
+        val targetDate: LocalDate? = null
+    ) : RolloverDecision
 
     /** Mark DONE in the closing month (does not move into the new month). */
     data object MarkDone : RolloverDecision

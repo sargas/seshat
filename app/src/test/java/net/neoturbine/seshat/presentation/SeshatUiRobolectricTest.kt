@@ -8,6 +8,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
@@ -235,7 +236,7 @@ class SeshatUiRobolectricTest {
     }
 
     @Test
-    fun `guilt-free rollover banner checklist triage reword commit and read-only archive viewer`() {
+    fun `guilt-free rollover banner checklist triage edit commit and read-only archive viewer`() {
         val nov = YearMonth.of(2026, 11)
         val harness = TestHarness(
             initialActiveMonth = nov,
@@ -247,6 +248,7 @@ class SeshatUiRobolectricTest {
                     status = TaskStatus.OPEN,
                     loggedDate = LocalDate.of(2026, 11, 5),
                     activeMonth = nov,
+                    targetDate = LocalDate.of(2026, 12, 18),
                     createdAt = Instant.ofEpochMilli(100L)
                 ),
                 Task(
@@ -255,6 +257,7 @@ class SeshatUiRobolectricTest {
                     status = TaskStatus.OPEN,
                     loggedDate = LocalDate.of(2026, 11, 14),
                     activeMonth = nov,
+                    targetDate = LocalDate.of(2026, 11, 20),
                     createdAt = Instant.ofEpochMilli(200L)
                 )
             )
@@ -272,11 +275,15 @@ class SeshatUiRobolectricTest {
         }
         composeTestRule.waitForIdle()
 
-        // 1. Guilt-free rollover banner appears naming only December
+        // 1. Guilt-free rollover banner appears naming only December; overflow menu omits Monthly Reflection
         composeTestRule.onNodeWithTag("rollover_banner").assertIsDisplayed()
         composeTestRule.onNodeWithTag("rollover_banner_title", useUnmergedTree = true)
             .assertTextContains("December is here")
-
+        composeTestRule.onNodeWithTag("header_overflow_menu_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("menu_monthly_reflection").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("menu_past_months_archive").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("menu_settings").assertIsDisplayed()
         // 2. Tap banner -> opens Monthly Reflection screen titled solely with December 2026
         composeTestRule.onNodeWithTag("rollover_banner").performClick()
         composeTestRule.waitForIdle()
@@ -285,16 +292,28 @@ class SeshatUiRobolectricTest {
         composeTestRule.onNodeWithTag("rollover_month_header").assertTextContains("December 2026")
         composeTestRule.onNodeWithTag("rollover_commit_button").assertIsNotEnabled()
 
-        // 3. Reword & Carry first task; Mark Done second task
-        composeTestRule.onNodeWithTag("rollover_choice_reword_nov-open-1").performClick()
+        // 3. Edit & Carry first task (upcoming target date preserved by default); Mark Done second task
+        composeTestRule.onNodeWithTag("rollover_choice_edit_nov-open-1").performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("rollover_reword_input_nov-open-1").performTextClearance()
-        composeTestRule.onNodeWithTag("rollover_reword_input_nov-open-1")
+        composeTestRule.onNodeWithTag("rollover_edit_input_nov-open-1").performTextClearance()
+        composeTestRule.onNodeWithTag("rollover_edit_input_nov-open-1")
             .performTextInput("Draft 3 bullet points for current role")
+        composeTestRule.onNodeWithTag("rollover_edit_target_date_button_nov-open-1")
+            .performScrollTo()
+            .assertTextContains("by Dec 18, 2026")
+        composeTestRule.onNodeWithTag("rollover_edit_clear_date_button_nov-open-1")
+            .performScrollTo()
+            .assertIsDisplayed()
 
+        // Briefly inspect second task Edit & Carry -> past Nov 20 date defaults to no target (no clear button)
         composeTestRule.onNodeWithTag("rollover_checklist")
             .performScrollToKey("rollover_item_nov-open-2")
         composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("rollover_choice_edit_nov-open-2").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("rollover_edit_target_date_button_nov-open-2")
+            .assertTextContains("Set target date")
+        composeTestRule.onNodeWithTag("rollover_edit_clear_date_button_nov-open-2").assertDoesNotExist()
         composeTestRule.onNodeWithTag("rollover_choice_done_nov-open-2").performClick()
         composeTestRule.waitForIdle()
 
@@ -321,7 +340,7 @@ class SeshatUiRobolectricTest {
         composeTestRule.onNodeWithTag("archive_month_card_2026-11").performClick()
         composeTestRule.waitForIdle()
 
-        // 6. Read-only archive shows original un-reworded wording with '>' glyph & completed 'x' glyph
+        // 6. Read-only archive shows original unedited wording with '>' glyph & completed 'x' glyph
         composeTestRule.onNodeWithTag("archive_month_screen").assertIsDisplayed()
         composeTestRule.onNodeWithTag("archive_detail_month_header").assertTextContains("November 2026")
         composeTestRule.onNodeWithText("Update LinkedIn").assertIsDisplayed()

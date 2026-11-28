@@ -41,6 +41,7 @@ class ExecuteMonthlyReflectionUseCase(
         val openQueue = buildRolloverQueueUseCase(closingMonth = closingMonth, tasks = closingTasks)
 
         val now = clockProvider.now()
+        val today = clockProvider.today()
         val updatedClosing = mutableListOf<Task>()
         val insertedTarget = mutableListOf<Task>()
         var carriedCount = 0
@@ -54,6 +55,7 @@ class ExecuteMonthlyReflectionUseCase(
 
             when (decision) {
                 RolloverDecision.CarryOver -> {
+                    val carriedTargetDate = task.targetDate?.takeUnless { it.isBefore(today) }
                     updatedClosing += task.copy(
                         status = TaskStatus.MIGRATED,
                         resolvedAt = now
@@ -64,7 +66,7 @@ class ExecuteMonthlyReflectionUseCase(
                         status = TaskStatus.OPEN,
                         loggedDate = task.loggedDate,
                         activeMonth = targetMonth,
-                        targetDate = task.targetDate,
+                        targetDate = carriedTargetDate,
                         carryoverCount = task.carryoverCount + 1,
                         originTaskId = task.id,
                         resolvedAt = null,
@@ -74,12 +76,12 @@ class ExecuteMonthlyReflectionUseCase(
                     carriedCount++
                 }
 
-                is RolloverDecision.RewordAndCarryOver -> {
+                is RolloverDecision.EditAndCarryOver -> {
                     val trimmedTitle = decision.newTitle.trim()
                     require(trimmedTitle.isNotEmpty()) {
-                        "Reworded title for task ${task.id} cannot be blank."
+                        "Edited title for task ${task.id} cannot be blank."
                     }
-                    // Keep original wording on the closing-month MIGRATED snapshot for archive fidelity.
+                    // Keep original wording and target date on the closing-month MIGRATED snapshot for archive fidelity.
                     updatedClosing += task.copy(
                         status = TaskStatus.MIGRATED,
                         resolvedAt = now
@@ -90,7 +92,7 @@ class ExecuteMonthlyReflectionUseCase(
                         status = TaskStatus.OPEN,
                         loggedDate = task.loggedDate,
                         activeMonth = targetMonth,
-                        targetDate = task.targetDate,
+                        targetDate = decision.targetDate,
                         carryoverCount = task.carryoverCount + 1,
                         originTaskId = task.id,
                         resolvedAt = null,

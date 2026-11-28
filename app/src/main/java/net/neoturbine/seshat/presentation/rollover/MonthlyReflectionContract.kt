@@ -7,7 +7,7 @@ import java.time.YearMonth
 
 enum class RolloverChoice {
     CARRY_OVER,
-    REWORD_AND_CARRY,
+    EDIT_AND_CARRY,
     MARK_DONE,
     CROSS_OUT
 }
@@ -15,15 +15,16 @@ enum class RolloverChoice {
 data class RolloverTriageItem(
     val task: Task,
     val selectedChoice: RolloverChoice? = null,
-    val rewordText: String = task.title
+    val editedTitle: String = task.title,
+    val editedTargetDate: LocalDate? = null
 ) {
-    val isRewordBlankError: Boolean
-        get() = selectedChoice == RolloverChoice.REWORD_AND_CARRY && rewordText.trim().isEmpty()
+    val isEditBlankError: Boolean
+        get() = selectedChoice == RolloverChoice.EDIT_AND_CARRY && editedTitle.trim().isEmpty()
 
     val isValidDecision: Boolean
         get() = when (selectedChoice) {
             null -> false
-            RolloverChoice.REWORD_AND_CARRY -> rewordText.trim().isNotEmpty()
+            RolloverChoice.EDIT_AND_CARRY -> editedTitle.trim().isNotEmpty()
             RolloverChoice.CARRY_OVER,
             RolloverChoice.MARK_DONE,
             RolloverChoice.CROSS_OUT -> true
@@ -32,7 +33,10 @@ data class RolloverTriageItem(
     fun toDomainDecision(): RolloverDecision? = when (selectedChoice) {
         null -> null
         RolloverChoice.CARRY_OVER -> RolloverDecision.CarryOver
-        RolloverChoice.REWORD_AND_CARRY -> RolloverDecision.RewordAndCarryOver(rewordText.trim())
+        RolloverChoice.EDIT_AND_CARRY -> RolloverDecision.EditAndCarryOver(
+            newTitle = editedTitle.trim(),
+            targetDate = editedTargetDate
+        )
         RolloverChoice.MARK_DONE -> RolloverDecision.MarkDone
         RolloverChoice.CROSS_OUT -> RolloverDecision.CrossOut
     }
@@ -55,7 +59,7 @@ data class MonthlyReflectionUiState(
     val carryOverCount: Int
         get() = items.count {
             it.selectedChoice == RolloverChoice.CARRY_OVER ||
-                it.selectedChoice == RolloverChoice.REWORD_AND_CARRY
+                it.selectedChoice == RolloverChoice.EDIT_AND_CARRY
         }
 
     val markDoneCount: Int
@@ -73,7 +77,8 @@ data class MonthlyReflectionUiState(
 
 sealed interface MonthlyReflectionIntent {
     data class SelectChoice(val taskId: String, val choice: RolloverChoice) : MonthlyReflectionIntent
-    data class UpdateRewordText(val taskId: String, val text: String) : MonthlyReflectionIntent
+    data class UpdateEditedTitle(val taskId: String, val text: String) : MonthlyReflectionIntent
+    data class UpdateEditedTargetDate(val taskId: String, val targetDate: LocalDate?) : MonthlyReflectionIntent
     data object CommitRollover : MonthlyReflectionIntent
 }
 
