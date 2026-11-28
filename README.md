@@ -85,10 +85,24 @@ A single Room table models both **Daily Logs** (`carryover_count == 0`) and the 
 
 ---
 
+## Continuous Integration (GitHub Actions)
+
+The `.github/workflows/ci.yml` workflow runs automatically on every push or pull request targeting `main` (and can also be triggered manually via `workflow_dispatch`):
+
+- Generates a fresh, disposable debug signing keystore on the fly via `keytool` (no checked-in keystore or repository secrets required).
+- Builds the debug APK (`:app:assembleDebug`) and runs the full JVM test suite (`:app:testDebugUnitTest`, covering Konsist architecture rules, pure-Kotlin domain/ViewModel tests, Room DAO tests, and Robolectric multi-month UI screenshot journeys).
+- Publishes a run summary table and retains three workflow artifacts for 30 days:
+  - **`seshat-ui-screenshots`**: Full Light & Dark PNG set plus an interactive side-by-side `index.html` gallery (download, unzip, and open `index.html` in a browser).
+  - **`seshat-unit-test-report`**: JUnit HTML test report.
+  - **`seshat-debug-apk`**: Compiled debug APK (uploaded on successful builds).
+
+---
+
 ## Future / v2 Backlog *(Post-Usage Validation)*
 
 Only pursue after daily v1 usage validates real need:
 
+- Embed Gradle Wrapper files (`gradlew`, `gradlew.bat`, and `gradle/wrapper/gradle-wrapper.jar`) so local contributors and CI can invoke `./gradlew` directly even though AI Studio runs `gradle` without the wrapper by default.
 - Two-way sync with human-readable plain-text files compatible with **Obsidian** (`.md`) or **Emacs Org-mode** (`.org`).
 - Home-screen widget via Jetpack Glance (open count, quick-add trigger, recent open items).
 - Single gentle daily review nudge (optional morning notification to prompt top-down reflection on non-commute days).

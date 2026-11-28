@@ -1,0 +1,133 @@
+name: Android CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  build-and-test:
+    name: Build, Test & Capture UI Screenshots
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Accept Android SDK licenses
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          if [ -n "$SDK_ROOT" ] && [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          fi
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: '9.3.1'
+          cache-provider: basic
+
+      - name: Generate ephemeral debug keystore
+        run: |
+          rm -f debug.keystore
+          keytool -genkeypair \
+            -keystore debug.keystore \
+            -storepass android \
+            -keypass android \
+            -alias androiddebugkey \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 1 \
+            -dname "CN=Android Debug,O=Android,C=US"
+
+      - name: Build debug APK and run unit & screenshot tests
+        id: gradle_build
+        run: gradle :app:assembleDebug :app:testDebugUnitTest --rerun --stacktrace
+
+      - name: Publish screenshot summary
+        if: ${{ !cancelled() }}
+        env:
+          GRADLE_OUTCOME: ${{ steps.gradle_build.outcome }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          import os
+          from collections import OrderedDict
+          from pathlib import Path
+
+          outcome = os.environ.get("GRADLE_OUTCOME", "unknown")
+          status_label = "Passed" if outcome == "success" else f"Failed ({outcome})"
+          manifest_path = Path("app/build/reports/ui-screenshots/manifest.json")
+
+          print("## Seshat Android CI Summary\n")
+          print(f"- **Build & Tests:** {status_label}\n")
+          if not manifest_path.exists():
+              print("No UI screenshot manifest was produced during this run.")
+          else:
+              entries = json.loads(manifest_path.read_text(encoding="utf-8"))
+              sections = OrderedDict()
+              themes = sorted({e.get("theme", "unknown") for e in entries})
+              step_keys = {e.get("stepKey") for e in entries}
+              for entry in entries:
+                  sec = entry.get("section", "Uncategorized")
+                  sections.setdefault(sec, set()).add(entry.get("stepKey"))
+
+              print(
+                  f"Captured **{len(entries)} PNG screenshots** across "
+                  f"**{len(step_keys)} user-flow states** ({', '.join(themes)} themes).\n"
+              )
+              print("### Captured User Journeys\n")
+              print("| Section | States |")
+              print("| :--- | :---: |")
+              for sec, keys in sections.items():
+                  print(f"| {sec} | {len(keys)} |")
+              print(
+                  "\n> **How to view:** Download the **`seshat-ui-screenshots`** workflow artifact "
+                  "below, unzip it, and open `index.html` in any browser for the interactive "
+                  "side-by-side Light/Dark gallery."
+              )
+          PY
+
+      - name: Upload UI screenshot gallery artifact
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: seshat-ui-screenshots
+          path: app/build/reports/ui-screenshots/
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Upload JUnit HTML test report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: seshat-unit-test-report
+          path: app/build/reports/tests/testDebugUnitTest/
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Upload debug APK
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: seshat-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 30
+          if-no-files-found: error
