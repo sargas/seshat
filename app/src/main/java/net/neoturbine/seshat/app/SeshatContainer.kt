@@ -36,17 +36,23 @@ class SeshatContainer(context: Context) {
             appContext,
             SeshatDatabase::class.java,
             SeshatDatabase.DATABASE_NAME
-        ).build()
+        )
+            .addMigrations(SeshatDatabase.MIGRATION_1_2)
+            .build()
     }
+
+    private val dataStorePreferencesRepository: DataStorePreferencesRepository by lazy {
+        DataStorePreferencesRepository(context = appContext)
+    }
+
+    val preferencesRepository: JournalPreferencesRepository
+        get() = dataStorePreferencesRepository
 
     val taskRepository: TaskRepository by lazy {
-        RoomTaskRepository(database.taskDao())
-    }
-
-    val preferencesRepository: JournalPreferencesRepository by lazy {
-        DataStorePreferencesRepository(
-            context = appContext,
-            clockProvider = clockProvider
+        RoomTaskRepository(
+            taskDao = database.taskDao(),
+            clockProvider = clockProvider,
+            legacyActiveMonthProvider = dataStorePreferencesRepository::readLegacyActiveYearMonth
         )
     }
 
@@ -57,7 +63,6 @@ class SeshatContainer(context: Context) {
     val executeMonthlyReflectionUseCase: ExecuteMonthlyReflectionUseCase by lazy {
         ExecuteMonthlyReflectionUseCase(
             taskRepository = taskRepository,
-            preferencesRepository = preferencesRepository,
             buildRolloverQueueUseCase = buildRolloverQueueUseCase,
             clockProvider = clockProvider
         )
@@ -72,7 +77,6 @@ class SeshatContainer(context: Context) {
                 }
                 return JournalViewModel(
                     taskRepository = taskRepository,
-                    preferencesRepository = preferencesRepository,
                     buildMonthFeedUseCase = buildMonthFeedUseCase,
                     clockProvider = clockProvider
                 ) as T
@@ -88,7 +92,6 @@ class SeshatContainer(context: Context) {
                 }
                 return MonthlyReflectionViewModel(
                     taskRepository = taskRepository,
-                    preferencesRepository = preferencesRepository,
                     buildRolloverQueueUseCase = buildRolloverQueueUseCase,
                     executeMonthlyReflectionUseCase = executeMonthlyReflectionUseCase,
                     clockProvider = clockProvider
@@ -105,7 +108,6 @@ class SeshatContainer(context: Context) {
                 }
                 return ArchiveViewModel(
                     taskRepository = taskRepository,
-                    preferencesRepository = preferencesRepository,
                     buildArchiveUseCase = buildArchiveUseCase,
                     clockProvider = clockProvider
                 ) as T

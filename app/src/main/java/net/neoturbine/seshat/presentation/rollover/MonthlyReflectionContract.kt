@@ -12,6 +12,11 @@ enum class RolloverChoice {
     CROSS_OUT
 }
 
+enum class RolloverError {
+    LOAD_FAILED,
+    COMMIT_FAILED
+}
+
 data class RolloverTriageItem(
     val task: Task,
     val selectedChoice: RolloverChoice? = null,
@@ -34,7 +39,7 @@ data class RolloverTriageItem(
         null -> null
         RolloverChoice.CARRY_OVER -> RolloverDecision.CarryOver
         RolloverChoice.EDIT_AND_CARRY -> RolloverDecision.EditAndCarryOver(
-            newTitle = editedTitle.trim(),
+            newTitle = editedTitle.trim().take(Task.MAX_TITLE_LENGTH),
             targetDate = editedTargetDate
         )
         RolloverChoice.MARK_DONE -> RolloverDecision.MarkDone
@@ -48,7 +53,8 @@ data class MonthlyReflectionUiState(
     val today: LocalDate,
     val items: List<RolloverTriageItem> = emptyList(),
     val isLoading: Boolean = true,
-    val isCommitting: Boolean = false
+    val isCommitting: Boolean = false,
+    val error: RolloverError? = null
 ) {
     val isRolloverEligible: Boolean
         get() = targetYearMonth.isAfter(closingYearMonth)
@@ -72,6 +78,7 @@ data class MonthlyReflectionUiState(
         get() = isRolloverEligible &&
             !isLoading &&
             !isCommitting &&
+            error != RolloverError.LOAD_FAILED &&
             items.all { it.isValidDecision }
 }
 
@@ -80,6 +87,8 @@ sealed interface MonthlyReflectionIntent {
     data class UpdateEditedTitle(val taskId: String, val text: String) : MonthlyReflectionIntent
     data class UpdateEditedTargetDate(val taskId: String, val targetDate: LocalDate?) : MonthlyReflectionIntent
     data object CommitRollover : MonthlyReflectionIntent
+    data object RetryLoad : MonthlyReflectionIntent
+    data object DismissError : MonthlyReflectionIntent
 }
 
 sealed interface MonthlyReflectionEffect {

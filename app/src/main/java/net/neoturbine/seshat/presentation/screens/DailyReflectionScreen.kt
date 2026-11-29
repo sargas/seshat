@@ -99,17 +99,22 @@ fun DailyReflectionScreen(
             ) {
                 // Opens strictly at the top of Monthly Spread (carried-over items)
                 if (uiState.reflectionFeed.monthlySpread.isNotEmpty()) {
-                    item(key = "reflection_monthly_spread_header") {
+                    item(
+                        key = "reflection_monthly_spread_header",
+                        contentType = "monthly_spread_header"
+                    ) {
                         MonthlySpreadHeader(
                             itemCount = uiState.reflectionFeed.monthlySpread.size,
                             modifier = Modifier
                                 .padding(horizontal = 4.dp)
                                 .testTag("reflection_monthly_spread_header")
+                                .animateItem()
                         )
                     }
                     items(
                         items = uiState.reflectionFeed.monthlySpread,
-                        key = { task -> "reflection_spread_${task.id}" }
+                        key = { task -> "reflection_spread_${task.id}" },
+                        contentType = { "task_row" }
                     ) { task ->
                         TaskRow(
                             task = task,
@@ -119,23 +124,30 @@ fun DailyReflectionScreen(
                             onToggleCrossOut = {
                                 onIntent(JournalIntent.ToggleTaskCrossedOut(task.id))
                             },
-                            onDelete = { onIntent(JournalIntent.DeleteTask(task.id)) }
+                            onDelete = { onIntent(JournalIntent.DeleteTask(task.id)) },
+                            modifier = Modifier.animateItem()
                         )
                     }
                 }
 
                 // Followed by Daily Logs in ascending chronological order ending at Today
                 uiState.reflectionFeed.dailyLogs.forEach { section ->
-                    item(key = "reflection_date_${section.date}") {
+                    item(
+                        key = "reflection_date_${section.date}",
+                        contentType = "date_header"
+                    ) {
                         DailyLogDateHeader(
                             date = section.date,
                             today = uiState.today,
-                            modifier = Modifier.padding(horizontal = 4.dp)
+                            modifier = Modifier
+                                .padding(horizontal = 4.dp)
+                                .animateItem()
                         )
                     }
                     items(
                         items = section.tasks,
-                        key = { task -> "reflection_task_${task.id}" }
+                        key = { task -> "reflection_task_${task.id}" },
+                        contentType = { "task_row" }
                     ) { task ->
                         TaskRow(
                             task = task,
@@ -145,12 +157,16 @@ fun DailyReflectionScreen(
                             onToggleCrossOut = {
                                 onIntent(JournalIntent.ToggleTaskCrossedOut(task.id))
                             },
-                            onDelete = { onIntent(JournalIntent.DeleteTask(task.id)) }
+                            onDelete = { onIntent(JournalIntent.DeleteTask(task.id)) },
+                            modifier = Modifier.animateItem()
                         )
                     }
                 }
 
-                item(key = "reflection_bottom_spacer") {
+                item(
+                    key = "reflection_bottom_spacer",
+                    contentType = "bottom_spacer"
+                ) {
                     Spacer(modifier = Modifier.height(12.dp))
                 }
             }

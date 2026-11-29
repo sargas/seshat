@@ -15,22 +15,22 @@ app/src/main/java/net/neoturbine/seshat/
 │   ├── port/        # Outbound interfaces (TaskRepository, JournalPreferencesRepository, ClockProvider)
 │   └── usecase/     # Pure business rules (BuildMonthFeedUseCase, BuildRolloverQueueUseCase, ExecuteMonthlyReflectionUseCase, BuildArchiveUseCase)
 ├── data/            # Android persistence adapters implementing domain ports
-│   ├── local/       # Room single-table TaskEntity, TaskDao (@Transaction rollover, archive & stats queries), SeshatDatabase, mappers
-│   └── repository/  # RoomTaskRepository, DataStorePreferencesRepository
+│   ├── local/       # Room TaskEntity & JournalMetaEntity (v2 with MIGRATION_1_2), TaskDao (atomic @Transaction rollover, rolling-window feed, archive & stats queries), SeshatDatabase, fail-loud non-PII mappers
+│   └── repository/  # RoomTaskRepository, DataStorePreferencesRepository (appearance prefs with corruption/IO recovery)
 ├── presentation/    # Jetpack Compose MVI UI depending strictly on domain
-│   ├── journal/     # JournalContract, JournalViewModel (feed, reflection, rollover detection)
-│   ├── rollover/    # MonthlyReflectionContract, MonthlyReflectionViewModel (scrollable triage & atomic commit)
+│   ├── journal/     # JournalContract, JournalViewModel (isolated captureText flow, rolling-window feed, reflection, rollover detection)
+│   ├── rollover/    # MonthlyReflectionContract, MonthlyReflectionViewModel (scrollable prior-month triage, atomic commit & error recovery)
 │   ├── archive/     # ArchiveContract, ArchiveViewModel (closed months list & read-only snapshot viewer)
 │   ├── settings/    # SettingsContract, SettingsViewModel (theme mode, Dynamic Color & local durability stats)
 │   ├── components/  # Stateless composables (TaskRow, ArchiveTaskRow, QuickCaptureBar, RolloverBanner, JournalHeaderMenu, TaskEditorBottomSheet)
 │   ├── screens/     # FeedScreen, DailyReflectionScreen, MonthlyReflectionScreen, ArchiveListScreen, ArchiveMonthScreen, SettingsScreen
-│   └── SeshatApp.kt # Conditional M3 NavigationBar shell + SnackbarHost + NavHost + ON_RESUME clock refresh
+│   └── SeshatApp.kt # Conditional M3 NavigationBar shell + non-blocking SnackbarHost + NavHost + ON_RESUME clock refresh
 ├── ui/theme/        # Warm Paper & Ink M3 Light/Dark schemes, SeshatExtendedColors calibrated ink tokens & bundled typography
 └── app/             # Composition root (SeshatApplication, SeshatContainer) wiring adapters to UI
 ```
 
-### Persistence Schema (`tasks` table) & Backup Durability
-A single Room table models both **Daily Logs** (`carryover_count == 0`) and the **Monthly Spread** (`carryover_count >= 1`), storing append-only monthly rollover snapshots (`MIGRATED` status + `origin_task_id` + `carryover_count + 1`) for immutable Past Months Archive pages and future v2 plain-text sync adapters. Device durability in v1 relies on **Android Auto Backup** and device-to-device transfer (`backup_rules.xml` & `data_extraction_rules.xml`), configured to include the full SQLite database directory (covering Room WAL/SHM journal files alongside `seshat.db`) and Jetpack DataStore preferences.
+### Persistence Schema (`tasks` & `journal_meta`) & Backup Durability
+Seshat stores all journal state in Room (`version = 2` with non-destructive `MIGRATION_1_2`): a `tasks` table modeling both **Daily Logs** (`carryover_count == 0`) and the **Monthly Spread** (`carryover_count >= 1`) via append-only rollover snapshots (`MIGRATED` + `origin_task_id` + `carryover_count + 1`), alongside a single-row `journal_meta` table storing `active_year_month` so closing-month updates, carried-over inserts, and advancing the active month commit atomically inside one Room `@Transaction`. Quick Capture always stamps `loggedDate` and `activeMonth` directly from the clock; main views render a rolling window (`activeMonth >= activeYearMonth`), while Monthly Reflection triages only prior-month open tasks (`activeMonth < targetMonth`). Jetpack DataStore holds appearance preferences only (`themePreference`, `dynamicColor`) with automatic corruption/IO recovery. Release builds enable R8 code and resource shrinking with `-dontobfuscate` and preserved line numbers for readable open-source stack traces. Device durability relies on **Android Auto Backup** (`disableIfNoEncryptionCapabilities="true"` for cloud backups) and device-to-device transfers (`backup_rules.xml` & `data_extraction_rules.xml`).
 
 ---
 
@@ -99,6 +99,21 @@ The `.github/workflows/ci.yml` workflow runs automatically on every push or pull
 
 ---
 
+### Engineering & Polish Backlog
+
+Tracked architectural, performance, and adaptive-UI enhancements (each item includes dedicated unit/Robolectric tests as part of its scope):
+
+1. **Offload Feed & Archive Projections to `Dispatchers.Default`**: Inject a `DispatcherProvider` and apply `.flowOn(defaultDispatcher)` on month feed and archive summary/detail flows so sorting large multi-year histories stays off the main thread *(includes unit tests with an injectable test dispatcher)*.
+2. **Smooth Editorial Navigation Transitions**: Add subtle, fast (< 250 ms) directional slide + fade transitions for drill-down screens (Monthly Reflection, Archive, Settings) and gentle crossfade between Feed and Daily Reflection tabs *(includes navigation UI tests)*.
+3. **Room Schema Export, Composite Indexing & Migration Test Harness**: Enable `exportSchema = true` with committed Room schema JSONs and add a composite index on `(active_month, status, logged_date)` for faster feed/archive queries *(includes Room migration & schema verification tests)*.
+4. **Type-Safe `@Serializable` Navigation & Invalid-Route Guard**: Migrate string routes to Kotlin Serialization `@Serializable` route definitions in Navigation Compose and add a safe fallback/pop guard if an archive month parameter is ever malformed *(includes navigation argument tests)*.
+5. **Screen Modularization & Explicit `@Immutable` Presentation Contracts**: Extract Monthly Reflection triage cards and Settings preview/backup cards into focused subcomponent files (< 500 lines per file) and annotate presentation UI state classes with `@Immutable` while keeping Domain pure Kotlin *(includes Konsist & UI regression verification)*.
+6. **Replace `material-icons-extended` With Local Vector Drawables & Rename Starter Theme**: Export the ~11 used extended icons as lightweight local vector drawables, remove the heavy `material-icons-extended` dependency for faster debug builds, and rename `Theme.MyApplication` to `Theme.Seshat` *(includes UI & build verification)*.
+7. **Existing Pre-Audit Test Coverage Gaps**: Add unit and Robolectric tests for remaining untested pre-audit edge cases (such as rapid multi-tap snackbar replacement timing, repeated rotation across all secondary screens, and multi-year archive scroll/state resilience).
+8. **Tablet & Foldable Adaptive Layouts**: Detect Material 3 Window Size Classes (`Compact`, `Medium`, `Expanded`), switch bottom `NavigationBar` to side `NavigationRail` on wider displays, upgrade Past Months Archive to a canonical two-pane List-Detail layout, and adapt Monthly Reflection triage cards for wide screens *(includes adaptive layout Robolectric tests)*.
+
+---
+
 ## Future / v2 Backlog *(Post-Usage Validation)*
 
 Only pursue after daily v1 usage validates real need:
@@ -110,6 +125,6 @@ Only pursue after daily v1 usage validates real need:
 - Fixed, lightweight context tags (e.g., `Home`, `Errand`, `Quick`, `Deep`) for filtering the Monthly Spread on weekends.
 - Optional Wear OS quick voice-capture tile or companion sync.
 - Cross Out vs. Delete UX refinement and optional visual distinction controls.
-- Tablet / large-screen adaptive layouts and Wear OS / smartwatch UIs.
+- Wear OS / smartwatch companion UIs.
 - Lightweight inline natural-language date parsing during quick capture (e.g., `"by Friday"`).
 - Custom monochrome Seshat launcher icon illustration refinement.

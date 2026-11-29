@@ -144,7 +144,10 @@ fun ArchiveMonthScreen(
                     )
                 ) {
                     if (detail.monthlySpread.isNotEmpty()) {
-                        item(key = "archive_spread_header") {
+                        item(
+                            key = "archive_spread_header",
+                            contentType = "spread_header"
+                        ) {
                             MonthlySpreadHeader(
                                 itemCount = detail.monthlySpread.size,
                                 modifier = Modifier
@@ -154,14 +157,18 @@ fun ArchiveMonthScreen(
                         }
                         items(
                             items = detail.monthlySpread,
-                            key = { task -> "archive_spread_${task.id}" }
+                            key = { task -> "archive_spread_${task.id}" },
+                            contentType = { "archive_task" }
                         ) { task ->
                             ArchiveTaskRow(task = task)
                         }
                     }
 
                     detail.dailyLogs.forEach { section ->
-                        item(key = "archive_date_${section.date}") {
+                        item(
+                            key = "archive_date_${section.date}",
+                            contentType = "date_header"
+                        ) {
                             DailyLogDateHeader(
                                 date = section.date,
                                 today = LocalDate.MIN,
@@ -170,7 +177,8 @@ fun ArchiveMonthScreen(
                         }
                         items(
                             items = section.tasks,
-                            key = { task -> "archive_task_${task.id}" }
+                            key = { task -> "archive_task_${task.id}" },
+                            contentType = { "archive_task" }
                         ) { task ->
                             ArchiveTaskRow(task = task)
                         }

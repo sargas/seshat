@@ -55,6 +55,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,12 +66,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import net.neoturbine.seshat.R
+import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.presentation.components.EmptyJournalState
 import net.neoturbine.seshat.presentation.components.formatMonthHeader
 import net.neoturbine.seshat.presentation.components.formatMonthName
 import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionIntent
 import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionUiState
 import net.neoturbine.seshat.presentation.rollover.RolloverChoice
+import net.neoturbine.seshat.presentation.rollover.RolloverError
 import net.neoturbine.seshat.presentation.rollover.RolloverTriageItem
 import java.time.Instant
 import java.time.LocalDate
@@ -96,7 +99,7 @@ fun MonthlyReflectionScreen(
     val targetMonthName = remember(uiState.targetYearMonth) {
         formatMonthName(uiState.targetYearMonth)
     }
-    var datePickerTaskId by remember { mutableStateOf<String?>(null) }
+    var datePickerTaskId by rememberSaveable { mutableStateOf<String?>(null) }
 
     Column(
         modifier = modifier
@@ -162,6 +165,37 @@ fun MonthlyReflectionScreen(
                 }
             }
 
+            uiState.error == RolloverError.LOAD_FAILED -> {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentAlignment = Alignment.TopCenter
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("rollover_load_error_state")
+                    ) {
+                        EmptyJournalState(
+                            title = stringResource(R.string.rollover_error_load_title),
+                            body = stringResource(R.string.rollover_error_load_body)
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Button(
+                            onClick = { onIntent(MonthlyReflectionIntent.RetryLoad) },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("rollover_retry_button")
+                        ) {
+                            Text(stringResource(R.string.action_retry))
+                        }
+                    }
+                }
+            }
+
             !uiState.isRolloverEligible -> {
                 Box(
                     modifier = Modifier
@@ -206,7 +240,10 @@ fun MonthlyReflectionScreen(
                     ),
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
-                    item(key = "rollover_universal_nudge") {
+                    item(
+                        key = "rollover_universal_nudge",
+                        contentType = "rollover_nudge"
+                    ) {
                         Surface(
                             shape = RoundedCornerShape(12.dp),
                             color = colorScheme.surfaceContainerLow,
@@ -225,7 +262,8 @@ fun MonthlyReflectionScreen(
 
                     items(
                         items = uiState.items,
-                        key = { item -> "rollover_item_${item.task.id}" }
+                        key = { item -> "rollover_item_${item.task.id}" },
+                        contentType = { "rollover_card" }
                     ) { item ->
                         RolloverTriageCard(
                             item = item,
@@ -249,7 +287,7 @@ fun MonthlyReflectionScreen(
         }
 
         // Sticky bottom commit bar
-        if (!uiState.isLoading && uiState.isRolloverEligible) {
+        if (!uiState.isLoading && uiState.error != RolloverError.LOAD_FAILED && uiState.isRolloverEligible) {
             Surface(
                 color = colorScheme.surface,
                 tonalElevation = 0.dp,
@@ -266,6 +304,44 @@ fun MonthlyReflectionScreen(
                             .padding(horizontal = 20.dp, vertical = 14.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
+                        if (uiState.error == RolloverError.COMMIT_FAILED) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = colorScheme.errorContainer,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("rollover_error_banner")
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.rollover_error_commit),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colorScheme.onErrorContainer,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    IconButton(
+                                        onClick = { onIntent(MonthlyReflectionIntent.DismissError) },
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("rollover_error_dismiss_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Close,
+                                            contentDescription = stringResource(R.string.action_dismiss),
+                                            tint = colorScheme.onErrorContainer,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
                         if (uiState.items.isNotEmpty()) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -514,7 +590,7 @@ private fun RolloverTriageCard(
                 ) {
                     OutlinedTextField(
                         value = item.editedTitle,
-                        onValueChange = onEditedTitleChanged,
+                        onValueChange = { updated -> onEditedTitleChanged(updated.take(Task.MAX_TITLE_LENGTH)) },
                         label = { Text(stringResource(R.string.rollover_edit_label)) },
                         placeholder = { Text(stringResource(R.string.rollover_edit_placeholder)) },
                         isError = item.isEditBlankError,

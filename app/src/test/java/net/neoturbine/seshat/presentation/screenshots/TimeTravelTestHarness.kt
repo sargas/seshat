@@ -101,13 +101,18 @@ class TimeTravelTestHarness(
     private var nextCarryoverNumber = 1
 
     val taskRepository: TaskRepository = object : TaskRepository {
+        override fun observeActiveYearMonth(): Flow<YearMonth> = activeMonth
+
         override fun observeActiveMonthTasks(activeMonth: YearMonth): Flow<List<Task>> =
             store.map { map ->
-                map.values.filter { it.activeMonth == activeMonth && it.status != TaskStatus.MIGRATED }
+                map.values.filter { !it.activeMonth.isBefore(activeMonth) && it.status != TaskStatus.MIGRATED }
             }
 
         override suspend fun getActiveMonthTasks(activeMonth: YearMonth): List<Task> =
-            store.value.values.filter { it.activeMonth == activeMonth && it.status != TaskStatus.MIGRATED }
+            store.value.values.filter { !it.activeMonth.isBefore(activeMonth) && it.status != TaskStatus.MIGRATED }
+
+        override suspend fun getOpenTasksBeforeMonth(beforeMonth: YearMonth): List<Task> =
+            store.value.values.filter { it.activeMonth.isBefore(beforeMonth) && it.status == TaskStatus.OPEN }
 
         override suspend fun getTaskById(id: String): Task? = store.value[id]
 
@@ -120,6 +125,7 @@ class TimeTravelTestHarness(
         }
 
         override suspend fun applyRollover(
+            targetMonth: YearMonth,
             updatedClosingTasks: List<Task>,
             insertedTargetTasks: List<Task>
         ) {
@@ -127,6 +133,7 @@ class TimeTravelTestHarness(
             updatedClosingTasks.forEach { next[it.id] = it }
             insertedTargetTasks.forEach { next[it.id] = it }
             store.value = next
+            activeMonth.value = targetMonth
         }
 
         override fun observeClosedMonthsTasks(beforeMonth: YearMonth): Flow<List<Task>> =
@@ -148,12 +155,6 @@ class TimeTravelTestHarness(
     }
 
     val preferencesRepository: JournalPreferencesRepository = object : JournalPreferencesRepository {
-        override fun observeActiveYearMonth(): Flow<YearMonth> = activeMonth
-
-        override suspend fun setActiveYearMonth(yearMonth: YearMonth) {
-            activeMonth.value = yearMonth
-        }
-
         override fun observeDisplayPreferences(): Flow<DisplayPreferences> = displayPrefs
 
         override suspend fun setThemePreference(preference: ThemePreference) {
@@ -167,7 +168,6 @@ class TimeTravelTestHarness(
 
     val journalViewModel = JournalViewModel(
         taskRepository = taskRepository,
-        preferencesRepository = preferencesRepository,
         buildMonthFeedUseCase = BuildMonthFeedUseCase(),
         clockProvider = clock,
         idGenerator = { "task-${nextTaskNumber++}" }
@@ -179,14 +179,12 @@ class TimeTravelTestHarness(
             val queueUseCase = BuildRolloverQueueUseCase()
             val executeUseCase = ExecuteMonthlyReflectionUseCase(
                 taskRepository = taskRepository,
-                preferencesRepository = preferencesRepository,
                 buildRolloverQueueUseCase = queueUseCase,
                 clockProvider = clock,
                 idGenerator = { "carried-${nextCarryoverNumber++}" }
             )
             return MonthlyReflectionViewModel(
                 taskRepository = taskRepository,
-                preferencesRepository = preferencesRepository,
                 buildRolloverQueueUseCase = queueUseCase,
                 executeMonthlyReflectionUseCase = executeUseCase,
                 clockProvider = clock
@@ -199,7 +197,6 @@ class TimeTravelTestHarness(
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             return ArchiveViewModel(
                 taskRepository = taskRepository,
-                preferencesRepository = preferencesRepository,
                 buildArchiveUseCase = BuildArchiveUseCase(),
                 clockProvider = clock
             ) as T

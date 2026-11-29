@@ -14,9 +14,6 @@ import kotlinx.coroutines.test.setMain
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.port.ClockProvider
-import net.neoturbine.seshat.domain.model.DisplayPreferences
-import net.neoturbine.seshat.domain.model.ThemePreference
-import net.neoturbine.seshat.domain.port.JournalPreferencesRepository
 import net.neoturbine.seshat.domain.port.TaskRepository
 import net.neoturbine.seshat.domain.usecase.BuildArchiveUseCase
 import org.junit.After
@@ -76,20 +73,7 @@ class ArchiveViewModelTest {
             )
         )
 
-        val repo = FakeArchiveTaskRepo(tasks)
-        val prefs = object : JournalPreferencesRepository {
-            private val state = MutableStateFlow(dec)
-            private val display = MutableStateFlow(DisplayPreferences())
-            override fun observeActiveYearMonth(): Flow<YearMonth> = state
-            override suspend fun setActiveYearMonth(yearMonth: YearMonth) { state.value = yearMonth }
-            override fun observeDisplayPreferences(): Flow<DisplayPreferences> = display
-            override suspend fun setThemePreference(preference: ThemePreference) {
-                display.value = display.value.copy(themePreference = preference)
-            }
-            override suspend fun setDynamicColor(enabled: Boolean) {
-                display.value = display.value.copy(dynamicColor = enabled)
-            }
-        }
+        val repo = FakeArchiveTaskRepo(initialMonth = dec, initial = tasks)
         val clock = object : ClockProvider {
             override fun today(): LocalDate = LocalDate.of(2026, 12, 3)
             override fun currentYearMonth(): YearMonth = dec
@@ -98,7 +82,6 @@ class ArchiveViewModelTest {
 
         val viewModel = ArchiveViewModel(
             taskRepository = repo,
-            preferencesRepository = prefs,
             buildArchiveUseCase = BuildArchiveUseCase(),
             clockProvider = clock
         )
@@ -117,16 +100,30 @@ class ArchiveViewModelTest {
         assertEquals(listOf("nov-1"), detail.dailyLogs.single().tasks.map { it.id })
     }
 
-    private class FakeArchiveTaskRepo(initial: List<Task>) : TaskRepository {
+    private class FakeArchiveTaskRepo(
+        initialMonth: YearMonth,
+        initial: List<Task>
+    ) : TaskRepository {
+        private val activeMonthFlow = MutableStateFlow(initialMonth)
         private val store = MutableStateFlow(initial.associateBy { it.id })
+
+        override fun observeActiveYearMonth(): Flow<YearMonth> = activeMonthFlow
         override fun observeActiveMonthTasks(activeMonth: YearMonth): Flow<List<Task>> =
-            store.map { it.values.filter { t -> t.activeMonth == activeMonth && t.status != TaskStatus.MIGRATED } }
+            store.map { it.values.filter { t -> !t.activeMonth.isBefore(activeMonth) && t.status != TaskStatus.MIGRATED } }
         override suspend fun getActiveMonthTasks(activeMonth: YearMonth): List<Task> =
-            store.value.values.filter { it.activeMonth == activeMonth && it.status != TaskStatus.MIGRATED }
+            store.value.values.filter { !it.activeMonth.isBefore(activeMonth) && it.status != TaskStatus.MIGRATED }
+        override suspend fun getOpenTasksBeforeMonth(beforeMonth: YearMonth): List<Task> =
+            store.value.values.filter { it.activeMonth.isBefore(beforeMonth) && it.status == TaskStatus.OPEN }
         override suspend fun getTaskById(id: String): Task? = store.value[id]
         override suspend fun upsertTask(task: Task) { store.value = store.value + (task.id to task) }
         override suspend fun deleteTask(id: String) { store.value = store.value - id }
-        override suspend fun applyRollover(updatedClosingTasks: List<Task>, insertedTargetTasks: List<Task>) = Unit
+        override suspend fun applyRollover(
+            targetMonth: YearMonth,
+            updatedClosingTasks: List<Task>,
+            insertedTargetTasks: List<Task>
+        ) {
+            activeMonthFlow.value = targetMonth
+        }
         override fun observeClosedMonthsTasks(beforeMonth: YearMonth): Flow<List<Task>> =
             store.map { it.values.filter { t -> t.activeMonth.isBefore(beforeMonth) } }
         override fun observeAllTasksForMonth(yearMonth: YearMonth): Flow<List<Task>> =

@@ -48,9 +48,10 @@ class SettingsViewModelTest {
         val nov = YearMonth.of(2026, 11)
         val dec = YearMonth.of(2026, 12)
 
-        val prefs = FakeSettingsPrefsRepo(initialMonth = dec)
+        val prefs = FakeSettingsPrefsRepo()
         val tasks = FakeSettingsTaskRepo(
-            listOf(
+            initialMonth = dec,
+            initial = listOf(
                 Task(
                     id = "oct-1",
                     title = "Old oct task",
@@ -110,14 +111,8 @@ class SettingsViewModelTest {
         assertFalse(viewModel.uiState.value.displayPreferences.dynamicColor)
     }
 
-    private class FakeSettingsPrefsRepo(initialMonth: YearMonth) : JournalPreferencesRepository {
-        private val monthFlow = MutableStateFlow(initialMonth)
+    private class FakeSettingsPrefsRepo : JournalPreferencesRepository {
         private val displayFlow = MutableStateFlow(DisplayPreferences())
-
-        override fun observeActiveYearMonth(): Flow<YearMonth> = monthFlow
-        override suspend fun setActiveYearMonth(yearMonth: YearMonth) {
-            monthFlow.value = yearMonth
-        }
 
         override fun observeDisplayPreferences(): Flow<DisplayPreferences> = displayFlow
         override suspend fun setThemePreference(preference: ThemePreference) {
@@ -129,16 +124,30 @@ class SettingsViewModelTest {
         }
     }
 
-    private class FakeSettingsTaskRepo(initial: List<Task>) : TaskRepository {
+    private class FakeSettingsTaskRepo(
+        initialMonth: YearMonth,
+        initial: List<Task>
+    ) : TaskRepository {
+        private val activeMonthFlow = MutableStateFlow(initialMonth)
         private val store = MutableStateFlow(initial.associateBy { it.id })
+
+        override fun observeActiveYearMonth(): Flow<YearMonth> = activeMonthFlow
         override fun observeActiveMonthTasks(activeMonth: YearMonth): Flow<List<Task>> =
-            store.map { it.values.filter { t -> t.activeMonth == activeMonth && t.status != TaskStatus.MIGRATED } }
+            store.map { it.values.filter { t -> !t.activeMonth.isBefore(activeMonth) && t.status != TaskStatus.MIGRATED } }
         override suspend fun getActiveMonthTasks(activeMonth: YearMonth): List<Task> =
-            store.value.values.filter { it.activeMonth == activeMonth && it.status != TaskStatus.MIGRATED }
+            store.value.values.filter { !it.activeMonth.isBefore(activeMonth) && it.status != TaskStatus.MIGRATED }
+        override suspend fun getOpenTasksBeforeMonth(beforeMonth: YearMonth): List<Task> =
+            store.value.values.filter { it.activeMonth.isBefore(beforeMonth) && it.status == TaskStatus.OPEN }
         override suspend fun getTaskById(id: String): Task? = store.value[id]
         override suspend fun upsertTask(task: Task) { store.value = store.value + (task.id to task) }
         override suspend fun deleteTask(id: String) { store.value = store.value - id }
-        override suspend fun applyRollover(updatedClosingTasks: List<Task>, insertedTargetTasks: List<Task>) = Unit
+        override suspend fun applyRollover(
+            targetMonth: YearMonth,
+            updatedClosingTasks: List<Task>,
+            insertedTargetTasks: List<Task>
+        ) {
+            activeMonthFlow.value = targetMonth
+        }
         override fun observeClosedMonthsTasks(beforeMonth: YearMonth): Flow<List<Task>> =
             store.map { it.values.filter { t -> t.activeMonth.isBefore(beforeMonth) } }
         override fun observeAllTasksForMonth(yearMonth: YearMonth): Flow<List<Task>> =

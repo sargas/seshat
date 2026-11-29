@@ -6,13 +6,20 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 
+/**
+ * Maps a persisted [TaskEntity] into the domain [Task] model.
+ *
+ * Intentionally fail-fast on corrupted enum or date columns so serialization bugs surface loudly
+ * with an actionable stack trace rather than silently hiding user tasks. Error messages identify
+ * only the failing column name and never include private user task text.
+ */
 internal fun TaskEntity.toDomain(): Task = Task(
     id = id,
     title = title,
-    status = TaskStatus.valueOf(status),
-    loggedDate = LocalDate.parse(loggedDate),
-    activeMonth = YearMonth.parse(activeMonth),
-    targetDate = targetDate?.let(LocalDate::parse),
+    status = parseColumn("status") { TaskStatus.valueOf(status) },
+    loggedDate = parseColumn("logged_date") { LocalDate.parse(loggedDate) },
+    activeMonth = parseColumn("active_month") { YearMonth.parse(activeMonth) },
+    targetDate = targetDate?.let { raw -> parseColumn("target_date") { LocalDate.parse(raw) } },
     carryoverCount = carryoverCount,
     originTaskId = originTaskId,
     resolvedAt = resolvedAt?.let(Instant::ofEpochMilli),
@@ -33,3 +40,10 @@ internal fun Task.toEntity(): TaskEntity = TaskEntity(
     createdAt = createdAt.toEpochMilli(),
     sortOrder = sortOrder
 )
+
+private inline fun <T> parseColumn(columnName: String, parser: () -> T): T =
+    try {
+        parser()
+    } catch (e: RuntimeException) {
+        throw IllegalStateException("Corrupted task row: invalid '$columnName' column value", e)
+    }

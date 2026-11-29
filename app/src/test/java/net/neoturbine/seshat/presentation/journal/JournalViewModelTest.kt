@@ -1,26 +1,23 @@
 package net.neoturbine.seshat.presentation.journal
 
-import net.neoturbine.seshat.domain.model.Task
-import net.neoturbine.seshat.domain.model.TaskStatus
-import net.neoturbine.seshat.domain.port.ClockProvider
-import net.neoturbine.seshat.domain.model.DisplayPreferences
-import net.neoturbine.seshat.domain.model.ThemePreference
-import net.neoturbine.seshat.domain.port.JournalPreferencesRepository
-import net.neoturbine.seshat.domain.port.TaskRepository
-import net.neoturbine.seshat.domain.usecase.BuildMonthFeedUseCase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import net.neoturbine.seshat.domain.model.Task
+import net.neoturbine.seshat.domain.model.TaskStatus
+import net.neoturbine.seshat.domain.port.ClockProvider
+import net.neoturbine.seshat.domain.port.TaskRepository
+import net.neoturbine.seshat.domain.usecase.BuildMonthFeedUseCase
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -41,18 +38,15 @@ class JournalViewModelTest {
         now = Instant.parse("2026-11-27T18:00:00Z")
     )
     private lateinit var fakeTaskRepo: FakeTaskRepository
-    private lateinit var fakePrefsRepo: FakePreferencesRepository
     private lateinit var viewModel: JournalViewModel
 
     @Before
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
-        fakeTaskRepo = FakeTaskRepository()
-        fakePrefsRepo = FakePreferencesRepository(YearMonth.of(2026, 11))
+        fakeTaskRepo = FakeTaskRepository(YearMonth.of(2026, 11))
         var nextId = 1
         viewModel = JournalViewModel(
             taskRepository = fakeTaskRepo,
-            preferencesRepository = fakePrefsRepo,
             buildMonthFeedUseCase = BuildMonthFeedUseCase(),
             clockProvider = fakeClock,
             idGenerator = { "task-${nextId++}" }
@@ -69,27 +63,75 @@ class JournalViewModelTest {
     }
 
     @Test
-    fun `capturing plain text creates open task for today and clears input`() = runTest {
-        collectUiState()
+    fun `capturing plain text creates open task for today and clears isolated captureText without re-emitting feed uiState`() = runTest {
+        val stateEmissions = mutableListOf<JournalUiState>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect { stateEmissions += it }
+        }
         advanceUntilIdle()
+        val emissionsAfterStartup = stateEmissions.size
 
+        // Typing keystrokes updates captureText without emitting new JournalUiState
         viewModel.onIntent(JournalIntent.CaptureTextChanged("   "))
-        viewModel.onIntent(JournalIntent.SubmitCapture)
-        advanceUntilIdle()
-        assertTrue(viewModel.uiState.value.feed.isEmpty)
-
+        viewModel.onIntent(JournalIntent.CaptureTextChanged("Replace"))
         viewModel.onIntent(JournalIntent.CaptureTextChanged("  Replace water filter  "))
+        advanceUntilIdle()
+        assertEquals("  Replace water filter  ", viewModel.captureText.value)
+        assertEquals(emissionsAfterStartup, stateEmissions.size)
+
         viewModel.onIntent(JournalIntent.SubmitCapture)
         advanceUntilIdle()
 
         val state = viewModel.uiState.value
-        assertEquals("", state.captureText)
+        assertEquals("", viewModel.captureText.value)
         assertEquals(1, state.feed.openTaskCount)
         val created = state.feed.dailyLogs.single().tasks.single()
         assertEquals("Replace water filter", created.title)
         assertEquals(TaskStatus.OPEN, created.status)
         assertEquals(LocalDate.of(2026, 11, 27), created.loggedDate)
+        assertEquals(YearMonth.of(2026, 11), created.activeMonth)
         assertEquals(0, created.carryoverCount)
+    }
+
+    @Test
+    fun `quick capture on Dec 1 before Nov rollover stamps Dec activeMonth and shows immediately in Feed`() = runTest {
+        collectUiState()
+        advanceUntilIdle()
+
+        // Clock advances into December before November rollover has run
+        fakeClock.today = LocalDate.of(2026, 12, 1)
+        viewModel.onIntent(JournalIntent.RefreshClock)
+        advanceUntilIdle()
+
+        assertEquals(YearMonth.of(2026, 11), viewModel.uiState.value.activeYearMonth)
+        assertEquals(YearMonth.of(2026, 12), viewModel.uiState.value.pendingRolloverTarget)
+
+        viewModel.onIntent(JournalIntent.CaptureTextChanged("Book holiday train"))
+        viewModel.onIntent(JournalIntent.SubmitCapture)
+        advanceUntilIdle()
+
+        val created = viewModel.uiState.value.feed.dailyLogs.single().tasks.single()
+        assertEquals("Book holiday train", created.title)
+        assertEquals(LocalDate.of(2026, 12, 1), created.loggedDate)
+        assertEquals(YearMonth.of(2026, 12), created.activeMonth)
+    }
+
+    @Test
+    fun `clamps oversized titles to max length in quick capture and task editor`() = runTest {
+        collectUiState()
+        advanceUntilIdle()
+
+        val oversized = "x".repeat(Task.MAX_TITLE_LENGTH + 75)
+        viewModel.onIntent(JournalIntent.CaptureTextChanged(oversized))
+        assertEquals(Task.MAX_TITLE_LENGTH, viewModel.captureText.value.length)
+
+        viewModel.onIntent(JournalIntent.SubmitCapture)
+        advanceUntilIdle()
+        assertEquals(Task.MAX_TITLE_LENGTH, fakeTaskRepo.getTaskById("task-1")!!.title.length)
+
+        viewModel.onIntent(JournalIntent.SaveTaskEdits("task-1", "y".repeat(Task.MAX_TITLE_LENGTH + 20), null))
+        advanceUntilIdle()
+        assertEquals(Task.MAX_TITLE_LENGTH, fakeTaskRepo.getTaskById("task-1")!!.title.length)
     }
 
     @Test
@@ -121,6 +163,51 @@ class JournalViewModelTest {
         assertEquals(TaskStatus.OPEN, restored.status)
         assertNull(restored.resolvedAt)
         assertEquals(1, viewModel.uiState.value.feed.openTaskCount)
+    }
+
+    @Test
+    fun `ignores stale cross-month undo after rollover advances activeYearMonth`() = runTest {
+        collectUiState()
+        val effects = mutableListOf<JournalEffect>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.effects.collect { effects += it }
+        }
+        advanceUntilIdle()
+
+        viewModel.onIntent(JournalIntent.CaptureTextChanged("Old November entry"))
+        viewModel.onIntent(JournalIntent.SubmitCapture)
+        advanceUntilIdle()
+
+        viewModel.onIntent(JournalIntent.ToggleTaskDone("task-1"))
+        advanceUntilIdle()
+        val staleUndo = (effects.last() as JournalEffect.ShowUndoSnackbar).undoAction
+
+        // Rollover advances active month to December -> November is now a closed archive month
+        fakeTaskRepo.setActiveMonth(YearMonth.of(2026, 12))
+        advanceUntilIdle()
+
+        viewModel.onIntent(JournalIntent.PerformUndo(staleUndo))
+        advanceUntilIdle()
+
+        // Archived November task must remain DONE (never reopened by stale Undo)
+        assertEquals(TaskStatus.DONE, fakeTaskRepo.getTaskById("task-1")!!.status)
+    }
+
+    @Test
+    fun `emits ShowStorageError effect when storage mutation throws`() = runTest {
+        collectUiState()
+        val effects = mutableListOf<JournalEffect>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.effects.collect { effects += it }
+        }
+        advanceUntilIdle()
+
+        fakeTaskRepo.failNextWrite = true
+        viewModel.onIntent(JournalIntent.CaptureTextChanged("Failing save"))
+        viewModel.onIntent(JournalIntent.SubmitCapture)
+        advanceUntilIdle()
+
+        assertTrue(effects.any { it is JournalEffect.ShowStorageError })
     }
 
     @Test
@@ -209,28 +296,48 @@ class JournalViewModelTest {
         override fun now(): Instant = now
     }
 
-    private class FakeTaskRepository : TaskRepository {
+    private class FakeTaskRepository(initialMonth: YearMonth) : TaskRepository {
+        private val activeMonthFlow = MutableStateFlow(initialMonth)
         private val store = MutableStateFlow<Map<String, Task>>(emptyMap())
+        var failNextWrite: Boolean = false
+
+        fun setActiveMonth(month: YearMonth) {
+            activeMonthFlow.value = month
+        }
+
+        override fun observeActiveYearMonth(): Flow<YearMonth> = activeMonthFlow
 
         override fun observeActiveMonthTasks(activeMonth: YearMonth): Flow<List<Task>> =
             store.map { map ->
-                map.values.filter { it.activeMonth == activeMonth && it.status != TaskStatus.MIGRATED }
+                map.values.filter { !it.activeMonth.isBefore(activeMonth) && it.status != TaskStatus.MIGRATED }
             }
 
         override suspend fun getActiveMonthTasks(activeMonth: YearMonth): List<Task> =
-            store.value.values.filter { it.activeMonth == activeMonth && it.status != TaskStatus.MIGRATED }
+            store.value.values.filter { !it.activeMonth.isBefore(activeMonth) && it.status != TaskStatus.MIGRATED }
+
+        override suspend fun getOpenTasksBeforeMonth(beforeMonth: YearMonth): List<Task> =
+            store.value.values.filter { it.activeMonth.isBefore(beforeMonth) && it.status == TaskStatus.OPEN }
 
         override suspend fun getTaskById(id: String): Task? = store.value[id]
 
         override suspend fun upsertTask(task: Task) {
+            if (failNextWrite) {
+                failNextWrite = false
+                throw IllegalStateException("Simulated disk failure")
+            }
             store.value = store.value + (task.id to task)
         }
 
         override suspend fun deleteTask(id: String) {
+            if (failNextWrite) {
+                failNextWrite = false
+                throw IllegalStateException("Simulated disk failure")
+            }
             store.value = store.value - id
         }
 
         override suspend fun applyRollover(
+            targetMonth: YearMonth,
             updatedClosingTasks: List<Task>,
             insertedTargetTasks: List<Task>
         ) {
@@ -238,6 +345,7 @@ class JournalViewModelTest {
             updatedClosingTasks.forEach { next[it.id] = it }
             insertedTargetTasks.forEach { next[it.id] = it }
             store.value = next
+            activeMonthFlow.value = targetMonth
         }
 
         override fun observeClosedMonthsTasks(beforeMonth: YearMonth): Flow<List<Task>> =
@@ -252,28 +360,5 @@ class JournalViewModelTest {
             store.map { map ->
                 map.values.filter { it.activeMonth.isBefore(beforeMonth) }.map { it.activeMonth }.distinct().size
             }
-    }
-
-    private class FakePreferencesRepository(
-        initialMonth: YearMonth
-    ) : JournalPreferencesRepository {
-        private val monthFlow = MutableStateFlow(initialMonth)
-        private val displayFlow = MutableStateFlow(DisplayPreferences())
-
-        override fun observeActiveYearMonth(): Flow<YearMonth> = monthFlow
-
-        override suspend fun setActiveYearMonth(yearMonth: YearMonth) {
-            monthFlow.value = yearMonth
-        }
-
-        override fun observeDisplayPreferences(): Flow<DisplayPreferences> = displayFlow
-
-        override suspend fun setThemePreference(preference: ThemePreference) {
-            displayFlow.value = displayFlow.value.copy(themePreference = preference)
-        }
-
-        override suspend fun setDynamicColor(enabled: Boolean) {
-            displayFlow.value = displayFlow.value.copy(dynamicColor = enabled)
-        }
     }
 }

@@ -8,8 +8,10 @@ import net.neoturbine.seshat.domain.model.TaskStatus
 import java.time.YearMonth
 
 /**
- * Projects a flat list of active-month tasks into structured [MonthFeed] sections.
+ * Projects a flat list of active-window tasks into structured [MonthFeed] sections.
  *
+ * - Includes tasks belonging to [activeMonth] or any newer calendar month (`activeMonth >= activeMonth`)
+ *   so tasks captured after a new month begins remain immediately visible prior to rollover.
  * - Excludes [TaskStatus.MIGRATED] rows defensively.
  * - Separates carried-over Monthly Spread entries (`carryoverCount >= 1`) from Daily Logs (`carryoverCount == 0`).
  * - Omits dates with zero logged entries (guilt-free off days).
@@ -24,7 +26,7 @@ class BuildMonthFeedUseCase {
         ordering: FeedOrdering
     ): MonthFeed {
         val visibleTasks = tasks.filter { task ->
-            task.activeMonth == activeMonth && task.status != TaskStatus.MIGRATED
+            !task.activeMonth.isBefore(activeMonth) && task.status != TaskStatus.MIGRATED
         }
 
         val monthlySpread = visibleTasks

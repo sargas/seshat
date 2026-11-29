@@ -75,15 +75,10 @@ fun TaskRow(
     val extendedColors = SeshatThemeTokens.extendedColors
     val resolvedColor = extendedColors.resolvedInk
 
-    val textColor by animateColorAsState(
+    val inkColor by animateColorAsState(
         targetValue = if (task.isOpen) colorScheme.onSurface else resolvedColor,
         animationSpec = spring(stiffness = 500f),
-        label = "task_text_color"
-    )
-    val glyphColor by animateColorAsState(
-        targetValue = if (task.isOpen) colorScheme.onSurface else resolvedColor,
-        animationSpec = spring(stiffness = 500f),
-        label = "task_glyph_color"
+        label = "task_ink_color"
     )
 
     val glyphChar = when (task.status) {
@@ -134,7 +129,7 @@ fun TaskRow(
         ) {
             Text(
                 text = glyphChar,
-                color = glyphColor,
+                color = inkColor,
                 fontFamily = if (task.status == TaskStatus.DONE) {
                     JetBrainsMonoFontFamily
                 } else {
@@ -161,7 +156,7 @@ fun TaskRow(
                     fontWeight = if (task.isOpen) FontWeight.Medium else FontWeight.Normal,
                     textDecoration = textDecoration
                 ),
-                color = textColor,
+                color = inkColor,
                 modifier = Modifier.testTag("task_title_${task.id}")
             )
 

@@ -38,6 +38,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
@@ -104,36 +106,46 @@ fun SeshatApp(
     }
 
     LaunchedEffect(viewModel) {
+        var activeSnackbarJob: Job? = null
         viewModel.effects.collect { effect ->
-            when (effect) {
-                is JournalEffect.ShowUndoSnackbar -> {
-                    val messageRes = when (effect.kind) {
-                        SnackbarKind.TASK_DONE -> R.string.snackbar_task_done
-                        SnackbarKind.TASK_REOPENED -> R.string.snackbar_task_reopened
-                        SnackbarKind.TASK_CROSSED_OUT -> R.string.snackbar_task_crossed_out
-                        SnackbarKind.TASK_RESTORED -> R.string.snackbar_task_restored
-                        SnackbarKind.TASK_DELETED -> R.string.snackbar_task_deleted
+            activeSnackbarJob?.cancel()
+            activeSnackbarJob = launch {
+                snackbarHostState.currentSnackbarData?.dismiss()
+                when (effect) {
+                    is JournalEffect.ShowUndoSnackbar -> {
+                        val messageRes = when (effect.kind) {
+                            SnackbarKind.TASK_DONE -> R.string.snackbar_task_done
+                            SnackbarKind.TASK_REOPENED -> R.string.snackbar_task_reopened
+                            SnackbarKind.TASK_CROSSED_OUT -> R.string.snackbar_task_crossed_out
+                            SnackbarKind.TASK_RESTORED -> R.string.snackbar_task_restored
+                            SnackbarKind.TASK_DELETED -> R.string.snackbar_task_deleted
+                        }
+                        val result = snackbarHostState.showSnackbar(
+                            message = context.getString(messageRes),
+                            actionLabel = context.getString(R.string.action_undo),
+                            duration = SnackbarDuration.Short
+                        )
+                        if (result == SnackbarResult.ActionPerformed) {
+                            viewModel.onIntent(JournalIntent.PerformUndo(effect.undoAction))
+                        }
                     }
-                    snackbarHostState.currentSnackbarData?.dismiss()
-                    val result = snackbarHostState.showSnackbar(
-                        message = context.getString(messageRes),
-                        actionLabel = context.getString(R.string.action_undo),
-                        duration = SnackbarDuration.Short
-                    )
-                    if (result == SnackbarResult.ActionPerformed) {
-                        viewModel.onIntent(JournalIntent.PerformUndo(effect.undoAction))
-                    }
-                }
 
-                is JournalEffect.ShowRolloverCompletedSnackbar -> {
-                    snackbarHostState.currentSnackbarData?.dismiss()
-                    snackbarHostState.showSnackbar(
-                        message = context.getString(
-                            R.string.snackbar_rollover_completed,
-                            formatMonthHeader(effect.targetMonth)
-                        ),
-                        duration = SnackbarDuration.Short
-                    )
+                    is JournalEffect.ShowRolloverCompletedSnackbar -> {
+                        snackbarHostState.showSnackbar(
+                            message = context.getString(
+                                R.string.snackbar_rollover_completed,
+                                formatMonthHeader(effect.targetMonth)
+                            ),
+                            duration = SnackbarDuration.Short
+                        )
+                    }
+
+                    JournalEffect.ShowStorageError -> {
+                        snackbarHostState.showSnackbar(
+                            message = context.getString(R.string.snackbar_storage_error),
+                            duration = SnackbarDuration.Short
+                        )
+                    }
                 }
             }
         }
@@ -266,6 +278,7 @@ fun SeshatApp(
                     ) {
                         FeedScreen(
                             uiState = uiState,
+                            captureTextFlow = viewModel.captureText,
                             onIntent = viewModel::onIntent,
                             onOpenRollover = navigateToRollover,
                             onOpenArchive = navigateToArchive,

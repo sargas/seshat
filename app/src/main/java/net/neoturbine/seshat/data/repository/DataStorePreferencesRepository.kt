@@ -2,48 +2,56 @@ package net.neoturbine.seshat.data.repository
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import net.neoturbine.seshat.domain.model.DisplayPreferences
 import net.neoturbine.seshat.domain.model.ThemePreference
-import net.neoturbine.seshat.domain.port.ClockProvider
 import net.neoturbine.seshat.domain.port.JournalPreferencesRepository
+import java.io.IOException
 import java.time.YearMonth
 
 private val Context.seshatDataStore: DataStore<Preferences> by preferencesDataStore(
-    name = "seshat_preferences"
+    name = "seshat_preferences",
+    // Appearance preferences are non-destructive UI settings; reset cleanly to defaults if corrupted.
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() }
 )
 
 class DataStorePreferencesRepository(
-    private val dataStore: DataStore<Preferences>,
-    private val clockProvider: ClockProvider
+    private val dataStore: DataStore<Preferences>
 ) : JournalPreferencesRepository {
 
-    constructor(context: Context, clockProvider: ClockProvider) : this(
-        dataStore = context.applicationContext.seshatDataStore,
-        clockProvider = clockProvider
+    constructor(context: Context) : this(
+        dataStore = context.applicationContext.seshatDataStore
     )
 
-    override fun observeActiveYearMonth(): Flow<YearMonth> =
-        dataStore.data.map { preferences ->
-            preferences[ACTIVE_YEAR_MONTH_KEY]
-                ?.let { raw -> runCatching { YearMonth.parse(raw) }.getOrNull() }
-                ?: clockProvider.currentYearMonth()
+    private val safePreferencesFlow: Flow<Preferences> = dataStore.data
+        .catch { exception ->
+            if (exception is IOException) {
+                emit(emptyPreferences())
+            } else {
+                throw exception
+            }
         }
 
-    override suspend fun setActiveYearMonth(yearMonth: YearMonth) {
-        dataStore.edit { preferences ->
-            preferences[ACTIVE_YEAR_MONTH_KEY] = yearMonth.toString()
-        }
-    }
+    /**
+     * One-time read helper used by Room's `journal_meta` table to seamlessly migrate the
+     * active rolling month from v1 DataStore installs without losing rollover state.
+     */
+    suspend fun readLegacyActiveYearMonth(): YearMonth? =
+        safePreferencesFlow.first()[LEGACY_ACTIVE_YEAR_MONTH_KEY]
+            ?.let { raw -> runCatching { YearMonth.parse(raw) }.getOrNull() }
 
     override fun observeDisplayPreferences(): Flow<DisplayPreferences> =
-        dataStore.data.map { preferences ->
+        safePreferencesFlow.map { preferences ->
             val theme = preferences[THEME_PREFERENCE_KEY]
                 ?.let { raw -> runCatching { ThemePreference.valueOf(raw) }.getOrNull() }
                 ?: ThemePreference.SYSTEM
@@ -67,7 +75,7 @@ class DataStorePreferencesRepository(
     }
 
     private companion object {
-        val ACTIVE_YEAR_MONTH_KEY = stringPreferencesKey("active_year_month")
+        val LEGACY_ACTIVE_YEAR_MONTH_KEY = stringPreferencesKey("active_year_month")
         val THEME_PREFERENCE_KEY = stringPreferencesKey("theme_preference")
         val DYNAMIC_COLOR_KEY = booleanPreferencesKey("dynamic_color")
     }

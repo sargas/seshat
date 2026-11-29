@@ -35,6 +35,8 @@
     <string name="action_cancel">Cancel</string>
     <string name="action_undo">Undo</string>
     <string name="action_clear_date">Clear date</string>
+    <string name="action_retry">Retry</string>
+    <string name="action_dismiss">Dismiss</string>
 
     <!-- Target Date -->
     <string name="target_date_pill">by %1$s</string>
@@ -54,6 +56,7 @@
     <string name="snackbar_task_crossed_out">Task crossed out</string>
     <string name="snackbar_task_restored">Task restored</string>
     <string name="snackbar_task_deleted">Task deleted</string>
+    <string name="snackbar_storage_error">Could not save change. Please try again.</string>
 
     <!-- Empty States -->
     <string name="empty_feed_title">A quiet page for %1$s</string>
@@ -93,6 +96,9 @@
     <string name="rollover_all_clear_body">There are no open tasks to triage. Start your new month whenever you are ready.</string>
     <string name="rollover_not_needed_title">Up to date</string>
     <string name="rollover_not_needed_body">Monthly reflection unlocks once a new calendar month begins.</string>
+    <string name="rollover_error_load_title">Could not load reflection</string>
+    <string name="rollover_error_load_body">Something prevented reading your open tasks. Your entries are safe.</string>
+    <string name="rollover_error_commit">Could not complete rollover. Nothing was changed — please try again.</string>
     <string name="snackbar_rollover_completed">Rolled over into %1$s</string>
 
     <!-- Past Months Archive -->
@@ -132,7 +138,7 @@
     <string name="settings_preview_crossed_out">Reorganize garage shelves</string>
     <string name="settings_section_durability">Data &amp; Backup</string>
     <string name="settings_auto_backup_title">Android Auto Backup</string>
-    <string name="settings_auto_backup_body">Your journal stays local on this device and is automatically included in Android Auto Backup and device-to-device transfers.</string>
+    <string name="settings_auto_backup_body">Your journal stays local on this device. Android cloud backups require device encryption, and device-to-device transfers include your journal automatically.</string>
     <string name="settings_journal_stats_entry_singular">1 entry</string>
     <string name="settings_journal_stats_entry_plural">%1$d entries</string>
     <string name="settings_journal_stats_archive_zero">no archived months</string>

@@ -39,6 +39,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,6 +59,11 @@ import java.util.Locale
 private val SheetDateFormatter = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.getDefault())
 private val TargetChipDateFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.getDefault())
 
+private val NullableLocalDateSaver: Saver<LocalDate?, String> = Saver(
+    save = { date -> date?.toString().orEmpty() },
+    restore = { raw -> raw.takeIf { it.isNotEmpty() }?.let { runCatching { LocalDate.parse(it) }.getOrNull() } }
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TaskEditorBottomSheet(
@@ -67,9 +74,11 @@ fun TaskEditorBottomSheet(
     onDelete: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var titleDraft by remember(task.id) { mutableStateOf(task.title) }
-    var targetDateDraft by remember(task.id) { mutableStateOf(task.targetDate) }
-    var showDatePicker by remember(task.id) { mutableStateOf(false) }
+    var titleDraft by rememberSaveable(task.id) { mutableStateOf(task.title) }
+    var targetDateDraft by rememberSaveable(task.id, stateSaver = NullableLocalDateSaver) {
+        mutableStateOf(task.targetDate)
+    }
+    var showDatePicker by rememberSaveable(task.id) { mutableStateOf(false) }
 
     val canSave = titleDraft.trim().isNotEmpty()
     val colorScheme = MaterialTheme.colorScheme
@@ -112,7 +121,7 @@ fun TaskEditorBottomSheet(
 
             OutlinedTextField(
                 value = titleDraft,
-                onValueChange = { titleDraft = it },
+                onValueChange = { titleDraft = it.take(Task.MAX_TITLE_LENGTH) },
                 label = { Text(stringResource(R.string.editor_title_label)) },
                 placeholder = { Text(stringResource(R.string.editor_title_placeholder)) },
                 minLines = 2,

@@ -62,11 +62,16 @@ class SeshatUiRobolectricTest {
         private var nextId = 1
 
         val taskRepo: TaskRepository = object : TaskRepository {
+            override fun observeActiveYearMonth(): Flow<YearMonth> = month
+
             override fun observeActiveMonthTasks(activeMonth: YearMonth): Flow<List<Task>> =
-                store.map { it.values.filter { t -> t.activeMonth == activeMonth && t.status != TaskStatus.MIGRATED } }
+                store.map { it.values.filter { t -> !t.activeMonth.isBefore(activeMonth) && t.status != TaskStatus.MIGRATED } }
 
             override suspend fun getActiveMonthTasks(activeMonth: YearMonth): List<Task> =
-                store.value.values.filter { it.activeMonth == activeMonth && it.status != TaskStatus.MIGRATED }
+                store.value.values.filter { !it.activeMonth.isBefore(activeMonth) && it.status != TaskStatus.MIGRATED }
+
+            override suspend fun getOpenTasksBeforeMonth(beforeMonth: YearMonth): List<Task> =
+                store.value.values.filter { it.activeMonth.isBefore(beforeMonth) && it.status == TaskStatus.OPEN }
 
             override suspend fun getTaskById(id: String): Task? = store.value[id]
 
@@ -79,6 +84,7 @@ class SeshatUiRobolectricTest {
             }
 
             override suspend fun applyRollover(
+                targetMonth: YearMonth,
                 updatedClosingTasks: List<Task>,
                 insertedTargetTasks: List<Task>
             ) {
@@ -86,6 +92,7 @@ class SeshatUiRobolectricTest {
                 updatedClosingTasks.forEach { next[it.id] = it }
                 insertedTargetTasks.forEach { next[it.id] = it }
                 store.value = next
+                month.value = targetMonth
             }
 
             override fun observeClosedMonthsTasks(beforeMonth: YearMonth): Flow<List<Task>> =
@@ -106,11 +113,6 @@ class SeshatUiRobolectricTest {
         }
 
         val prefsRepo: JournalPreferencesRepository = object : JournalPreferencesRepository {
-            override fun observeActiveYearMonth(): Flow<YearMonth> = month
-            override suspend fun setActiveYearMonth(yearMonth: YearMonth) {
-                month.value = yearMonth
-            }
-
             override fun observeDisplayPreferences(): Flow<DisplayPreferences> = displayPrefs
             override suspend fun setThemePreference(preference: ThemePreference) {
                 displayPrefs.value = displayPrefs.value.copy(themePreference = preference)
@@ -129,7 +131,6 @@ class SeshatUiRobolectricTest {
 
         val journalViewModel = JournalViewModel(
             taskRepository = taskRepo,
-            preferencesRepository = prefsRepo,
             buildMonthFeedUseCase = BuildMonthFeedUseCase(),
             clockProvider = clock,
             idGenerator = { "ui-${nextId++}" }
@@ -141,14 +142,12 @@ class SeshatUiRobolectricTest {
                 val queueUseCase = BuildRolloverQueueUseCase()
                 val executeUseCase = ExecuteMonthlyReflectionUseCase(
                     taskRepository = taskRepo,
-                    preferencesRepository = prefsRepo,
                     buildRolloverQueueUseCase = queueUseCase,
                     clockProvider = clock,
                     idGenerator = { "carried-${nextId++}" }
                 )
                 return MonthlyReflectionViewModel(
                     taskRepository = taskRepo,
-                    preferencesRepository = prefsRepo,
                     buildRolloverQueueUseCase = queueUseCase,
                     executeMonthlyReflectionUseCase = executeUseCase,
                     clockProvider = clock
@@ -161,7 +160,6 @@ class SeshatUiRobolectricTest {
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 return ArchiveViewModel(
                     taskRepository = taskRepo,
-                    preferencesRepository = prefsRepo,
                     buildArchiveUseCase = BuildArchiveUseCase(),
                     clockProvider = clock
                 ) as T
@@ -233,6 +231,63 @@ class SeshatUiRobolectricTest {
         composeTestRule.onNodeWithTag("nav_tab_feed").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("feed_screen").assertIsDisplayed()
+    }
+
+    @Test
+    fun `pre-rollover capture in new month appears immediately in feed and is excluded from monthly reflection triage`() {
+        val nov = YearMonth.of(2026, 11)
+        val harness = TestHarness(
+            initialActiveMonth = nov,
+            today = LocalDate.of(2026, 12, 2),
+            initialTasks = listOf(
+                Task(
+                    id = "nov-open-1",
+                    title = "Old November task",
+                    status = TaskStatus.OPEN,
+                    loggedDate = LocalDate.of(2026, 11, 18),
+                    activeMonth = nov,
+                    createdAt = Instant.ofEpochMilli(100L)
+                )
+            )
+        )
+
+        composeTestRule.setContent {
+            SeshatTheme {
+                SeshatApp(
+                    viewModel = harness.journalViewModel,
+                    monthlyReflectionViewModelFactory = harness.rolloverFactory,
+                    archiveViewModelFactory = harness.archiveFactory,
+                    settingsViewModelFactory = harness.settingsFactory
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Capture a brand-new December task BEFORE running November rollover
+        composeTestRule.onNodeWithTag("quick_capture_input").performTextInput("Buy winter gloves")
+        composeTestRule.onNodeWithTag("quick_capture_submit_button").performClick()
+        composeTestRule.waitForIdle()
+
+        // Immediately visible in Feed alongside November's task
+        composeTestRule.onNodeWithText("Buy winter gloves").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Old November task").assertIsDisplayed()
+
+        // Open Monthly Reflection -> only November's task needs triage, NOT the Dec 2 capture
+        composeTestRule.onNodeWithTag("rollover_banner").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("rollover_card_nov-open-1").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Buy winter gloves").assertDoesNotExist()
+
+        // Complete rollover marking November's task done
+        composeTestRule.onNodeWithTag("rollover_choice_done_nov-open-1").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("rollover_commit_button").performClick()
+        composeTestRule.waitForIdle()
+
+        // Back on December Feed -> Dec 2 capture remains cleanly in Daily Log (no Monthly Spread header)
+        composeTestRule.onNodeWithTag("feed_month_header").assertTextContains("December 2026")
+        composeTestRule.onNodeWithText("Buy winter gloves").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("feed_monthly_spread_header").assertDoesNotExist()
     }
 
     @Test

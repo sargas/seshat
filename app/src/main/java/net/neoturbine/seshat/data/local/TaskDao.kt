@@ -9,10 +9,22 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface TaskDao {
+    @Query("SELECT active_year_month FROM journal_meta WHERE id = ${JournalMetaEntity.SINGLETON_ID} LIMIT 1")
+    fun observeActiveYearMonth(): Flow<String?>
+
+    @Query("SELECT active_year_month FROM journal_meta WHERE id = ${JournalMetaEntity.SINGLETON_ID} LIMIT 1")
+    suspend fun getActiveYearMonth(): String?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertJournalMeta(meta: JournalMetaEntity)
+
+    @Query("SELECT MIN(active_month) FROM tasks WHERE status = 'OPEN'")
+    suspend fun getEarliestOpenTaskMonth(): String?
+
     @Query(
         """
         SELECT * FROM tasks
-        WHERE active_month = :activeMonth AND status != 'MIGRATED'
+        WHERE active_month >= :activeMonth AND status != 'MIGRATED'
         ORDER BY logged_date DESC, created_at DESC, sort_order DESC
         """
     )
@@ -21,11 +33,20 @@ interface TaskDao {
     @Query(
         """
         SELECT * FROM tasks
-        WHERE active_month = :activeMonth AND status != 'MIGRATED'
+        WHERE active_month >= :activeMonth AND status != 'MIGRATED'
         ORDER BY logged_date DESC, created_at DESC, sort_order DESC
         """
     )
     suspend fun getActiveMonthTasks(activeMonth: String): List<TaskEntity>
+
+    @Query(
+        """
+        SELECT * FROM tasks
+        WHERE active_month < :beforeMonth AND status = 'OPEN'
+        ORDER BY logged_date ASC, created_at ASC, sort_order ASC
+        """
+    )
+    suspend fun getOpenTasksBeforeMonth(beforeMonth: String): List<TaskEntity>
 
     @Query("SELECT * FROM tasks WHERE id = :id LIMIT 1")
     suspend fun getTaskById(id: String): TaskEntity?
@@ -37,7 +58,16 @@ interface TaskDao {
     suspend fun upsertTasks(entities: List<TaskEntity>)
 
     @Transaction
+    suspend fun upsertTaskAndEnsureActiveMonth(entity: TaskEntity) {
+        upsertTask(entity)
+        if (getActiveYearMonth() == null) {
+            upsertJournalMeta(JournalMetaEntity(activeYearMonth = entity.activeMonth))
+        }
+    }
+
+    @Transaction
     suspend fun applyRollover(
+        targetMonth: String,
         updatedClosingTasks: List<TaskEntity>,
         insertedTargetTasks: List<TaskEntity>
     ) {
@@ -47,6 +77,7 @@ interface TaskDao {
         if (insertedTargetTasks.isNotEmpty()) {
             upsertTasks(insertedTargetTasks)
         }
+        upsertJournalMeta(JournalMetaEntity(activeYearMonth = targetMonth))
     }
 
     @Query(

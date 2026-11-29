@@ -2,6 +2,7 @@ package net.neoturbine.seshat.presentation.rollover
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -11,8 +12,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.port.ClockProvider
-import net.neoturbine.seshat.domain.port.JournalPreferencesRepository
 import net.neoturbine.seshat.domain.port.TaskRepository
 import net.neoturbine.seshat.domain.usecase.BuildRolloverQueueUseCase
 import net.neoturbine.seshat.domain.usecase.ExecuteMonthlyReflectionUseCase
@@ -20,7 +21,6 @@ import java.time.LocalDate
 
 class MonthlyReflectionViewModel(
     private val taskRepository: TaskRepository,
-    private val preferencesRepository: JournalPreferencesRepository,
     private val buildRolloverQueueUseCase: BuildRolloverQueueUseCase,
     private val executeMonthlyReflectionUseCase: ExecuteMonthlyReflectionUseCase,
     private val clockProvider: ClockProvider
@@ -45,31 +45,45 @@ class MonthlyReflectionViewModel(
     }
 
     private fun loadRolloverQueue() {
+        _uiState.update { it.copy(isLoading = true, error = null) }
         viewModelScope.launch {
-            val activeMonth = preferencesRepository.observeActiveYearMonth().first()
-            val targetMonth = clockProvider.currentYearMonth()
-            val today = clockProvider.today()
+            try {
+                val activeMonth = taskRepository.observeActiveYearMonth().first()
+                val targetMonth = clockProvider.currentYearMonth()
+                val today = clockProvider.today()
 
-            val queue = if (targetMonth.isAfter(activeMonth)) {
-                val closingTasks = taskRepository.getActiveMonthTasks(activeMonth)
-                buildRolloverQueueUseCase(closingMonth = activeMonth, tasks = closingTasks)
-            } else {
-                emptyList()
-            }
+                val queue = if (targetMonth.isAfter(activeMonth)) {
+                    val priorOpenTasks = taskRepository.getOpenTasksBeforeMonth(beforeMonth = targetMonth)
+                    buildRolloverQueueUseCase(targetMonth = targetMonth, tasks = priorOpenTasks)
+                } else {
+                    emptyList()
+                }
 
-            _uiState.value = MonthlyReflectionUiState(
-                closingYearMonth = activeMonth,
-                targetYearMonth = targetMonth,
-                today = today,
-                items = queue.map { task ->
-                    RolloverTriageItem(
-                        task = task,
-                        editedTargetDate = task.targetDate?.takeUnless { it.isBefore(today) }
+                _uiState.value = MonthlyReflectionUiState(
+                    closingYearMonth = activeMonth,
+                    targetYearMonth = targetMonth,
+                    today = today,
+                    items = queue.map { task ->
+                        RolloverTriageItem(
+                            task = task,
+                            editedTargetDate = task.targetDate?.takeUnless { it.isBefore(today) }
+                        )
+                    },
+                    isLoading = false,
+                    isCommitting = false,
+                    error = null
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        isCommitting = false,
+                        error = RolloverError.LOAD_FAILED
                     )
-                },
-                isLoading = false,
-                isCommitting = false
-            )
+                }
+            }
         }
     }
 
@@ -82,6 +96,10 @@ class MonthlyReflectionViewModel(
                 intent.targetDate
             )
             MonthlyReflectionIntent.CommitRollover -> commitRollover()
+            MonthlyReflectionIntent.RetryLoad -> loadRolloverQueue()
+            MonthlyReflectionIntent.DismissError -> {
+                _uiState.update { it.copy(error = null) }
+            }
         }
     }
 
@@ -100,13 +118,14 @@ class MonthlyReflectionViewModel(
     }
 
     private fun updateEditedTitle(taskId: String, text: String) {
+        val clamped = text.take(Task.MAX_TITLE_LENGTH)
         _uiState.update { state ->
             state.copy(
                 items = state.items.map { item ->
                     if (item.task.id == taskId) {
                         item.copy(
                             selectedChoice = RolloverChoice.EDIT_AND_CARRY,
-                            editedTitle = text
+                            editedTitle = clamped
                         )
                     } else {
                         item
@@ -144,15 +163,28 @@ class MonthlyReflectionViewModel(
             }
         }
 
-        _uiState.update { it.copy(isCommitting = true) }
+        _uiState.update { it.copy(isCommitting = true, error = null) }
 
         viewModelScope.launch {
-            val outcome = executeMonthlyReflectionUseCase(
-                closingMonth = current.closingYearMonth,
-                targetMonth = current.targetYearMonth,
-                decisions = decisions
-            )
-            _uiState.update { it.copy(isCommitting = false) }
+            val outcome = try {
+                executeMonthlyReflectionUseCase(
+                    closingMonth = current.closingYearMonth,
+                    targetMonth = current.targetYearMonth,
+                    decisions = decisions
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isCommitting = false,
+                        error = RolloverError.COMMIT_FAILED
+                    )
+                }
+                return@launch
+            }
+
+            _uiState.update { it.copy(isCommitting = false, error = null) }
             _effects.emit(MonthlyReflectionEffect.RolloverCompleted(outcome.targetMonth))
         }
     }

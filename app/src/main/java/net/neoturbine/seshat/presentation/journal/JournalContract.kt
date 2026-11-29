@@ -5,13 +5,18 @@ import net.neoturbine.seshat.domain.model.Task
 import java.time.LocalDate
 import java.time.YearMonth
 
+/**
+ * Journal feed & reflection state.
+ *
+ * Note: live Quick Capture draft text is intentionally exposed via a separate `StateFlow<String>`
+ * on [JournalViewModel] so keystrokes never trigger full-month sorting or feed recomposition.
+ */
 data class JournalUiState(
     val activeYearMonth: YearMonth,
     val today: LocalDate,
     val pendingRolloverTarget: YearMonth? = null,
     val feed: MonthFeed,
     val reflectionFeed: MonthFeed,
-    val captureText: String = "",
     val editingTask: Task? = null,
     val isLoading: Boolean = true
 ) {
@@ -58,4 +63,6 @@ sealed interface JournalEffect {
     data class ShowRolloverCompletedSnackbar(
         val targetMonth: YearMonth
     ) : JournalEffect
+
+    data object ShowStorageError : JournalEffect
 }

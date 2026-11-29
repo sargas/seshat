@@ -13,9 +13,10 @@ class BuildRolloverQueueUseCaseTest {
 
     private val useCase = BuildRolloverQueueUseCase()
     private val nov2026 = YearMonth.of(2026, 11)
+    private val dec2026 = YearMonth.of(2026, 12)
 
     @Test
-    fun `orders spread by carryover desc then loggedDate asc followed by daily logs ascending`() {
+    fun `orders prior-month open tasks by carryover desc then loggedDate asc and excludes target month captures`() {
         val spreadTwoMonths = task(
             id = "spread-2",
             loggedDate = LocalDate.of(2026, 9, 10),
@@ -33,6 +34,13 @@ class BuildRolloverQueueUseCaseTest {
             loggedDate = LocalDate.of(2026, 10, 15),
             carryoverCount = 1,
             createdEpoch = 100L
+        )
+        val earlierPriorMonthDaily = task(
+            id = "oct-open",
+            activeMonth = YearMonth.of(2026, 10),
+            loggedDate = LocalDate.of(2026, 10, 20),
+            carryoverCount = 0,
+            createdEpoch = 350L
         )
         val dailyEarly = task(
             id = "daily-early",
@@ -67,14 +75,14 @@ class BuildRolloverQueueUseCaseTest {
             status = TaskStatus.MIGRATED,
             loggedDate = LocalDate.of(2026, 11, 4)
         )
-        val otherMonthTask = task(
-            id = "other-month",
-            activeMonth = YearMonth.of(2026, 10),
-            loggedDate = LocalDate.of(2026, 10, 5)
+        val decPreRolloverCapture = task(
+            id = "dec-capture",
+            activeMonth = dec2026,
+            loggedDate = LocalDate.of(2026, 12, 1)
         )
 
         val queue = useCase(
-            closingMonth = nov2026,
+            targetMonth = dec2026,
             tasks = listOf(
                 dailyLateSecond,
                 spreadOneMonthNewer,
@@ -83,7 +91,8 @@ class BuildRolloverQueueUseCaseTest {
                 crossedTask,
                 spreadTwoMonths,
                 migratedTask,
-                otherMonthTask,
+                decPreRolloverCapture,
+                earlierPriorMonthDaily,
                 dailyLateFirst,
                 spreadOneMonthOlder
             )
@@ -94,6 +103,7 @@ class BuildRolloverQueueUseCaseTest {
                 "spread-2",
                 "spread-1-old",
                 "spread-1-new",
+                "oct-open",
                 "daily-early",
                 "daily-late-1",
                 "daily-late-2"
@@ -103,12 +113,13 @@ class BuildRolloverQueueUseCaseTest {
     }
 
     @Test
-    fun `returns empty queue when all tasks in closing month are resolved`() {
+    fun `returns empty queue when all prior-month tasks are resolved and only current-month tasks are open`() {
         val queue = useCase(
-            closingMonth = nov2026,
+            targetMonth = dec2026,
             tasks = listOf(
                 task(id = "done", status = TaskStatus.DONE),
-                task(id = "crossed", status = TaskStatus.CROSSED_OUT)
+                task(id = "crossed", status = TaskStatus.CROSSED_OUT),
+                task(id = "dec-new", activeMonth = dec2026, loggedDate = LocalDate.of(2026, 12, 1))
             )
         )
 

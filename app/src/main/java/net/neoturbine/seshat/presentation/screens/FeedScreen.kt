@@ -23,12 +23,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.StateFlow
 import net.neoturbine.seshat.R
 import net.neoturbine.seshat.presentation.components.DailyLogDateHeader
 import net.neoturbine.seshat.presentation.components.EmptyJournalState
@@ -44,6 +47,7 @@ import net.neoturbine.seshat.presentation.journal.JournalUiState
 @Composable
 fun FeedScreen(
     uiState: JournalUiState,
+    captureTextFlow: StateFlow<String>,
     onIntent: (JournalIntent) -> Unit,
     onOpenRollover: () -> Unit,
     onOpenArchive: () -> Unit,
@@ -122,11 +126,11 @@ fun FeedScreen(
             }
         }
 
-        // Persistent Quick-Capture Bar immediately below top header / banner
-        QuickCaptureBar(
-            value = uiState.captureText,
-            onValueChange = { onIntent(JournalIntent.CaptureTextChanged(it)) },
-            onSubmit = { onIntent(JournalIntent.SubmitCapture) },
+        // Persistent Quick-Capture Bar isolated in its own recomposition scope so typing
+        // never recomposes the LazyColumn below.
+        QuickCaptureSection(
+            captureTextFlow = captureTextFlow,
+            onIntent = onIntent,
             modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
         )
 
@@ -152,16 +156,22 @@ fun FeedScreen(
             ) {
                 // Daily Log sections in newest-first order
                 uiState.feed.dailyLogs.forEach { section ->
-                    item(key = "feed_date_${section.date}") {
+                    item(
+                        key = "feed_date_${section.date}",
+                        contentType = "date_header"
+                    ) {
                         DailyLogDateHeader(
                             date = section.date,
                             today = uiState.today,
-                            modifier = Modifier.padding(horizontal = 4.dp)
+                            modifier = Modifier
+                                .padding(horizontal = 4.dp)
+                                .animateItem()
                         )
                     }
                     items(
                         items = section.tasks,
-                        key = { task -> "feed_task_${task.id}" }
+                        key = { task -> "feed_task_${task.id}" },
+                        contentType = { "task_row" }
                     ) { task ->
                         TaskRow(
                             task = task,
@@ -171,24 +181,30 @@ fun FeedScreen(
                             onToggleCrossOut = {
                                 onIntent(JournalIntent.ToggleTaskCrossedOut(task.id))
                             },
-                            onDelete = { onIntent(JournalIntent.DeleteTask(task.id)) }
+                            onDelete = { onIntent(JournalIntent.DeleteTask(task.id)) },
+                            modifier = Modifier.animateItem()
                         )
                     }
                 }
 
                 // Monthly Spread (carried-over items) positioned below daily logs in daytime feed
                 if (uiState.feed.monthlySpread.isNotEmpty()) {
-                    item(key = "feed_monthly_spread_header") {
+                    item(
+                        key = "feed_monthly_spread_header",
+                        contentType = "monthly_spread_header"
+                    ) {
                         MonthlySpreadHeader(
                             itemCount = uiState.feed.monthlySpread.size,
                             modifier = Modifier
                                 .padding(horizontal = 4.dp)
                                 .testTag("feed_monthly_spread_header")
+                                .animateItem()
                         )
                     }
                     items(
                         items = uiState.feed.monthlySpread,
-                        key = { task -> "feed_spread_${task.id}" }
+                        key = { task -> "feed_spread_${task.id}" },
+                        contentType = { "task_row" }
                     ) { task ->
                         TaskRow(
                             task = task,
@@ -198,11 +214,27 @@ fun FeedScreen(
                             onToggleCrossOut = {
                                 onIntent(JournalIntent.ToggleTaskCrossedOut(task.id))
                             },
-                            onDelete = { onIntent(JournalIntent.DeleteTask(task.id)) }
+                            onDelete = { onIntent(JournalIntent.DeleteTask(task.id)) },
+                            modifier = Modifier.animateItem()
                         )
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun QuickCaptureSection(
+    captureTextFlow: StateFlow<String>,
+    onIntent: (JournalIntent) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val captureText by captureTextFlow.collectAsStateWithLifecycle()
+    QuickCaptureBar(
+        value = captureText,
+        onValueChange = { onIntent(JournalIntent.CaptureTextChanged(it)) },
+        onSubmit = { onIntent(JournalIntent.SubmitCapture) },
+        modifier = modifier
+    )
 }

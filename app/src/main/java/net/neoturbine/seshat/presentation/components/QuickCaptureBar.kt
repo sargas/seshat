@@ -27,6 +27,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import net.neoturbine.seshat.R
+import net.neoturbine.seshat.domain.model.Task
 
 @Composable
 fun QuickCaptureBar(
@@ -70,7 +71,7 @@ fun QuickCaptureBar(
 
             BasicTextField(
                 value = value,
-                onValueChange = onValueChange,
+                onValueChange = { next -> onValueChange(next.take(Task.MAX_TITLE_LENGTH)) },
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(
                     color = colorScheme.onSurface

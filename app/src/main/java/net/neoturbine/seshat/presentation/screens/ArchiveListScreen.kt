@@ -132,7 +132,8 @@ fun ArchiveListScreen(
                 ) {
                     items(
                         items = uiState.closedMonths,
-                        key = { summary -> "archive_summary_${summary.yearMonth}" }
+                        key = { summary -> "archive_summary_${summary.yearMonth}" },
+                        contentType = { "archive_summary" }
                     ) { summary ->
                         ArchivedMonthCard(
                             summary = summary,

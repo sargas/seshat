@@ -31,4 +31,8 @@ data class Task(
 
     val isResolved: Boolean
         get() = status == TaskStatus.DONE || status == TaskStatus.CROSSED_OUT
+
+    companion object {
+        const val MAX_TITLE_LENGTH: Int = 500
+    }
 }

@@ -5,7 +5,6 @@ import net.neoturbine.seshat.domain.model.RolloverOutcome
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.port.ClockProvider
-import net.neoturbine.seshat.domain.port.JournalPreferencesRepository
 import net.neoturbine.seshat.domain.port.TaskRepository
 import java.time.YearMonth
 import java.util.UUID
@@ -14,15 +13,17 @@ import java.util.UUID
  * Executes an atomic Monthly Reflection rollover using the append-only monthly snapshot model.
  *
  * - Enforces that [targetMonth] is strictly later than [closingMonth] (no early rollover).
+ * - Triages all OPEN tasks from months strictly before [targetMonth], leaving tasks already
+ *   captured in [targetMonth] untouched in Daily Logs (`carryoverCount == 0`).
  * - Advances directly across single or multi-month gaps (e.g., Sep -> Dec or Dec -> Jan) in one pass.
  * - Marks carried-over closing rows as [TaskStatus.MIGRATED] (preserving original title history) and
  *   inserts linked target-month rows with `originTaskId = parent.id` and `carryoverCount + 1`.
  * - Marks completed/dropped closing rows as [TaskStatus.DONE] or [TaskStatus.CROSSED_OUT].
- * - Advances `activeYearMonth` to [targetMonth] after persisting mutations.
+ * - Persists all task mutations AND advances `activeYearMonth` to [targetMonth] in one atomic
+ *   repository transaction.
  */
 class ExecuteMonthlyReflectionUseCase(
     private val taskRepository: TaskRepository,
-    private val preferencesRepository: JournalPreferencesRepository,
     private val buildRolloverQueueUseCase: BuildRolloverQueueUseCase,
     private val clockProvider: ClockProvider,
     private val idGenerator: () -> String = { UUID.randomUUID().toString() }
@@ -37,8 +38,8 @@ class ExecuteMonthlyReflectionUseCase(
             "Cannot roll over from $closingMonth into $targetMonth; target month must be later."
         }
 
-        val closingTasks = taskRepository.getActiveMonthTasks(closingMonth)
-        val openQueue = buildRolloverQueueUseCase(closingMonth = closingMonth, tasks = closingTasks)
+        val priorOpenTasks = taskRepository.getOpenTasksBeforeMonth(beforeMonth = targetMonth)
+        val openQueue = buildRolloverQueueUseCase(targetMonth = targetMonth, tasks = priorOpenTasks)
 
         val now = clockProvider.now()
         val today = clockProvider.today()
@@ -81,6 +82,9 @@ class ExecuteMonthlyReflectionUseCase(
                     require(trimmedTitle.isNotEmpty()) {
                         "Edited title for task ${task.id} cannot be blank."
                     }
+                    require(trimmedTitle.length <= Task.MAX_TITLE_LENGTH) {
+                        "Edited title for task ${task.id} exceeds maximum length of ${Task.MAX_TITLE_LENGTH}."
+                    }
                     // Keep original wording and target date on the closing-month MIGRATED snapshot for archive fidelity.
                     updatedClosing += task.copy(
                         status = TaskStatus.MIGRATED,
@@ -120,14 +124,11 @@ class ExecuteMonthlyReflectionUseCase(
             }
         }
 
-        if (updatedClosing.isNotEmpty() || insertedTarget.isNotEmpty()) {
-            taskRepository.applyRollover(
-                updatedClosingTasks = updatedClosing,
-                insertedTargetTasks = insertedTarget
-            )
-        }
-
-        preferencesRepository.setActiveYearMonth(targetMonth)
+        taskRepository.applyRollover(
+            targetMonth = targetMonth,
+            updatedClosingTasks = updatedClosing,
+            insertedTargetTasks = insertedTarget
+        )
 
         return RolloverOutcome(
             closingMonth = closingMonth,

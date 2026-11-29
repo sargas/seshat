@@ -2,6 +2,7 @@ package net.neoturbine.seshat.presentation.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -19,14 +20,14 @@ class SettingsViewModel(
     private val taskRepository: TaskRepository
 ) : ViewModel() {
 
-    private val archivedMonthCountFlow = preferencesRepository.observeActiveYearMonth()
+    private val archivedMonthCountFlow = taskRepository.observeActiveYearMonth()
         .flatMapLatest { activeMonth ->
             taskRepository.observeArchivedMonthCount(activeMonth)
         }
 
     val uiState: StateFlow<SettingsUiState> = combine(
         preferencesRepository.observeDisplayPreferences(),
-        preferencesRepository.observeActiveYearMonth(),
+        taskRepository.observeActiveYearMonth(),
         taskRepository.observeTotalTaskCount(),
         archivedMonthCountFlow
     ) { displayPreferences, activeYearMonth, totalEntries, archivedMonths ->
@@ -49,13 +50,25 @@ class SettingsViewModel(
         when (intent) {
             is SettingsIntent.SelectThemePreference -> {
                 viewModelScope.launch {
-                    preferencesRepository.setThemePreference(intent.preference)
+                    try {
+                        preferencesRepository.setThemePreference(intent.preference)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        // DataStore IO failures keep current preference active rather than crashing.
+                    }
                 }
             }
 
             is SettingsIntent.SetDynamicColor -> {
                 viewModelScope.launch {
-                    preferencesRepository.setDynamicColor(intent.enabled)
+                    try {
+                        preferencesRepository.setDynamicColor(intent.enabled)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        // DataStore IO failures keep current preference active rather than crashing.
+                    }
                 }
             }
         }

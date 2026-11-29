@@ -13,7 +13,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import net.neoturbine.seshat.domain.model.ArchivedMonthDetail
 import net.neoturbine.seshat.domain.port.ClockProvider
-import net.neoturbine.seshat.domain.port.JournalPreferencesRepository
 import net.neoturbine.seshat.domain.port.TaskRepository
 import net.neoturbine.seshat.domain.usecase.BuildArchiveUseCase
 import java.time.YearMonth
@@ -21,14 +20,13 @@ import java.time.YearMonth
 @OptIn(ExperimentalCoroutinesApi::class)
 class ArchiveViewModel(
     private val taskRepository: TaskRepository,
-    private val preferencesRepository: JournalPreferencesRepository,
     private val buildArchiveUseCase: BuildArchiveUseCase,
     private val clockProvider: ClockProvider
 ) : ViewModel() {
 
     private val selectedMonthFlow = MutableStateFlow<YearMonth?>(null)
 
-    private val closedMonthsFlow = preferencesRepository.observeActiveYearMonth()
+    private val closedMonthsFlow = taskRepository.observeActiveYearMonth()
         .flatMapLatest { activeMonth ->
             taskRepository.observeClosedMonthsTasks(beforeMonth = activeMonth)
                 .map { closedTasks ->

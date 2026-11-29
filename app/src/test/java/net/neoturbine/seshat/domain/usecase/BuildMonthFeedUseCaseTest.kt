@@ -87,20 +87,26 @@ class BuildMonthFeedUseCaseTest {
     }
 
     @Test
-    fun `excludes migrated and other-month tasks and counts only open visible tasks`() {
+    fun `excludes migrated and prior-month tasks while including newer-month tasks in rolling window`() {
         val tasks = listOf(
             task("open_daily", LocalDate.of(2026, 11, 27), 100, status = TaskStatus.OPEN),
             task("done_daily", LocalDate.of(2026, 11, 27), 101, status = TaskStatus.DONE),
             task("crossed_daily", LocalDate.of(2026, 11, 27), 102, status = TaskStatus.CROSSED_OUT),
             task("migrated_row", LocalDate.of(2026, 11, 1), 103, status = TaskStatus.MIGRATED),
             task("open_spread", LocalDate.of(2026, 10, 4), 104, status = TaskStatus.OPEN, carryoverCount = 1),
-            task("other_month", LocalDate.of(2026, 10, 29), 105, activeMonth = YearMonth.of(2026, 10))
+            task("prior_month", LocalDate.of(2026, 10, 29), 105, activeMonth = YearMonth.of(2026, 10)),
+            task("newer_month_capture", LocalDate.of(2026, 12, 1), 106, activeMonth = YearMonth.of(2026, 12))
         )
 
         val feed = useCase(nov2026, tasks, FeedOrdering.NEWEST_FIRST)
 
-        assertEquals(2, feed.openTaskCount)
-        assertEquals(3, feed.dailyLogs.single().tasks.size)
+        assertEquals(3, feed.openTaskCount)
+        assertEquals(
+            listOf(LocalDate.of(2026, 12, 1), LocalDate.of(2026, 11, 27)),
+            feed.dailyLogs.map { it.date }
+        )
+        assertEquals(listOf("newer_month_capture"), feed.dailyLogs[0].tasks.map { it.id })
+        assertEquals(3, feed.dailyLogs[1].tasks.size)
         assertEquals(1, feed.monthlySpread.size)
     }
 }
