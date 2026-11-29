@@ -18,7 +18,9 @@ data class JournalUiState(
     val feed: MonthFeed,
     val reflectionFeed: MonthFeed,
     val editingTask: Task? = null,
-    val isLoading: Boolean = true
+    val isLoading: Boolean = true,
+    val isOffline: Boolean = false,
+    val hasLoadError: Boolean = false
 ) {
     val hasPendingRollover: Boolean
         get() = pendingRolloverTarget != null

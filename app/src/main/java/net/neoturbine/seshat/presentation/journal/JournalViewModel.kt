@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -11,9 +12,11 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -22,6 +25,7 @@ import net.neoturbine.seshat.domain.model.MonthFeed
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.port.ClockProvider
+import net.neoturbine.seshat.domain.port.ConnectivityRepository
 import net.neoturbine.seshat.domain.port.TaskRepository
 import net.neoturbine.seshat.domain.usecase.BuildMonthFeedUseCase
 import java.time.YearMonth
@@ -32,7 +36,8 @@ class JournalViewModel(
     private val taskRepository: TaskRepository,
     private val buildMonthFeedUseCase: BuildMonthFeedUseCase,
     private val clockProvider: ClockProvider,
-    private val idGenerator: () -> String = { UUID.randomUUID().toString() }
+    private val idGenerator: () -> String = { UUID.randomUUID().toString() },
+    private val connectivityRepository: ConnectivityRepository? = null
 ) : ViewModel() {
 
     // Kept outside `uiState`'s combine pipeline so typing in Quick Capture never re-runs
@@ -46,17 +51,42 @@ class JournalViewModel(
     private val _effects = MutableSharedFlow<JournalEffect>(extraBufferCapacity = 8)
     val effects: SharedFlow<JournalEffect> = _effects.asSharedFlow()
 
+    private val offlineFlow: Flow<Boolean> =
+        connectivityRepository?.observeIsOffline() ?: flowOf(false)
+
     private val activeMonthTasks = taskRepository.observeActiveYearMonth()
         .flatMapLatest { activeMonth ->
             taskRepository.observeActiveMonthTasks(activeMonth)
                 .map { tasks -> activeMonth to tasks }
         }
 
+    private fun initialUiState(isLoading: Boolean, hasLoadError: Boolean = false): JournalUiState {
+        val initialMonth = clockProvider.currentYearMonth()
+        val emptyFeed = MonthFeed(
+            activeMonth = initialMonth,
+            dailyLogs = emptyList(),
+            monthlySpread = emptyList(),
+            openTaskCount = 0
+        )
+        return JournalUiState(
+            activeYearMonth = initialMonth,
+            today = clockProvider.today(),
+            pendingRolloverTarget = null,
+            feed = emptyFeed,
+            reflectionFeed = emptyFeed,
+            editingTask = null,
+            isLoading = isLoading,
+            isOffline = connectivityRepository?.isCurrentlyOffline() ?: false,
+            hasLoadError = hasLoadError
+        )
+    }
+
     val uiState: StateFlow<JournalUiState> = combine(
         activeMonthTasks,
         editingTaskId,
-        clockRefreshTick
-    ) { (activeMonth, tasks), selectedEditId, _ ->
+        clockRefreshTick,
+        offlineFlow
+    ) { (activeMonth, tasks), selectedEditId, _, isOffline ->
         val feed = buildMonthFeedUseCase(
             activeMonth = activeMonth,
             tasks = tasks,
@@ -78,29 +108,19 @@ class JournalViewModel(
             feed = feed,
             reflectionFeed = reflectionFeed,
             editingTask = editingTask,
-            isLoading = false
+            isLoading = false,
+            isOffline = isOffline,
+            hasLoadError = false
         )
+    }.catch { error ->
+        val nonCancellationCause = generateSequence(error) { it.cause }
+            .firstOrNull { it !is CancellationException }
+        if (nonCancellationCause == null && error is CancellationException) throw error
+        emit(initialUiState(isLoading = false, hasLoadError = true))
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = run {
-            val initialMonth = clockProvider.currentYearMonth()
-            val emptyFeed = MonthFeed(
-                activeMonth = initialMonth,
-                dailyLogs = emptyList(),
-                monthlySpread = emptyList(),
-                openTaskCount = 0
-            )
-            JournalUiState(
-                activeYearMonth = initialMonth,
-                today = clockProvider.today(),
-                pendingRolloverTarget = null,
-                feed = emptyFeed,
-                reflectionFeed = emptyFeed,
-                editingTask = null,
-                isLoading = true
-            )
-        }
+        initialValue = initialUiState(isLoading = true)
     )
 
     fun onIntent(intent: JournalIntent) {

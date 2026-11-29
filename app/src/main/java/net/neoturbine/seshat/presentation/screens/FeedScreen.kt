@@ -37,6 +37,7 @@ import net.neoturbine.seshat.presentation.components.DailyLogDateHeader
 import net.neoturbine.seshat.presentation.components.EmptyJournalState
 import net.neoturbine.seshat.presentation.components.JournalHeaderOverflowMenu
 import net.neoturbine.seshat.presentation.components.MonthlySpreadHeader
+import net.neoturbine.seshat.presentation.components.OfflineIndicatorPill
 import net.neoturbine.seshat.presentation.components.QuickCaptureBar
 import net.neoturbine.seshat.presentation.components.RolloverBanner
 import net.neoturbine.seshat.presentation.components.TaskRow
@@ -110,6 +111,12 @@ fun FeedScreen(
                 )
             }
         }
+
+        // Subtle offline-only indicator (never shown on routine online edits)
+        OfflineIndicatorPill(
+            isOffline = uiState.isOffline,
+            modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp)
+        )
 
         // Guilt-free Rollover Banner when a new calendar month begins (never blocks quick capture)
         AnimatedVisibility(

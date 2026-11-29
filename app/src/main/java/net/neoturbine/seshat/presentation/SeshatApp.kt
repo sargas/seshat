@@ -84,6 +84,7 @@ fun SeshatApp(
     monthlyReflectionViewModelFactory: ViewModelProvider.Factory,
     archiveViewModelFactory: ViewModelProvider.Factory,
     settingsViewModelFactory: ViewModelProvider.Factory,
+    onSignOut: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -411,7 +412,8 @@ fun SeshatApp(
                         SettingsScreen(
                             uiState = settingsState,
                             onIntent = settingsViewModel::onIntent,
-                            onNavigateBack = { navController.popBackStack() }
+                            onNavigateBack = { navController.popBackStack() },
+                            onSignOut = onSignOut
                         )
                     }
                 }

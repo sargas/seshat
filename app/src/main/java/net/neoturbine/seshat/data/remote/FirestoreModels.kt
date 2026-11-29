@@ -1,0 +1,155 @@
+package net.neoturbine.seshat.data.remote
+
+import androidx.annotation.Keep
+import com.google.firebase.Timestamp
+import com.google.firebase.firestore.DocumentId
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.IgnoreExtraProperties
+import com.google.firebase.firestore.ServerTimestamp
+import net.neoturbine.seshat.domain.model.Task
+import net.neoturbine.seshat.domain.model.TaskStatus
+import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
+
+@Keep
+@IgnoreExtraProperties
+data class FirestoreJournalMetaDto(
+    @DocumentId val id: String = "",
+    val activeYearMonth: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class FirestoreTaskDto(
+    @DocumentId val id: String = "",
+    val title: String = "",
+    val status: String = TaskStatus.OPEN.name,
+    val loggedDate: String = "",
+    val activeMonth: String = "",
+    val targetDate: String? = null,
+    val carryoverCount: Long = 0L,
+    val originTaskId: String? = null,
+    val resolvedAtEpochMillis: Long? = null,
+    val sortOrder: Long = 0L,
+    val clientCreatedAtEpochMillis: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+fun FirestoreTaskDto.toDomainOrNull(): Task? {
+    if (id.isBlank() || title.isBlank()) return null
+    val parsedLoggedDate = runCatching { LocalDate.parse(loggedDate) }.getOrNull() ?: return null
+    val parsedActiveMonth = runCatching { YearMonth.parse(activeMonth) }.getOrNull() ?: return null
+    val parsedStatus = TaskStatus.entries.firstOrNull { it.name == status } ?: TaskStatus.OPEN
+    val parsedTargetDate = targetDate
+        ?.takeIf { it.isNotBlank() }
+        ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+    val parsedOriginTaskId = originTaskId?.takeIf { it.isNotBlank() }
+    val parsedResolvedAt = resolvedAtEpochMillis
+        ?.takeIf { it >= 0L }
+        ?.let { Instant.ofEpochMilli(it) }
+    val createdInstant = when {
+        clientCreatedAtEpochMillis > 0L -> Instant.ofEpochMilli(clientCreatedAtEpochMillis)
+        createdAt != null -> createdAt.toDate().toInstant()
+        else -> Instant.EPOCH
+    }
+
+    return Task(
+        id = id,
+        title = title,
+        status = parsedStatus,
+        loggedDate = parsedLoggedDate,
+        activeMonth = parsedActiveMonth,
+        targetDate = parsedTargetDate,
+        carryoverCount = carryoverCount.toInt().coerceAtLeast(0),
+        originTaskId = parsedOriginTaskId,
+        resolvedAt = parsedResolvedAt,
+        createdAt = createdInstant,
+        sortOrder = sortOrder.toInt().coerceAtLeast(0)
+    )
+}
+
+/**
+ * Serializes a [Task] into a Firestore create payload map aligned 1:1 with `firestore.rules`.
+ * Never includes `@DocumentId` `"id"`, strips all `null` optional keys, and uses server timestamps.
+ */
+fun Task.toFirestoreCreateMap(): Map<String, Any> {
+    val safeTitle = title.trim().take(Task.MAX_TITLE_LENGTH)
+    require(safeTitle.isNotEmpty()) { "Task title must not be blank" }
+
+    val raw: Map<String, Any?> = mapOf(
+        "title" to safeTitle,
+        "status" to status.name,
+        "loggedDate" to loggedDate.toString(),
+        "activeMonth" to activeMonth.toString(),
+        "targetDate" to targetDate?.toString(),
+        "carryoverCount" to carryoverCount.coerceIn(0, 1000).toLong(),
+        "originTaskId" to originTaskId?.takeIf { it.isNotBlank() },
+        "resolvedAtEpochMillis" to resolvedAt?.toEpochMilli()?.coerceAtLeast(0L),
+        "sortOrder" to sortOrder.coerceIn(0, 1_000_000).toLong(),
+        "clientCreatedAtEpochMillis" to createdAt.toEpochMilli().coerceAtLeast(0L),
+        "createdAt" to FieldValue.serverTimestamp(),
+        "updatedAt" to FieldValue.serverTimestamp()
+    )
+    @Suppress("UNCHECKED_CAST")
+    return raw.filterValues { it != null } as Map<String, Any>
+}
+
+/**
+ * Builds an action-scoped partial update payload matching `firestore.rules` update actions
+ * while preserving immutable creation fields (`createdAt`, `loggedDate`, `activeMonth`, etc.).
+ */
+fun buildFirestoreTaskUpdateMap(existing: Task, updated: Task): Map<String, Any>? {
+    val statusChanged = updated.status != existing.status || updated.resolvedAt != existing.resolvedAt
+    val detailsChanged = updated.title != existing.title ||
+        updated.targetDate != existing.targetDate ||
+        updated.sortOrder != existing.sortOrder
+
+    if (statusChanged) {
+        val map = mutableMapOf<String, Any>(
+            "status" to updated.status.name,
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        if (updated.resolvedAt != null) {
+            map["resolvedAtEpochMillis"] = updated.resolvedAt.toEpochMilli().coerceAtLeast(0L)
+        } else if (existing.resolvedAt != null) {
+            map["resolvedAtEpochMillis"] = FieldValue.delete()
+        }
+        return map
+    }
+
+    if (detailsChanged) {
+        val safeTitle = updated.title.trim().take(Task.MAX_TITLE_LENGTH)
+        require(safeTitle.isNotEmpty()) { "Task title must not be blank" }
+        val map = mutableMapOf<String, Any>(
+            "title" to safeTitle,
+            "sortOrder" to updated.sortOrder.coerceIn(0, 1_000_000).toLong(),
+            "updatedAt" to FieldValue.serverTimestamp()
+        )
+        if (updated.targetDate != null) {
+            map["targetDate"] = updated.targetDate.toString()
+        } else if (existing.targetDate != null) {
+            map["targetDate"] = FieldValue.delete()
+        }
+        return map
+    }
+
+    return null
+}
+
+fun buildRolloverCloseUpdateMap(closingTask: Task): Map<String, Any> {
+    val map = mutableMapOf<String, Any>(
+        "status" to closingTask.status.name,
+        "updatedAt" to FieldValue.serverTimestamp()
+    )
+    val resolvedAt = closingTask.resolvedAt
+    if (resolvedAt != null) {
+        map["resolvedAtEpochMillis"] = resolvedAt.toEpochMilli().coerceAtLeast(0L)
+    } else {
+        map["resolvedAtEpochMillis"] = FieldValue.delete()
+    }
+    return map
+}

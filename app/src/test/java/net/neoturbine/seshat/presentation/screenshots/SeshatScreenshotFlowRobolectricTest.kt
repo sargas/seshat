@@ -545,7 +545,7 @@ class SeshatScreenshotFlowRobolectricTest {
         composeTestRule.onNodeWithTag("archive_back_button").performClick()
         composeTestRule.waitForIdle()
 
-        val sectionSettings = "6. Settings, Live Preview & Backup Stats"
+        val sectionSettings = "6. Settings, Live Preview & Account Sync"
 
         composeTestRule.onNodeWithTag("header_overflow_menu_button").performClick()
         composeTestRule.waitForIdle()
@@ -560,18 +560,19 @@ class SeshatScreenshotFlowRobolectricTest {
             description = "Theme segmented control, Dynamic Color toggle, and live editorial Warm Paper & Ink preview card."
         )
 
-        // Toggle Dynamic Color on and scroll to Data & Backup + About colophon
+        // Toggle Dynamic Color on and scroll to Account & Sync + About colophon
         composeTestRule.onNodeWithTag("settings_dynamic_color_switch").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("settings_list").performScrollToKey("section_about")
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("settings_journal_stats").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_account_sync_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_sync_status_pill").assertIsDisplayed()
         snap(
             seq = 24,
             section = sectionSettings,
-            stepKey = "settings_backup_and_about",
-            title = "Settings — Auto Backup Stats & About Colophon",
-            description = "Material You palette enabled, local journal counts across 3 archived months, and version colophon."
+            stepKey = "settings_account_sync_and_about",
+            title = "Settings — Account & Sync + About Colophon",
+            description = "Material You palette enabled, Google Account & Cloud Sync status card, and version colophon."
         )
     }
 

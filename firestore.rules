@@ -1,0 +1,168 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HARDENED HELPERS ---
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidYearMonth(value) {
+      return value is string && value.size() == 7 && value.matches('^[0-9]{4}-(0[1-9]|1[0-2])$');
+    }
+
+    function isValidLocalDate(value) {
+      return value is string && value.size() == 10 && value.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$');
+    }
+
+    function isValidTaskStatus(value) {
+      return value is string && value in ['OPEN', 'DONE', 'CROSSED_OUT', 'MIGRATED'];
+    }
+
+    function isValidJournalMeta(data) {
+      return data.keys().hasAll(['activeYearMonth', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['activeYearMonth', 'createdAt', 'updatedAt']) &&
+             isValidYearMonth(data.activeYearMonth) &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    function isValidTask(data) {
+      return data.keys().hasAll([
+               'title',
+               'status',
+               'loggedDate',
+               'activeMonth',
+               'carryoverCount',
+               'sortOrder',
+               'clientCreatedAtEpochMillis',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'title',
+               'status',
+               'loggedDate',
+               'activeMonth',
+               'targetDate',
+               'carryoverCount',
+               'originTaskId',
+               'resolvedAtEpochMillis',
+               'sortOrder',
+               'clientCreatedAtEpochMillis',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             data.title is string &&
+             data.title.size() >= 1 &&
+             data.title.size() <= 500 &&
+             isValidTaskStatus(data.status) &&
+             isValidLocalDate(data.loggedDate) &&
+             isValidYearMonth(data.activeMonth) &&
+             (!('targetDate' in data) || isValidLocalDate(data.targetDate)) &&
+             data.carryoverCount is int &&
+             data.carryoverCount >= 0 &&
+             data.carryoverCount <= 1000 &&
+             (!('originTaskId' in data) || isValidId(data.originTaskId)) &&
+             (!('resolvedAtEpochMillis' in data) || (data.resolvedAtEpochMillis is int && data.resolvedAtEpochMillis >= 0)) &&
+             data.sortOrder is int &&
+             data.sortOrder >= 0 &&
+             data.sortOrder <= 1000000 &&
+             data.clientCreatedAtEpochMillis is int &&
+             data.clientCreatedAtEpochMillis >= 0 &&
+             data.createdAt is timestamp &&
+             data.createdAt <= request.time &&
+             data.updatedAt is timestamp &&
+             data.updatedAt <= request.time;
+    }
+
+    function hasImmutableTaskFieldsUnchanged() {
+      return incoming().createdAt == existing().createdAt &&
+             incoming().loggedDate == existing().loggedDate &&
+             incoming().activeMonth == existing().activeMonth &&
+             incoming().carryoverCount == existing().carryoverCount &&
+             incoming().clientCreatedAtEpochMillis == existing().clientCreatedAtEpochMillis &&
+             (
+               (!('originTaskId' in existing()) && !('originTaskId' in incoming())) ||
+               ('originTaskId' in existing() && 'originTaskId' in incoming() && incoming().originTaskId == existing().originTaskId)
+             );
+    }
+
+    // --- USER-SCOPED JOURNAL METADATA ---
+
+    match /users/{userId}/journal_meta/{metaId} {
+      allow get: if isSignedIn() && isOwner(userId) && isValidId(metaId) && metaId == 'state';
+
+      allow create: if isSignedIn() &&
+                       isOwner(userId) &&
+                       isValidId(metaId) &&
+                       metaId == 'state' &&
+                       isValidJournalMeta(incoming());
+
+      allow update: if isSignedIn() &&
+                       isOwner(userId) &&
+                       isValidId(metaId) &&
+                       metaId == 'state' &&
+                       isValidJournalMeta(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['activeYearMonth', 'updatedAt']);
+
+      allow delete: if false;
+    }
+
+    // --- USER-SCOPED BULLET-JOURNAL TASKS ---
+
+    match /users/{userId}/tasks/{taskId} {
+      allow get: if isSignedIn() && isOwner(userId) && isValidId(taskId);
+
+      // Ownership isolated strictly by {userId} path wildcard; no existing() reference on subcollection list
+      allow list: if isSignedIn() && isOwner(userId);
+
+      allow create: if isSignedIn() &&
+                       isOwner(userId) &&
+                       isValidId(taskId) &&
+                       isValidTask(incoming());
+
+      // Action-based update with terminal MIGRATED state lock and immutable creation fields
+      allow update: if isSignedIn() &&
+                       isOwner(userId) &&
+                       isValidId(taskId) &&
+                       isValidTask(incoming()) &&
+                       existing().status != 'MIGRATED' &&
+                       hasImmutableTaskFieldsUnchanged() &&
+                       (
+                         // Action 1: Edit task details (title, targetDate, sortOrder)
+                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'targetDate', 'sortOrder', 'updatedAt']) ||
+                         // Action 2: Transition lifecycle status / close task during Monthly Rollover
+                         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'resolvedAtEpochMillis', 'updatedAt'])
+                       );
+
+      allow delete: if isSignedIn() && isOwner(userId) && isValidId(taskId);
+    }
+  }
+}

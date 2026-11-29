@@ -12,7 +12,10 @@ import net.neoturbine.seshat.domain.model.DisplayPreferences
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.model.ThemePreference
+import net.neoturbine.seshat.domain.model.UserAccount
+import net.neoturbine.seshat.domain.port.AuthSessionRepository
 import net.neoturbine.seshat.domain.port.ClockProvider
+import net.neoturbine.seshat.domain.port.ConnectivityRepository
 import net.neoturbine.seshat.domain.port.JournalPreferencesRepository
 import net.neoturbine.seshat.domain.port.TaskRepository
 import net.neoturbine.seshat.domain.usecase.BuildArchiveUseCase
@@ -96,6 +99,14 @@ class TimeTravelTestHarness(
             dynamicColor = initialDynamicColor
         )
     )
+    val isOffline = MutableStateFlow(false)
+    val signedInAccount = MutableStateFlow<UserAccount?>(
+        UserAccount(
+            uid = "journal-user-1",
+            displayName = "Elena Rostova",
+            email = "elena.rostova@gmail.com"
+        )
+    )
 
     private var nextTaskNumber = 1
     private var nextCarryoverNumber = 1
@@ -166,10 +177,21 @@ class TimeTravelTestHarness(
         }
     }
 
+    val authSessionRepository: AuthSessionRepository = object : AuthSessionRepository {
+        override fun observeSignedInAccount(): Flow<UserAccount?> = signedInAccount
+        override fun currentAccount(): UserAccount? = signedInAccount.value
+    }
+
+    val connectivityRepository: ConnectivityRepository = object : ConnectivityRepository {
+        override fun observeIsOffline(): Flow<Boolean> = isOffline
+        override fun isCurrentlyOffline(): Boolean = isOffline.value
+    }
+
     val journalViewModel = JournalViewModel(
         taskRepository = taskRepository,
         buildMonthFeedUseCase = BuildMonthFeedUseCase(),
         clockProvider = clock,
+        connectivityRepository = connectivityRepository,
         idGenerator = { "task-${nextTaskNumber++}" }
     )
 
@@ -208,7 +230,8 @@ class TimeTravelTestHarness(
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             return SettingsViewModel(
                 preferencesRepository = preferencesRepository,
-                taskRepository = taskRepository
+                authSessionRepository = authSessionRepository,
+                connectivityRepository = connectivityRepository
             ) as T
         }
     }

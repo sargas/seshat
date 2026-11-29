@@ -26,6 +26,7 @@ import net.neoturbine.seshat.presentation.components.DailyLogDateHeader
 import net.neoturbine.seshat.presentation.components.EmptyJournalState
 import net.neoturbine.seshat.presentation.components.JournalHeaderOverflowMenu
 import net.neoturbine.seshat.presentation.components.MonthlySpreadHeader
+import net.neoturbine.seshat.presentation.components.OfflineIndicatorPill
 import net.neoturbine.seshat.presentation.components.TaskRow
 import net.neoturbine.seshat.presentation.components.formatMonthHeader
 import net.neoturbine.seshat.presentation.journal.JournalIntent
@@ -78,6 +79,12 @@ fun DailyReflectionScreen(
                 onOpenSettings = onOpenSettings
             )
         }
+
+        // Subtle offline-only indicator (never shown on routine online edits)
+        OfflineIndicatorPill(
+            isOffline = uiState.isOffline,
+            modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp)
+        )
 
         if (!uiState.isLoading && uiState.reflectionFeed.isEmpty) {
             EmptyJournalState(

@@ -10,14 +10,24 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.launch
+import net.neoturbine.seshat.app.GoogleCredentialAuthController
 import net.neoturbine.seshat.app.SeshatApplication
 import net.neoturbine.seshat.domain.model.ThemePreference
 import net.neoturbine.seshat.presentation.SeshatApp
 import net.neoturbine.seshat.presentation.journal.JournalViewModel
+import net.neoturbine.seshat.presentation.screens.AuthCheckingScreen
+import net.neoturbine.seshat.presentation.screens.AuthScreen
 import net.neoturbine.seshat.ui.theme.SeshatTheme
 
 class MainActivity : ComponentActivity() {
@@ -28,11 +38,7 @@ class MainActivity : ComponentActivity() {
         val container = (application as SeshatApplication).container
 
         // Hold the first frame on the native launch screen until DataStore emits the saved
-        // DisplayPreferences instead of passing a synchronous default (e.g. ThemePreference.SYSTEM)
-        // to collectAsStateWithLifecycle. Passing a default immediately draws one frame in the
-        // wrong theme when a user chose explicit Dark or Light mode, causing a visible cold-start
-        // flash. DataStore reads typically resolve in <15 ms and always emit (even on IO/corruption
-        // errors via emptyPreferences fallback), so this never stalls launch.
+        // DisplayPreferences so explicit Dark or Light mode never flashes on cold start.
         var preferencesLoaded = false
         val contentView = findViewById<View>(android.R.id.content)
         contentView.viewTreeObserver.addOnPreDrawListener(
@@ -87,15 +93,91 @@ class MainActivity : ComponentActivity() {
                 darkTheme = useDarkTheme,
                 dynamicColor = loadedPreferences.dynamicColor
             ) {
-                val journalViewModel: JournalViewModel = viewModel(
-                    factory = container.journalViewModelFactory()
-                )
-                SeshatApp(
-                    viewModel = journalViewModel,
-                    monthlyReflectionViewModelFactory = container.monthlyReflectionViewModelFactory(),
-                    archiveViewModelFactory = container.archiveViewModelFactory(),
-                    settingsViewModelFactory = container.settingsViewModelFactory()
-                )
+                val signedInAccount by container.authSessionRepository
+                    .observeSignedInAccount()
+                    .collectAsStateWithLifecycle(
+                        initialValue = container.authSessionRepository.currentAccount()
+                    )
+
+                val coroutineScope = rememberCoroutineScope()
+                var hasAttemptedAutoSignIn by remember { mutableStateOf(signedInAccount != null) }
+                var isSigningIn by remember { mutableStateOf(false) }
+                var authErrorMessage by remember { mutableStateOf<String?>(null) }
+
+                LaunchedEffect(Unit) {
+                    if (signedInAccount == null) {
+                        try {
+                            GoogleCredentialAuthController.attemptAutoSignIn(this@MainActivity)
+                        } finally {
+                            hasAttemptedAutoSignIn = true
+                        }
+                    } else {
+                        hasAttemptedAutoSignIn = true
+                    }
+                }
+
+                val account = signedInAccount
+                when {
+                    account == null && !hasAttemptedAutoSignIn -> {
+                        AuthCheckingScreen()
+                    }
+
+                    account == null -> {
+                        AuthScreen(
+                            isLoading = isSigningIn,
+                            errorMessage = authErrorMessage,
+                            onContinueWithGoogle = {
+                                if (!isSigningIn) {
+                                    isSigningIn = true
+                                    authErrorMessage = null
+                                    coroutineScope.launch {
+                                        GoogleCredentialAuthController.signInInteractively(
+                                            activity = this@MainActivity,
+                                            onSuccess = {
+                                                isSigningIn = false
+                                                authErrorMessage = null
+                                            },
+                                            onCancelled = {
+                                                isSigningIn = false
+                                            },
+                                            onError = { message ->
+                                                isSigningIn = false
+                                                authErrorMessage = message
+                                            }
+                                        )
+                                    }
+                                }
+                            },
+                            onDismissError = { authErrorMessage = null }
+                        )
+                    }
+
+                    else -> {
+                        // Gate all Firestore listeners and ViewModels inside key(uid) so signing out
+                        // or switching Google accounts disposes old streams cleanly.
+                        key(account.uid) {
+                            val userScope = remember(account.uid) {
+                                container.userScope(account.uid)
+                            }
+                            val journalViewModel: JournalViewModel = viewModel(
+                                key = account.uid,
+                                factory = userScope.journalViewModelFactory()
+                            )
+                            SeshatApp(
+                                viewModel = journalViewModel,
+                                monthlyReflectionViewModelFactory = userScope.monthlyReflectionViewModelFactory(),
+                                archiveViewModelFactory = userScope.archiveViewModelFactory(),
+                                settingsViewModelFactory = userScope.settingsViewModelFactory(),
+                                onSignOut = {
+                                    authErrorMessage = null
+                                    coroutineScope.launch {
+                                        GoogleCredentialAuthController.signOut(this@MainActivity)
+                                    }
+                                }
+                            )
+                        }
+                    }
+                }
             }
         }
     }

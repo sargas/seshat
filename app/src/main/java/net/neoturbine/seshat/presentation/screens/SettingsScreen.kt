@@ -18,24 +18,33 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.outlined.CloudOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -43,12 +52,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import net.neoturbine.seshat.BuildConfig
 import net.neoturbine.seshat.R
-import net.neoturbine.seshat.domain.model.JournalStats
 import net.neoturbine.seshat.domain.model.ThemePreference
+import net.neoturbine.seshat.domain.model.UserAccount
 import net.neoturbine.seshat.presentation.settings.SettingsIntent
 import net.neoturbine.seshat.presentation.settings.SettingsUiState
 import net.neoturbine.seshat.ui.theme.JetBrainsMonoFontFamily
@@ -60,10 +70,12 @@ fun SettingsScreen(
     uiState: SettingsUiState,
     onIntent: (SettingsIntent) -> Unit,
     onNavigateBack: () -> Unit,
+    onSignOut: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val displayPrefs = uiState.displayPreferences
+    var showSignOutConfirm by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -120,7 +132,7 @@ fun SettingsScreen(
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(24.dp)
         ) {
-            // 1. Appearance Section
+            // 1. Appearance Section (per-device local preferences)
             item(key = "section_appearance") {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     SettingsSectionHeading(
@@ -246,13 +258,17 @@ fun SettingsScreen(
                 }
             }
 
-            // 2. Data & Backup Section
+            // 2. Google Account & Cloud Sync Section
             item(key = "section_durability") {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     SettingsSectionHeading(
                         title = stringResource(R.string.settings_section_durability)
                     )
-                    AutoBackupStatusCard(stats = uiState.stats)
+                    AccountSyncCard(
+                        userAccount = uiState.userAccount,
+                        isOffline = uiState.isOffline,
+                        onSignOutClick = { showSignOutConfirm = true }
+                    )
                 }
             }
 
@@ -281,6 +297,52 @@ fun SettingsScreen(
             }
         }
     }
+
+    if (showSignOutConfirm) {
+        AlertDialog(
+            onDismissRequest = { showSignOutConfirm = false },
+            title = {
+                Text(
+                    text = stringResource(R.string.settings_sign_out_dialog_title),
+                    style = MaterialTheme.typography.titleLarge
+                )
+            },
+            text = {
+                Text(
+                    text = stringResource(R.string.settings_sign_out_dialog_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colorScheme.onSurfaceVariant
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showSignOutConfirm = false
+                        onSignOut()
+                    },
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("settings_sign_out_confirm_button")
+                ) {
+                    Text(
+                        text = stringResource(R.string.settings_sign_out_confirm),
+                        color = colorScheme.error
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showSignOutConfirm = false },
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("settings_sign_out_cancel_button")
+                ) {
+                    Text(text = stringResource(R.string.action_cancel))
+                }
+            },
+            modifier = Modifier.testTag("settings_sign_out_dialog")
+        )
+    }
 }
 
 @Composable
@@ -294,6 +356,144 @@ private fun SettingsSectionHeading(
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = modifier.padding(horizontal = 2.dp)
     )
+}
+
+@Composable
+private fun AccountSyncCard(
+    userAccount: UserAccount?,
+    isOffline: Boolean,
+    onSignOutClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val displayName = userAccount?.displayName
+        ?: userAccount?.email
+        ?: stringResource(R.string.settings_account_default_name)
+    val initial = displayName.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "S"
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, colorScheme.outlineVariant),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("settings_account_sync_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = colorScheme.primaryContainer,
+                    modifier = Modifier.size(42.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = initial,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colorScheme.onPrimaryContainer
+                        )
+                    }
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text(
+                        text = displayName,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("settings_account_name")
+                    )
+                    val accountEmail = userAccount?.email
+                    if (!accountEmail.isNullOrBlank() && accountEmail != displayName) {
+                        Text(
+                            text = accountEmail,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("settings_account_email")
+                        )
+                    }
+                }
+            }
+
+            // Live status pill (online vs offline)
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = colorScheme.surface,
+                border = BorderStroke(1.dp, colorScheme.outlineVariant)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .testTag("settings_sync_status_pill"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isOffline) Icons.Outlined.CloudOff else Icons.Outlined.CloudDone,
+                        contentDescription = null,
+                        tint = if (isOffline) colorScheme.tertiary else colorScheme.primary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = stringResource(
+                            if (isOffline) {
+                                R.string.settings_sync_status_offline
+                            } else {
+                                R.string.settings_sync_status_active
+                            }
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            Text(
+                text = stringResource(R.string.settings_sync_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = colorScheme.onSurfaceVariant
+            )
+
+            if (userAccount != null) {
+                HorizontalDivider(color = colorScheme.outlineVariant, thickness = 1.dp)
+
+                OutlinedButton(
+                    onClick = onSignOutClick,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .testTag("settings_sign_out_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.Logout,
+                        contentDescription = null,
+                        tint = colorScheme.onSurface,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.settings_sign_out_action),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colorScheme.onSurface
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -358,7 +558,6 @@ private fun LiveInkPreviewCard(
 
             HorizontalDivider(color = colorScheme.outlineVariant, thickness = 1.dp)
 
-            // Open task with approaching target-date pill
             PreviewTaskLine(
                 glyph = "•",
                 useMonoGlyph = false,
@@ -368,7 +567,6 @@ private fun LiveInkPreviewCard(
                 targetDateLabel = stringResource(R.string.settings_preview_target_date)
             )
 
-            // Open plain task
             PreviewTaskLine(
                 glyph = "•",
                 useMonoGlyph = false,
@@ -377,7 +575,6 @@ private fun LiveInkPreviewCard(
                 isOpen = true
             )
 
-            // Completed (DONE) task — lowercase x + calibrated resolved ink + strikethrough
             PreviewTaskLine(
                 glyph = "x",
                 useMonoGlyph = true,
@@ -386,7 +583,6 @@ private fun LiveInkPreviewCard(
                 isOpen = false
             )
 
-            // Crossed-out task — solid • + identical calibrated resolved ink + strikethrough
             PreviewTaskLine(
                 glyph = "•",
                 useMonoGlyph = false,
@@ -454,83 +650,6 @@ private fun PreviewTaskLine(
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                     )
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AutoBackupStatusCard(
-    stats: JournalStats,
-    modifier: Modifier = Modifier
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    val entriesText = if (stats.totalEntries == 1) {
-        stringResource(R.string.settings_journal_stats_entry_singular)
-    } else {
-        stringResource(R.string.settings_journal_stats_entry_plural, stats.totalEntries)
-    }
-    val archivedText = when (stats.archivedMonthsCount) {
-        0 -> stringResource(R.string.settings_journal_stats_archive_zero)
-        1 -> stringResource(R.string.settings_journal_stats_archive_singular)
-        else -> stringResource(
-            R.string.settings_journal_stats_archive_plural,
-            stats.archivedMonthsCount
-        )
-    }
-    val statsSummary = stringResource(
-        R.string.settings_journal_stats_combined,
-        entriesText,
-        archivedText
-    )
-
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, colorScheme.outlineVariant),
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("settings_auto_backup_card")
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.CloudDone,
-                    contentDescription = null,
-                    tint = colorScheme.primary,
-                    modifier = Modifier.size(20.dp)
-                )
-                Text(
-                    text = stringResource(R.string.settings_auto_backup_title),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = colorScheme.onSurface
-                )
-            }
-
-            Text(
-                text = stringResource(R.string.settings_auto_backup_body),
-                style = MaterialTheme.typography.bodySmall,
-                color = colorScheme.onSurfaceVariant
-            )
-
-            Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = colorScheme.surface
-            ) {
-                Text(
-                    text = statsSummary,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                        .testTag("settings_journal_stats")
-                )
             }
         }
     }

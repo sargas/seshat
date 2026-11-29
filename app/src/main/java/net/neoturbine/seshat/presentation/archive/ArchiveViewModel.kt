@@ -2,10 +2,12 @@ package net.neoturbine.seshat.presentation.archive
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -64,6 +66,17 @@ class ArchiveViewModel(
             selectedMonthDetail = if (requestedMonth == loadedMonth) detail else null,
             isLoadingList = false,
             isLoadingDetail = requestedMonth != null && requestedMonth != loadedMonth
+        )
+    }.catch { error ->
+        val nonCancellationCause = generateSequence(error) { it.cause }
+            .firstOrNull { it !is CancellationException }
+        if (nonCancellationCause == null && error is CancellationException) throw error
+        emit(
+            ArchiveUiState(
+                activeYearMonth = clockProvider.currentYearMonth(),
+                isLoadingList = false,
+                isLoadingDetail = false
+            )
         )
     }.stateIn(
         scope = viewModelScope,

@@ -21,7 +21,10 @@ import net.neoturbine.seshat.domain.model.DisplayPreferences
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.model.ThemePreference
+import net.neoturbine.seshat.domain.model.UserAccount
+import net.neoturbine.seshat.domain.port.AuthSessionRepository
 import net.neoturbine.seshat.domain.port.ClockProvider
+import net.neoturbine.seshat.domain.port.ConnectivityRepository
 import net.neoturbine.seshat.domain.port.JournalPreferencesRepository
 import net.neoturbine.seshat.domain.port.TaskRepository
 import net.neoturbine.seshat.domain.usecase.BuildArchiveUseCase
@@ -59,6 +62,14 @@ class SeshatUiRobolectricTest {
         val store = MutableStateFlow(initialTasks.associateBy { it.id })
         val month = MutableStateFlow(initialActiveMonth)
         val displayPrefs = MutableStateFlow(DisplayPreferences())
+        val isOffline = MutableStateFlow(false)
+        val signedInAccount = MutableStateFlow<UserAccount?>(
+            UserAccount(
+                uid = "test-uid-1",
+                displayName = "Ada Lovelace",
+                email = "ada@example.com"
+            )
+        )
         private var nextId = 1
 
         val taskRepo: TaskRepository = object : TaskRepository {
@@ -129,10 +140,21 @@ class SeshatUiRobolectricTest {
             override fun now(): Instant = Instant.parse("2026-12-01T18:00:00Z")
         }
 
+        val authSessionRepo: AuthSessionRepository = object : AuthSessionRepository {
+            override fun observeSignedInAccount(): Flow<UserAccount?> = signedInAccount
+            override fun currentAccount(): UserAccount? = signedInAccount.value
+        }
+
+        val connectivityRepo: ConnectivityRepository = object : ConnectivityRepository {
+            override fun observeIsOffline(): Flow<Boolean> = isOffline
+            override fun isCurrentlyOffline(): Boolean = isOffline.value
+        }
+
         val journalViewModel = JournalViewModel(
             taskRepository = taskRepo,
             buildMonthFeedUseCase = BuildMonthFeedUseCase(),
             clockProvider = clock,
+            connectivityRepository = connectivityRepo,
             idGenerator = { "ui-${nextId++}" }
         )
 
@@ -171,7 +193,8 @@ class SeshatUiRobolectricTest {
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
                 return SettingsViewModel(
                     preferencesRepository = prefsRepo,
-                    taskRepository = taskRepo
+                    authSessionRepository = authSessionRepo,
+                    connectivityRepository = connectivityRepo
                 ) as T
             }
         }
@@ -406,7 +429,7 @@ class SeshatUiRobolectricTest {
     }
 
     @Test
-    fun `navigates to settings toggles theme and dynamic color and shows live preview and backup stats`() {
+    fun `navigates to settings toggles theme and dynamic color and shows account sync card and offline state`() {
         val nov = YearMonth.of(2026, 11)
         val dec = YearMonth.of(2026, 12)
         val harness = TestHarness(
@@ -431,6 +454,7 @@ class SeshatUiRobolectricTest {
                 )
             )
         )
+        var signedOutTriggered = false
 
         composeTestRule.setContent {
             SeshatTheme {
@@ -438,11 +462,21 @@ class SeshatUiRobolectricTest {
                     viewModel = harness.journalViewModel,
                     monthlyReflectionViewModelFactory = harness.rolloverFactory,
                     archiveViewModelFactory = harness.archiveFactory,
-                    settingsViewModelFactory = harness.settingsFactory
+                    settingsViewModelFactory = harness.settingsFactory,
+                    onSignOut = { signedOutTriggered = true }
                 )
             }
         }
         composeTestRule.waitForIdle()
+
+        // Quiet offline pill is hidden while online, appears when offline
+        composeTestRule.onNodeWithTag("offline_indicator_pill").assertDoesNotExist()
+        harness.isOffline.value = true
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("offline_indicator_pill").assertIsDisplayed()
+        harness.isOffline.value = false
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("offline_indicator_pill").assertDoesNotExist()
 
         // 1. Open overflow menu -> Settings
         composeTestRule.onNodeWithTag("header_overflow_menu_button").performClick()
@@ -450,7 +484,7 @@ class SeshatUiRobolectricTest {
         composeTestRule.onNodeWithTag("menu_settings").performClick()
         composeTestRule.waitForIdle()
 
-        // 2. Settings screen renders Appearance, Live Ink Preview, and Auto Backup stats
+        // 2. Settings screen renders Appearance & Live Ink Preview
         composeTestRule.onNodeWithTag("settings_screen").assertIsDisplayed()
         composeTestRule.onNodeWithTag("settings_live_preview_card").assertIsDisplayed()
         composeTestRule.onNodeWithTag("settings_preview_palette_label")
@@ -466,11 +500,20 @@ class SeshatUiRobolectricTest {
         composeTestRule.onNodeWithTag("settings_preview_palette_label")
             .assertTextContains("Material You")
 
-        // 4. Scroll to Data & Backup section and verify local journal stats
+        // 4. Scroll to Account & Sync section and verify signed-in Google account and sign-out dialog
         composeTestRule.onNodeWithTag("settings_list").performScrollToKey("section_durability")
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("settings_journal_stats")
-            .assertTextContains("2 entries · 1 archived month")
+        composeTestRule.onNodeWithTag("settings_account_sync_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_account_name").assertTextContains("Ada Lovelace")
+        composeTestRule.onNodeWithTag("settings_account_email").assertTextContains("ada@example.com")
+        composeTestRule.onNodeWithTag("settings_sync_status_pill").assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("settings_sign_out_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_sign_out_dialog").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_sign_out_confirm_button").performClick()
+        composeTestRule.waitForIdle()
+        assertTrue(signedOutTriggered)
 
         // 5. Navigate back to Feed
         composeTestRule.onNodeWithTag("settings_back_button").performClick()
