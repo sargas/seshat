@@ -57,6 +57,50 @@ jobs:
             -validity 1 \
             -dname "CN=Android Debug,O=Android,C=US"
 
+      - name: Generate placeholder google-services.json
+        run: |
+          cat <<'EOF' > app/google-services.json
+          {
+            "project_info": {
+              "project_number": "000000000000",
+              "project_id": "seshat-ci-placeholder",
+              "storage_bucket": "seshat-ci-placeholder.firebasestorage.app"
+            },
+            "client": [
+              {
+                "client_info": {
+                  "mobilesdk_app_id": "1:000000000000:android:0000000000000000000000",
+                  "android_client_info": {
+                    "package_name": "net.neoturbine.seshat"
+                  }
+                },
+                "oauth_client": [
+                  {
+                    "client_id": "000000000000-ciplaceholder.apps.googleusercontent.com",
+                    "client_type": 3
+                  }
+                ],
+                "api_key": [
+                  {
+                    "current_key": "AIzaSyCiPlaceholderKeyForUnitTestsOnly0000"
+                  }
+                ],
+                "services": {
+                  "appinvite_service": {
+                    "other_platform_oauth_client": [
+                      {
+                        "client_id": "000000000000-ciplaceholder.apps.googleusercontent.com",
+                        "client_type": 3
+                      }
+                    ]
+                  }
+                }
+              }
+            ],
+            "configuration_version": "1"
+          }
+          EOF
+
       - name: Build debug APK and run unit & screenshot tests
         id: gradle_build
         run: gradle :app:assembleDebug :app:testDebugUnitTest --rerun --stacktrace

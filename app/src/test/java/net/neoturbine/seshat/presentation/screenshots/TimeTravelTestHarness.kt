@@ -27,6 +27,7 @@ import net.neoturbine.seshat.presentation.archive.ArchiveViewModel
 import net.neoturbine.seshat.presentation.journal.JournalIntent
 import net.neoturbine.seshat.presentation.journal.JournalViewModel
 import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionViewModel
+import net.neoturbine.seshat.presentation.screens.AuthScreen
 import net.neoturbine.seshat.presentation.settings.SettingsViewModel
 import net.neoturbine.seshat.ui.theme.SeshatTheme
 import java.time.Instant
@@ -88,8 +89,14 @@ class TimeTravelTestHarness(
     initialDate: LocalDate,
     initialTheme: ThemePreference,
     initialDynamicColor: Boolean = false,
+    initialSignedIn: Boolean = true,
     initialTasks: List<Task> = emptyList()
 ) {
+    val defaultAccount = UserAccount(
+        uid = "journal-user-1",
+        displayName = "Elena Rostova",
+        email = "elena.rostova@gmail.com"
+    )
     val clock = MutableTestClock(initialDate)
     val store = MutableStateFlow(initialTasks.associateBy { it.id })
     val activeMonth = MutableStateFlow(YearMonth.from(initialDate))
@@ -101,12 +108,9 @@ class TimeTravelTestHarness(
     )
     val isOffline = MutableStateFlow(false)
     val signedInAccount = MutableStateFlow<UserAccount?>(
-        UserAccount(
-            uid = "journal-user-1",
-            displayName = "Elena Rostova",
-            email = "elena.rostova@gmail.com"
-        )
+        if (initialSignedIn) defaultAccount else null
     )
+    val authErrorMessage = MutableStateFlow<String?>(null)
 
     private var nextTaskNumber = 1
     private var nextCarryoverNumber = 1
@@ -258,6 +262,8 @@ class TimeTravelTestHarness(
     @Composable
     fun AppContent(defaultDarkTheme: Boolean) {
         val prefs by displayPrefs.collectAsStateWithLifecycle()
+        val account by signedInAccount.collectAsStateWithLifecycle()
+        val authError by authErrorMessage.collectAsStateWithLifecycle()
         val isDarkTheme = when (prefs.themePreference) {
             ThemePreference.SYSTEM -> defaultDarkTheme
             ThemePreference.LIGHT -> false
@@ -267,12 +273,28 @@ class TimeTravelTestHarness(
             darkTheme = isDarkTheme,
             dynamicColor = prefs.dynamicColor
         ) {
-            SeshatApp(
-                viewModel = journalViewModel,
-                monthlyReflectionViewModelFactory = rolloverFactory,
-                archiveViewModelFactory = archiveFactory,
-                settingsViewModelFactory = settingsFactory
-            )
+            if (account == null) {
+                AuthScreen(
+                    isLoading = false,
+                    errorMessage = authError,
+                    onContinueWithGoogle = {
+                        authErrorMessage.value = null
+                        signedInAccount.value = defaultAccount
+                    },
+                    onDismissError = { authErrorMessage.value = null }
+                )
+            } else {
+                SeshatApp(
+                    viewModel = journalViewModel,
+                    monthlyReflectionViewModelFactory = rolloverFactory,
+                    archiveViewModelFactory = archiveFactory,
+                    settingsViewModelFactory = settingsFactory,
+                    onSignOut = {
+                        authErrorMessage.value = null
+                        signedInAccount.value = null
+                    }
+                )
+            }
         }
     }
 }

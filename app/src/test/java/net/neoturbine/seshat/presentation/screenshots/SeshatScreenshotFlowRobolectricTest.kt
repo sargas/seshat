@@ -29,8 +29,9 @@ import java.time.Duration
 import java.time.LocalDate
 
 /**
- * End-to-end JVM user-flow tests that walk through every screen, modal, snackbar, and multi-month
- * rollover situation in Seshat while jumping the simulated clock forward across days and months.
+ * End-to-end JVM user-flow tests that walk through every screen, modal, snackbar, sync state,
+ * and multi-month rollover situation in Seshat while jumping the simulated clock forward across
+ * days and months.
  *
  * Captures Light and Dark phone PNG screenshots plus an HTML gallery under the gitignored
  * `app/build/reports/ui-screenshots/` directory.
@@ -87,7 +88,8 @@ class SeshatScreenshotFlowRobolectricTest {
         val harness = TimeTravelTestHarness(
             initialDate = LocalDate.of(2026, 10, 12),
             initialTheme = themePreference,
-            initialDynamicColor = false
+            initialDynamicColor = false,
+            initialSignedIn = false
         )
 
         composeTestRule.setContent {
@@ -95,8 +97,8 @@ class SeshatScreenshotFlowRobolectricTest {
         }
         composeTestRule.waitForIdle()
 
+        var sequenceCounter = 1
         fun snap(
-            seq: Int,
             section: String,
             stepKey: String,
             title: String,
@@ -106,7 +108,7 @@ class SeshatScreenshotFlowRobolectricTest {
             ScreenshotRecorder.capture(
                 composeRule = composeTestRule,
                 theme = theme,
-                sequence = seq,
+                sequence = sequenceCounter++,
                 section = section,
                 stepKey = stepKey,
                 title = title,
@@ -117,26 +119,54 @@ class SeshatScreenshotFlowRobolectricTest {
         }
 
         // =====================================================================
-        // Journey 1: First-Run & Empty States (Oct 12, 2026)
+        // Journey 1: Google Sign-In & Cloud Sync Gate (Oct 12, 2026)
         // =====================================================================
-        val sectionEmpty = "1. First-Run & Empty States"
+        val sectionAuth = "1. Google Sign-In & Sync Gate"
+
+        composeTestRule.onNodeWithTag("auth_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("auth_google_sign_in_button").assertIsDisplayed()
+        snap(
+            section = sectionAuth,
+            stepKey = "auth_welcome",
+            title = "Welcome — Google Sign-In for Cloud Sync",
+            description = "Editorial stationery welcome gate explaining private cross-device sync via one-tap Google Sign-In."
+        )
+
+        // Show retryable inline error banner when sign-in fails or is unreachable
+        harness.authErrorMessage.value = "Couldn't reach Google Sign-In. Check your connection and try again."
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("auth_error_banner").assertIsDisplayed()
+        snap(
+            section = sectionAuth,
+            stepKey = "auth_error_banner",
+            title = "Welcome — Retryable Sign-In Error Banner",
+            description = "Dismissible inline error notice if Google Sign-In cannot complete, keeping the primary CTA ready to retry."
+        )
+
+        // Sign in with Google to enter the fresh synced journal
+        composeTestRule.onNodeWithTag("auth_google_sign_in_button").performClick()
+        composeTestRule.waitForIdle()
+
+        // =====================================================================
+        // Journey 2: First-Run & Empty States (Oct 12, 2026)
+        // =====================================================================
+        val sectionEmpty = "2. First-Run & Empty States"
 
         composeTestRule.onNodeWithTag("feed_empty_state").assertIsDisplayed()
         composeTestRule.onNodeWithTag("feed_open_count").assertTextContains("0 open")
         composeTestRule.onNodeWithTag("rollover_banner").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("offline_indicator_pill").assertDoesNotExist()
         snap(
-            seq = 1,
             section = sectionEmpty,
             stepKey = "feed_empty",
             title = "Feed — Clean Empty Slate",
-            description = "Fresh October 2026 journal with zero tasks, quick-capture bar ready, and no rollover banner."
+            description = "Fresh October 2026 journal with zero tasks, quick-capture bar ready, and no sync noise while online."
         )
 
         composeTestRule.onNodeWithTag("nav_tab_reflection").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("reflection_empty_state").assertIsDisplayed()
         snap(
-            seq = 2,
             section = sectionEmpty,
             stepKey = "reflection_empty",
             title = "Daily Reflection — Empty State",
@@ -150,7 +180,6 @@ class SeshatScreenshotFlowRobolectricTest {
         composeTestRule.onNodeWithTag("menu_monthly_reflection").assertDoesNotExist()
         composeTestRule.onNodeWithTag("menu_past_months_archive").assertIsDisplayed()
         snap(
-            seq = 3,
             section = sectionEmpty,
             stepKey = "overflow_menu_active_month",
             title = "Overflow Menu — Archive & Settings",
@@ -161,7 +190,6 @@ class SeshatScreenshotFlowRobolectricTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("archive_empty_state").assertIsDisplayed()
         snap(
-            seq = 4,
             section = sectionEmpty,
             stepKey = "archive_empty",
             title = "Past Months Archive — Empty State",
@@ -172,10 +200,10 @@ class SeshatScreenshotFlowRobolectricTest {
         composeTestRule.waitForIdle()
 
         // =====================================================================
-        // Journey 2: Active Month Logging, Task States, Snackbars & Modals
+        // Journey 3: Active Month Logging, Task States, Offline Sync & Modals
         //            (Oct 12 -> Oct 16, 2026)
         // =====================================================================
-        val sectionActive = "2. Active Month, Modals & Task Treatments"
+        val sectionActive = "3. Active Month, Offline Mode & Modals"
 
         quickCapture("Renew passport photo") // task-1 (Oct 12)
         quickCapture("Draft Q4 research summary") // task-2 (Oct 12)
@@ -192,7 +220,6 @@ class SeshatScreenshotFlowRobolectricTest {
         composeTestRule.onNodeWithTag("task_glyph_task-5").performClick()
         composeTestRule.waitForIdle()
         snap(
-            seq = 5,
             section = sectionActive,
             stepKey = "feed_undo_snackbar",
             title = "Feed — Completed Glyph & Undo Snackbar",
@@ -205,7 +232,6 @@ class SeshatScreenshotFlowRobolectricTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("editor_title_input").assertIsDisplayed()
         snap(
-            seq = 6,
             section = sectionActive,
             stepKey = "task_editor_bottom_sheet",
             title = "Task Editor Bottom Sheet",
@@ -217,7 +243,6 @@ class SeshatScreenshotFlowRobolectricTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("date_picker_confirm_button").assertIsDisplayed()
         snap(
-            seq = 7,
             section = sectionActive,
             stepKey = "task_editor_date_picker",
             title = "Target Date Picker Dialog",
@@ -252,7 +277,6 @@ class SeshatScreenshotFlowRobolectricTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("menu_cross_out_task-3").assertIsDisplayed()
         snap(
-            seq = 8,
             section = sectionActive,
             stepKey = "task_row_context_menu",
             title = "Task Row Context Menu",
@@ -265,29 +289,50 @@ class SeshatScreenshotFlowRobolectricTest {
         dismissTransientSnackbars()
 
         snap(
-            seq = 9,
             section = sectionActive,
             stepKey = "feed_rich_task_states",
             title = "Feed — All Active Task Treatments",
             description = "Multi-day feed showing Today + Oct 12 headers, approaching & distant target-date pills, done 'x', and crossed-out '•' strikethrough."
         )
 
-        // Daily Reflection tab in ascending chronological order
+        // Simulate losing internet connectivity -> quiet offline indicator appears below header
+        harness.isOffline.value = true
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("offline_indicator_pill").assertIsDisplayed()
+        snap(
+            section = sectionActive,
+            stepKey = "feed_offline_indicator",
+            title = "Feed — Quiet Offline Indicator",
+            description = "When the phone loses connectivity, a subtle 'Offline · changes saved locally' pill appears without blocking capture or edits."
+        )
+
+        // Daily Reflection tab also surfaces the quiet offline indicator when disconnected
         composeTestRule.onNodeWithTag("nav_tab_reflection").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("reflection_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("offline_indicator_pill").assertIsDisplayed()
         snap(
-            seq = 10,
+            section = sectionActive,
+            stepKey = "reflection_offline_indicator",
+            title = "Daily Reflection — Offline Indicator",
+            description = "Chronological reflection view retains the same calm offline pill while disconnected."
+        )
+
+        // Restore connectivity -> offline indicator disappears cleanly
+        harness.isOffline.value = false
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("offline_indicator_pill").assertDoesNotExist()
+        snap(
             section = sectionActive,
             stepKey = "reflection_active_month",
             title = "Daily Reflection — Chronological Active Month",
-            description = "Oldest-to-newest daily log sequence (Oct 12 followed by Today) for calm evening review."
+            description = "Oldest-to-newest daily log sequence (Oct 12 followed by Today) once back online."
         )
 
         // =====================================================================
-        // Journey 3: First Month Boundary & Rollover Ritual (Oct 16 -> Nov 3, 2026)
+        // Journey 4: First Month Boundary & Rollover Ritual (Oct 16 -> Nov 3, 2026)
         // =====================================================================
-        val sectionFirstRollover = "3. First Month Boundary & Rollover Ritual"
+        val sectionFirstRollover = "4. First Month Boundary & Rollover Ritual"
 
         composeTestRule.onNodeWithTag("nav_tab_feed").performClick()
         composeTestRule.waitForIdle()
@@ -300,7 +345,6 @@ class SeshatScreenshotFlowRobolectricTest {
         composeTestRule.onNodeWithTag("rollover_banner_title", useUnmergedTree = true)
             .assertTextContains("November is here")
         snap(
-            seq = 11,
             section = sectionFirstRollover,
             stepKey = "feed_rollover_banner_nov",
             title = "Feed — Guilt-Free Rollover Banner (November)",
@@ -314,7 +358,6 @@ class SeshatScreenshotFlowRobolectricTest {
         composeTestRule.onNodeWithTag("rollover_month_header").assertTextContains("November 2026")
         composeTestRule.onNodeWithTag("rollover_commit_button").assertIsNotEnabled()
         snap(
-            seq = 12,
             section = sectionFirstRollover,
             stepKey = "monthly_reflection_undecided",
             title = "Monthly Reflection — Undecided Queue",
@@ -345,7 +388,6 @@ class SeshatScreenshotFlowRobolectricTest {
             .assertTextContains("Set target date")
         composeTestRule.onNodeWithTag("rollover_edit_clear_date_button_task-4").assertDoesNotExist()
         snap(
-            seq = 13,
             section = sectionFirstRollover,
             stepKey = "monthly_reflection_edit_past_date_cleared",
             title = "Monthly Reflection — Past Target Cleared Without Guilt",
@@ -365,7 +407,6 @@ class SeshatScreenshotFlowRobolectricTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("rollover_commit_button").assertIsEnabled()
         snap(
-            seq = 14,
             section = sectionFirstRollover,
             stepKey = "monthly_reflection_triaged",
             title = "Monthly Reflection — Edit & Carry Expanded",
@@ -378,7 +419,6 @@ class SeshatScreenshotFlowRobolectricTest {
         composeTestRule.onNodeWithTag("feed_month_header").assertTextContains("November 2026")
         composeTestRule.onNodeWithTag("feed_monthly_spread_header").assertIsDisplayed()
         snap(
-            seq = 15,
             section = sectionFirstRollover,
             stepKey = "feed_november_post_rollover",
             title = "Feed — November 2026 Post-Rollover",
@@ -387,14 +427,14 @@ class SeshatScreenshotFlowRobolectricTest {
         dismissTransientSnackbars()
 
         // =====================================================================
-        // Journey 4: Multi-Month Time Jump Skipping December (Nov 10 -> Jan 5, 2027)
+        // Journey 5: Multi-Month Time Jump Skipping December (Nov 10 -> Jan 5, 2027)
         // =====================================================================
-        val sectionMultiMonth = "4. Multi-Month Time Jump (Skipping December)"
+        val sectionMultiMonth = "5. Multi-Month Time Jump (Skipping December)"
 
         harness.jumpTo(LocalDate.of(2026, 11, 10))
         composeTestRule.waitForIdle()
         quickCapture("Order winter coat") // task-6 (Nov 10)
-        // Complete one of the carried-over tasks (carried-1 or carried-2: Book dentist cleaning)
+        // Complete one of the carried-over tasks (Book dentist cleaning)
         val dentistCarriedId = harness.store.value.values
             .first { it.activeMonth == java.time.YearMonth.of(2026, 11) && it.title == "Book dentist cleaning" }
             .id
@@ -413,7 +453,6 @@ class SeshatScreenshotFlowRobolectricTest {
         composeTestRule.onNodeWithTag("rollover_banner_title", useUnmergedTree = true)
             .assertTextContains("January is here")
         snap(
-            seq = 16,
             section = sectionMultiMonth,
             stepKey = "feed_multi_month_jump_banner",
             title = "Feed — Multi-Month Jump Banner (January 2027)",
@@ -426,7 +465,6 @@ class SeshatScreenshotFlowRobolectricTest {
         composeTestRule.onNodeWithTag("rollover_month_header").assertTextContains("January 2027")
         composeTestRule.onNodeWithTag("rollover_history_badge_$findingsCarriedId").assertIsDisplayed()
         snap(
-            seq = 17,
             section = sectionMultiMonth,
             stepKey = "monthly_reflection_carryover_badge",
             title = "Monthly Reflection — Multi-Month Carryover History",
@@ -453,7 +491,6 @@ class SeshatScreenshotFlowRobolectricTest {
         composeTestRule.onNodeWithTag("feed_month_header").assertTextContains("January 2027")
         composeTestRule.onNodeWithTag("feed_monthly_spread_header").assertIsDisplayed()
         snap(
-            seq = 18,
             section = sectionMultiMonth,
             stepKey = "feed_january_monthly_spread",
             title = "Feed — January 2027 Daily Log + Monthly Spread",
@@ -464,7 +501,6 @@ class SeshatScreenshotFlowRobolectricTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("reflection_monthly_spread_header").assertIsDisplayed()
         snap(
-            seq = 19,
             section = sectionMultiMonth,
             stepKey = "reflection_january_monthly_spread",
             title = "Daily Reflection — Monthly Spread First",
@@ -472,9 +508,9 @@ class SeshatScreenshotFlowRobolectricTest {
         )
 
         // =====================================================================
-        // Journey 5: All-Clear Rollover State (Jan 5 -> Feb 2, 2027)
+        // Journey 6: All-Clear Rollover State & Archive History (Jan 5 -> Feb 2, 2027)
         // =====================================================================
-        val sectionAllClear = "5. All-Clear Rollover & Archive History"
+        val sectionAllClear = "6. All-Clear Rollover & Archive History"
 
         composeTestRule.onNodeWithTag("nav_tab_feed").performClick()
         composeTestRule.waitForIdle()
@@ -497,7 +533,6 @@ class SeshatScreenshotFlowRobolectricTest {
         composeTestRule.onNodeWithTag("rollover_all_clear_state").assertIsDisplayed()
         composeTestRule.onNodeWithTag("rollover_commit_button").assertIsEnabled()
         snap(
-            seq = 20,
             section = sectionAllClear,
             stepKey = "monthly_reflection_all_clear",
             title = "Monthly Reflection — All Clear State",
@@ -508,9 +543,7 @@ class SeshatScreenshotFlowRobolectricTest {
         composeTestRule.waitForIdle()
         dismissTransientSnackbars()
 
-        // =====================================================================
-        // Journey 6: Read-Only Past Months Archive & Settings
-        // =====================================================================
+        // Read-Only Past Months Archive
         composeTestRule.onNodeWithTag("header_overflow_menu_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("menu_past_months_archive").performClick()
@@ -519,7 +552,6 @@ class SeshatScreenshotFlowRobolectricTest {
         composeTestRule.onNodeWithTag("archive_month_card_2026-11").assertIsDisplayed()
         composeTestRule.onNodeWithTag("archive_month_card_2026-10").assertIsDisplayed()
         snap(
-            seq = 21,
             section = sectionAllClear,
             stepKey = "archive_list_multiple_months",
             title = "Past Months Archive — Multi-Month Index",
@@ -532,7 +564,6 @@ class SeshatScreenshotFlowRobolectricTest {
         composeTestRule.onNodeWithTag("archive_detail_month_header").assertTextContains("October 2026")
         composeTestRule.onNodeWithText("Draft Q4 research summary").assertIsDisplayed()
         snap(
-            seq = 22,
             section = sectionAllClear,
             stepKey = "archive_month_detail_october",
             title = "Read-Only Archive — October 2026 Detail",
@@ -545,7 +576,10 @@ class SeshatScreenshotFlowRobolectricTest {
         composeTestRule.onNodeWithTag("archive_back_button").performClick()
         composeTestRule.waitForIdle()
 
-        val sectionSettings = "6. Settings, Live Preview & Account Sync"
+        // =====================================================================
+        // Journey 7: Settings, Account Sync States & Sign-Out Flow
+        // =====================================================================
+        val sectionSettings = "7. Settings, Account Sync & Sign-Out"
 
         composeTestRule.onNodeWithTag("header_overflow_menu_button").performClick()
         composeTestRule.waitForIdle()
@@ -553,14 +587,13 @@ class SeshatScreenshotFlowRobolectricTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("settings_live_preview_card").assertIsDisplayed()
         snap(
-            seq = 23,
             section = sectionSettings,
             stepKey = "settings_appearance_preview",
             title = "Settings — Appearance & Live Ink Preview",
-            description = "Theme segmented control, Dynamic Color toggle, and live editorial Warm Paper & Ink preview card."
+            description = "Per-device Theme segmented control, Dynamic Color toggle, and live editorial Warm Paper & Ink preview card."
         )
 
-        // Toggle Dynamic Color on and scroll to Account & Sync + About colophon
+        // Toggle Dynamic Color on and scroll to Google Account & Cloud Sync (Online)
         composeTestRule.onNodeWithTag("settings_dynamic_color_switch").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("settings_list").performScrollToKey("section_about")
@@ -568,12 +601,40 @@ class SeshatScreenshotFlowRobolectricTest {
         composeTestRule.onNodeWithTag("settings_account_sync_card").assertIsDisplayed()
         composeTestRule.onNodeWithTag("settings_sync_status_pill").assertIsDisplayed()
         snap(
-            seq = 24,
             section = sectionSettings,
-            stepKey = "settings_account_sync_and_about",
-            title = "Settings — Account & Sync + About Colophon",
-            description = "Material You palette enabled, Google Account & Cloud Sync status card, and version colophon."
+            stepKey = "settings_account_sync_online",
+            title = "Settings — Google Account & Sync (Online)",
+            description = "Account card showing signed-in Google identity, active cloud sync status pill, per-device theme note, and Sign Out button."
         )
+
+        // Flip device offline to capture Account & Sync offline pill state
+        harness.isOffline.value = true
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_sync_status_pill").assertIsDisplayed()
+        snap(
+            section = sectionSettings,
+            stepKey = "settings_account_sync_offline",
+            title = "Settings — Google Account & Sync (Offline)",
+            description = "When disconnected, the status pill updates to 'Offline · edits will sync automatically' with the cloud-off icon."
+        )
+
+        // Restore online status and open Sign Out confirmation dialog
+        harness.isOffline.value = false
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_sign_out_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_sign_out_dialog").assertIsDisplayed()
+        snap(
+            section = sectionSettings,
+            stepKey = "settings_sign_out_dialog",
+            title = "Settings — Sign-Out Confirmation Dialog",
+            description = "Confirmation dialog reassuring the user that journal entries stay safely synced to their Google account."
+        )
+
+        // Confirm Sign Out -> cleanly returns to Welcome screen
+        composeTestRule.onNodeWithTag("settings_sign_out_confirm_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("auth_screen").assertIsDisplayed()
     }
 
     private fun quickCapture(title: String) {

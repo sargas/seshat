@@ -89,8 +89,8 @@ Seshat stores all journal state in Room (`version = 2` with non-destructive `MIG
 
 The `.github/workflows/ci.yml` workflow runs automatically on every push or pull request targeting `main` (and can also be triggered manually via `workflow_dispatch`):
 
-- Generates a fresh, disposable debug signing keystore on the fly via `keytool` (no checked-in keystore or repository secrets required).
-- Builds the debug APK (`:app:assembleDebug`) and runs the full JVM test suite (`:app:testDebugUnitTest`, covering Konsist architecture rules, pure-Kotlin domain/ViewModel tests, Room DAO tests, and Robolectric multi-month UI screenshot journeys).
+- Generates a fresh, disposable debug signing keystore via `keytool` and a deterministic placeholder `app/google-services.json` on the fly so JVM and Robolectric tests always run repeatably with mocked external services and zero repository secrets.
+- Builds the debug APK (`:app:assembleDebug`) and runs the full JVM test suite (`:app:testDebugUnitTest`, covering Konsist architecture rules, pure-Kotlin domain/ViewModel tests, Room DAO tests, and Robolectric multi-month UI & sync screenshot journeys).
 - **Live Mobile-Friendly Screenshot Gallery (GitHub Pages, `main` only)**: On successful `main` branch runs, deploys the interactive Light/Dark HTML gallery (with theme filter tabs, section jump pills, and a touch-swipeable fullscreen lightbox) directly to GitHub Pages and prints a clickable link in the Job Summary. Enable once in your repo via **Settings → Pages → Build and deployment → Source: GitHub Actions**.
 - Retains three downloadable workflow artifacts for 30 days (useful for PRs and historical runs):
   - **`seshat-ui-screenshots`**: Full Light & Dark PNG set plus interactive `index.html` gallery.
@@ -111,6 +111,7 @@ Tracked architectural, performance, and adaptive-UI enhancements (each item incl
 6. **Replace `material-icons-extended` With Local Vector Drawables & Rename Starter Theme**: Export the ~11 used extended icons as lightweight local vector drawables, remove the heavy `material-icons-extended` dependency for faster debug builds, and rename `Theme.MyApplication` to `Theme.Seshat` *(includes UI & build verification)*.
 7. **Existing Pre-Audit Test Coverage Gaps**: Add unit and Robolectric tests for remaining untested pre-audit edge cases (such as rapid multi-tap snackbar replacement timing, repeated rotation across all secondary screens, and multi-year archive scroll/state resilience).
 8. **Tablet & Foldable Adaptive Layouts**: Detect Material 3 Window Size Classes (`Compact`, `Medium`, `Expanded`), switch bottom `NavigationBar` to side `NavigationRail` on wider displays, upgrade Past Months Archive to a canonical two-pane List-Detail layout, and adapt Monthly Reflection triage cards for wide screens *(includes adaptive layout Robolectric tests)*.
+9. **Narrow `androidTest` Integration Suite for Real Devices & Google Services**: Add a focused instrumented `androidTest` suite executed against real Android devices/emulators (kept separate from the fast, fully mocked JVM/Robolectric CI suite) to verify end-to-end Credential Manager Google Sign-In, live Firebase Auth + Firestore cross-device sync, offline persistence/reconnection, and live security-rule enforcement.
 
 ---
 
