@@ -66,8 +66,8 @@ class SeshatUiRobolectricTest {
         val signedInAccount = MutableStateFlow<UserAccount?>(
             UserAccount(
                 uid = "test-uid-1",
-                displayName = "Ada Lovelace",
-                email = "ada@example.com"
+                displayName = "Example User",
+                email = "example@example.com"
             )
         )
         private var nextId = 1
@@ -504,8 +504,8 @@ class SeshatUiRobolectricTest {
         composeTestRule.onNodeWithTag("settings_list").performScrollToKey("section_durability")
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("settings_account_sync_card").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("settings_account_name").assertTextContains("Ada Lovelace")
-        composeTestRule.onNodeWithTag("settings_account_email").assertTextContains("ada@example.com")
+        composeTestRule.onNodeWithTag("settings_account_name").assertTextContains("Example User")
+        composeTestRule.onNodeWithTag("settings_account_email").assertTextContains("example@example.com")
         composeTestRule.onNodeWithTag("settings_sync_status_pill").assertIsDisplayed()
 
         composeTestRule.onNodeWithTag("settings_sign_out_button").performClick()

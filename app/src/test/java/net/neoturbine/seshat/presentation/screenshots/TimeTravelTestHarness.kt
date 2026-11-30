@@ -94,8 +94,8 @@ class TimeTravelTestHarness(
 ) {
     val defaultAccount = UserAccount(
         uid = "journal-user-1",
-        displayName = "Elena Rostova",
-        email = "elena.rostova@gmail.com"
+        displayName = "Example User",
+        email = "example@example.com"
     )
     val clock = MutableTestClock(initialDate)
     val store = MutableStateFlow(initialTasks.associateBy { it.id })

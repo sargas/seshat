@@ -43,8 +43,8 @@ class SettingsViewModelTest {
         val prefs = FakeSettingsPrefsRepo()
         val sampleAccount = UserAccount(
             uid = "uid-123",
-            displayName = "Ada Lovelace",
-            email = "ada@example.com"
+            displayName = "Example User",
+            email = "example@example.com"
         )
         val authRepo = FakeAuthSessionRepo(sampleAccount)
         val connectivityRepo = FakeConnectivityRepo(initialOffline = false)
