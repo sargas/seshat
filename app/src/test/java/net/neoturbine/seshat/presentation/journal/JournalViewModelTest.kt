@@ -1,7 +1,9 @@
 package net.neoturbine.seshat.presentation.journal
 
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
@@ -16,8 +18,10 @@ import kotlinx.coroutines.test.setMain
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.port.ClockProvider
+import net.neoturbine.seshat.domain.port.DispatcherProvider
 import net.neoturbine.seshat.domain.port.TaskRepository
 import net.neoturbine.seshat.domain.usecase.BuildMonthFeedUseCase
+import kotlin.coroutines.CoroutineContext
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -49,7 +53,8 @@ class JournalViewModelTest {
             taskRepository = fakeTaskRepo,
             buildMonthFeedUseCase = BuildMonthFeedUseCase(),
             clockProvider = fakeClock,
-            idGenerator = { "task-${nextId++}" }
+            idGenerator = { "task-${nextId++}" },
+            dispatcherProvider = TestDispatcherProvider(testDispatcher)
         )
     }
 
@@ -285,6 +290,55 @@ class JournalViewModelTest {
 
         assertEquals(YearMonth.of(2026, 12), viewModel.uiState.value.pendingRolloverTarget)
         assertTrue(viewModel.uiState.value.hasPendingRollover)
+    }
+
+    @Test
+    fun `offloads month feed projections onto injected default dispatcher`() = runTest {
+        val trackingDefault = TrackingDispatcher(testDispatcher)
+        val trackedViewModel = JournalViewModel(
+            taskRepository = fakeTaskRepo,
+            buildMonthFeedUseCase = BuildMonthFeedUseCase(),
+            clockProvider = fakeClock,
+            idGenerator = { "tracked-1" },
+            dispatcherProvider = object : DispatcherProvider {
+                override val default: CoroutineDispatcher = trackingDefault
+                override val io: CoroutineDispatcher = testDispatcher
+            }
+        )
+
+        backgroundScope.launch { trackedViewModel.uiState.collect {} }
+        advanceUntilIdle()
+        val dispatchesAfterInitialLoad = trackingDefault.dispatchCount
+        assertTrue(dispatchesAfterInitialLoad > 0)
+
+        trackedViewModel.onIntent(JournalIntent.CaptureTextChanged("Offloaded task"))
+        trackedViewModel.onIntent(JournalIntent.SubmitCapture)
+        advanceUntilIdle()
+
+        assertTrue(trackingDefault.dispatchCount > dispatchesAfterInitialLoad)
+        assertEquals(
+            "Offloaded task",
+            trackedViewModel.uiState.value.feed.dailyLogs.single().tasks.single().title
+        )
+    }
+
+    private class TestDispatcherProvider(
+        private val dispatcher: CoroutineDispatcher
+    ) : DispatcherProvider {
+        override val default: CoroutineDispatcher = dispatcher
+        override val io: CoroutineDispatcher = dispatcher
+    }
+
+    private class TrackingDispatcher(
+        private val delegate: CoroutineDispatcher
+    ) : CoroutineDispatcher() {
+        var dispatchCount: Int = 0
+            private set
+
+        override fun dispatch(context: CoroutineContext, block: Runnable) {
+            dispatchCount += 1
+            delegate.dispatch(context, block)
+        }
     }
 
     private class FakeClockProvider(

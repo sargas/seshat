@@ -3,7 +3,6 @@ package net.neoturbine.seshat.presentation.components
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.DropdownMenu
@@ -19,8 +18,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.unit.dp
 import net.neoturbine.seshat.R
 
@@ -58,7 +59,7 @@ fun JournalHeaderOverflowMenu(
                 text = { Text(stringResource(R.string.menu_past_months_archive)) },
                 leadingIcon = {
                     Icon(
-                        imageVector = Icons.Outlined.History,
+                        imageVector = ImageVector.vectorResource(R.drawable.ic_history),
                         contentDescription = null,
                         tint = colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp)

@@ -5,11 +5,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
-import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
-import androidx.compose.material.icons.filled.MenuBook
-import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -28,9 +23,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -38,16 +35,17 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
-import androidx.navigation.NavType
+import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
-import androidx.navigation.navArgument
+import androidx.navigation.toRoute
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import net.neoturbine.seshat.R
 import net.neoturbine.seshat.presentation.archive.ArchiveIntent
 import net.neoturbine.seshat.presentation.archive.ArchiveViewModel
@@ -57,6 +55,10 @@ import net.neoturbine.seshat.presentation.journal.JournalEffect
 import net.neoturbine.seshat.presentation.journal.JournalIntent
 import net.neoturbine.seshat.presentation.journal.JournalViewModel
 import net.neoturbine.seshat.presentation.journal.SnackbarKind
+import net.neoturbine.seshat.presentation.navigation.SeshatNavTransitions
+import net.neoturbine.seshat.presentation.navigation.SeshatRoute
+import net.neoturbine.seshat.presentation.navigation.isTopLevelTab
+import net.neoturbine.seshat.presentation.navigation.parseArchiveYearMonthOrNull
 import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionEffect
 import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionViewModel
 import net.neoturbine.seshat.presentation.screens.ArchiveListScreen
@@ -66,17 +68,6 @@ import net.neoturbine.seshat.presentation.screens.FeedScreen
 import net.neoturbine.seshat.presentation.screens.MonthlyReflectionScreen
 import net.neoturbine.seshat.presentation.screens.SettingsScreen
 import net.neoturbine.seshat.presentation.settings.SettingsViewModel
-import java.time.YearMonth
-
-const val ROUTE_FEED = "feed"
-const val ROUTE_REFLECTION = "reflection"
-const val ROUTE_ROLLOVER = "rollover"
-const val ROUTE_ARCHIVE = "archive"
-const val ARG_ARCHIVE_YEAR_MONTH = "yearMonth"
-const val ROUTE_ARCHIVE_MONTH = "archive/{$ARG_ARCHIVE_YEAR_MONTH}"
-const val ROUTE_SETTINGS = "settings"
-
-private fun archiveMonthRoute(yearMonth: YearMonth): String = "archive/$yearMonth"
 
 @Composable
 fun SeshatApp(
@@ -85,10 +76,10 @@ fun SeshatApp(
     archiveViewModelFactory: ViewModelProvider.Factory,
     settingsViewModelFactory: ViewModelProvider.Factory,
     onSignOut: () -> Unit = {},
+    navController: NavHostController = rememberNavController(),
     modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val navController = rememberNavController()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -154,23 +145,21 @@ fun SeshatApp(
 
     val navBackStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = navBackStackEntry?.destination
-    val showBottomBar = currentDestination?.route == ROUTE_FEED ||
-        currentDestination?.route == ROUTE_REFLECTION ||
-        currentDestination == null
+    val showBottomBar = currentDestination == null || currentDestination.isTopLevelTab()
     val colorScheme = MaterialTheme.colorScheme
 
     val navigateToRollover = {
-        navController.navigate(ROUTE_ROLLOVER) {
+        navController.navigate(SeshatRoute.MonthlyReflection) {
             launchSingleTop = true
         }
     }
     val navigateToArchive = {
-        navController.navigate(ROUTE_ARCHIVE) {
+        navController.navigate(SeshatRoute.Archive) {
             launchSingleTop = true
         }
     }
     val navigateToSettings = {
-        navController.navigate(ROUTE_SETTINGS) {
+        navController.navigate(SeshatRoute.Settings) {
             launchSingleTop = true
         }
     }
@@ -189,12 +178,12 @@ fun SeshatApp(
                     tonalElevation = 0.dp
                 ) {
                     val feedSelected = currentDestination?.hierarchy?.any {
-                        it.route == ROUTE_FEED
+                        it.hasRoute<SeshatRoute.Feed>()
                     } == true
                     NavigationBarItem(
                         selected = feedSelected,
                         onClick = {
-                            navController.navigate(ROUTE_FEED) {
+                            navController.navigate(SeshatRoute.Feed) {
                                 popUpTo(navController.graph.findStartDestination().id) {
                                     saveState = true
                                 }
@@ -204,11 +193,7 @@ fun SeshatApp(
                         },
                         icon = {
                             Icon(
-                                imageVector = if (feedSelected) {
-                                    Icons.AutoMirrored.Filled.FormatListBulleted
-                                } else {
-                                    Icons.AutoMirrored.Outlined.FormatListBulleted
-                                },
+                                imageVector = ImageVector.vectorResource(R.drawable.ic_format_list_bulleted),
                                 contentDescription = stringResource(R.string.nav_feed)
                             )
                         },
@@ -224,12 +209,12 @@ fun SeshatApp(
                     )
 
                     val reflectionSelected = currentDestination?.hierarchy?.any {
-                        it.route == ROUTE_REFLECTION
+                        it.hasRoute<SeshatRoute.DailyReflection>()
                     } == true
                     NavigationBarItem(
                         selected = reflectionSelected,
                         onClick = {
-                            navController.navigate(ROUTE_REFLECTION) {
+                            navController.navigate(SeshatRoute.DailyReflection) {
                                 popUpTo(navController.graph.findStartDestination().id) {
                                     saveState = true
                                 }
@@ -239,11 +224,13 @@ fun SeshatApp(
                         },
                         icon = {
                             Icon(
-                                imageVector = if (reflectionSelected) {
-                                    Icons.Filled.MenuBook
-                                } else {
-                                    Icons.Outlined.MenuBook
-                                },
+                                imageVector = ImageVector.vectorResource(
+                                    if (reflectionSelected) {
+                                        R.drawable.ic_menu_book_filled
+                                    } else {
+                                        R.drawable.ic_menu_book_outlined
+                                    }
+                                ),
                                 contentDescription = stringResource(R.string.nav_reflection)
                             )
                         },
@@ -269,10 +256,14 @@ fun SeshatApp(
         ) {
             NavHost(
                 navController = navController,
-                startDestination = ROUTE_FEED,
+                startDestination = SeshatRoute.Feed,
+                enterTransition = { SeshatNavTransitions.enterTransition(this) },
+                exitTransition = { SeshatNavTransitions.exitTransition(this) },
+                popEnterTransition = { SeshatNavTransitions.popEnterTransition(this) },
+                popExitTransition = { SeshatNavTransitions.popExitTransition(this) },
                 modifier = Modifier.fillMaxSize()
             ) {
-                composable(ROUTE_FEED) {
+                composable<SeshatRoute.Feed> {
                     Box(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.TopCenter
@@ -288,7 +279,7 @@ fun SeshatApp(
                     }
                 }
 
-                composable(ROUTE_REFLECTION) {
+                composable<SeshatRoute.DailyReflection> {
                     Box(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.TopCenter
@@ -302,7 +293,7 @@ fun SeshatApp(
                     }
                 }
 
-                composable(ROUTE_ROLLOVER) { backStackEntry ->
+                composable<SeshatRoute.MonthlyReflection> { backStackEntry ->
                     val rolloverViewModel: MonthlyReflectionViewModel = viewModel(
                         viewModelStoreOwner = backStackEntry,
                         factory = monthlyReflectionViewModelFactory
@@ -334,7 +325,7 @@ fun SeshatApp(
                     }
                 }
 
-                composable(ROUTE_ARCHIVE) { backStackEntry ->
+                composable<SeshatRoute.Archive> { backStackEntry ->
                     val archiveViewModel: ArchiveViewModel = viewModel(
                         viewModelStoreOwner = backStackEntry,
                         factory = archiveViewModelFactory
@@ -348,27 +339,34 @@ fun SeshatApp(
                         ArchiveListScreen(
                             uiState = archiveState,
                             onSelectMonth = { selectedMonth ->
-                                navController.navigate(archiveMonthRoute(selectedMonth))
+                                navController.navigate(SeshatRoute.ArchiveMonth.from(selectedMonth))
                             },
                             onNavigateBack = { navController.popBackStack() }
                         )
                     }
                 }
 
-                composable(
-                    route = ROUTE_ARCHIVE_MONTH,
-                    arguments = listOf(
-                        navArgument(ARG_ARCHIVE_YEAR_MONTH) {
-                            type = NavType.StringType
-                        }
-                    )
-                ) { backStackEntry ->
-                    val rawMonth = backStackEntry.arguments?.getString(ARG_ARCHIVE_YEAR_MONTH)
-                    val parsedMonth = remember(rawMonth) {
-                        rawMonth?.let { runCatching { YearMonth.parse(it) }.getOrNull() }
+                composable<SeshatRoute.ArchiveMonth> { backStackEntry ->
+                    val route = backStackEntry.toRoute<SeshatRoute.ArchiveMonth>()
+                    val parsedMonth = remember(route.yearMonth) {
+                        parseArchiveYearMonthOrNull(route.yearMonth)
                     }
+
+                    // Safe invalid-route guard: pop malformed month parameters instead of showing a blank screen.
+                    if (parsedMonth == null) {
+                        LaunchedEffect(backStackEntry.id) {
+                            if (!navController.popBackStack()) {
+                                navController.navigate(SeshatRoute.Feed) {
+                                    popUpTo(0) { inclusive = true }
+                                    launchSingleTop = true
+                                }
+                            }
+                        }
+                        return@composable
+                    }
+
                     val archiveEntry = remember(backStackEntry) {
-                        runCatching { navController.getBackStackEntry(ROUTE_ARCHIVE) }
+                        runCatching { navController.getBackStackEntry<SeshatRoute.Archive>() }
                             .getOrDefault(backStackEntry)
                     }
                     val archiveViewModel: ArchiveViewModel = viewModel(
@@ -378,27 +376,23 @@ fun SeshatApp(
                     val archiveState by archiveViewModel.uiState.collectAsStateWithLifecycle()
 
                     LaunchedEffect(parsedMonth) {
-                        parsedMonth?.let {
-                            archiveViewModel.onIntent(ArchiveIntent.SelectMonth(it))
-                        }
+                        archiveViewModel.onIntent(ArchiveIntent.SelectMonth(parsedMonth))
                     }
 
-                    if (parsedMonth != null) {
-                        Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.TopCenter
-                        ) {
-                            ArchiveMonthScreen(
-                                yearMonth = parsedMonth,
-                                detail = archiveState.selectedMonthDetail,
-                                isLoading = archiveState.isLoadingDetail,
-                                onNavigateBack = { navController.popBackStack() }
-                            )
-                        }
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.TopCenter
+                    ) {
+                        ArchiveMonthScreen(
+                            yearMonth = parsedMonth,
+                            detail = archiveState.selectedMonthDetail,
+                            isLoading = archiveState.isLoadingDetail,
+                            onNavigateBack = { navController.popBackStack() }
+                        )
                     }
                 }
 
-                composable(ROUTE_SETTINGS) { backStackEntry ->
+                composable<SeshatRoute.Settings> { backStackEntry ->
                     val settingsViewModel: SettingsViewModel = viewModel(
                         viewModelStoreOwner = backStackEntry,
                         factory = settingsViewModelFactory

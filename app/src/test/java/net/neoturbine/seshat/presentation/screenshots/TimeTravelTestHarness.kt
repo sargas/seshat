@@ -5,6 +5,8 @@ import androidx.compose.runtime.getValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
@@ -16,6 +18,7 @@ import net.neoturbine.seshat.domain.model.UserAccount
 import net.neoturbine.seshat.domain.port.AuthSessionRepository
 import net.neoturbine.seshat.domain.port.ClockProvider
 import net.neoturbine.seshat.domain.port.ConnectivityRepository
+import net.neoturbine.seshat.domain.port.DispatcherProvider
 import net.neoturbine.seshat.domain.port.JournalPreferencesRepository
 import net.neoturbine.seshat.domain.port.TaskRepository
 import net.neoturbine.seshat.domain.usecase.BuildArchiveUseCase
@@ -191,12 +194,18 @@ class TimeTravelTestHarness(
         override fun isCurrentlyOffline(): Boolean = isOffline.value
     }
 
+    val dispatchers: DispatcherProvider = object : DispatcherProvider {
+        override val default: CoroutineDispatcher = Dispatchers.Unconfined
+        override val io: CoroutineDispatcher = Dispatchers.Unconfined
+    }
+
     val journalViewModel = JournalViewModel(
         taskRepository = taskRepository,
         buildMonthFeedUseCase = BuildMonthFeedUseCase(),
         clockProvider = clock,
         connectivityRepository = connectivityRepository,
-        idGenerator = { "task-${nextTaskNumber++}" }
+        idGenerator = { "task-${nextTaskNumber++}" },
+        dispatcherProvider = dispatchers
     )
 
     val rolloverFactory = object : ViewModelProvider.Factory {
@@ -224,7 +233,8 @@ class TimeTravelTestHarness(
             return ArchiveViewModel(
                 taskRepository = taskRepository,
                 buildArchiveUseCase = BuildArchiveUseCase(),
-                clockProvider = clock
+                clockProvider = clock,
+                dispatcherProvider = dispatchers
             ) as T
         }
     }

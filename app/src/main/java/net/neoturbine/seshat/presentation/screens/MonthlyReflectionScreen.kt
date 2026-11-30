@@ -28,11 +28,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
-import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.FormatStrikethrough
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
@@ -63,6 +61,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import net.neoturbine.seshat.R
@@ -569,7 +568,7 @@ private fun RolloverTriageCard(
                 )
                 RolloverDecisionChip(
                     label = stringResource(R.string.rollover_action_cross_out),
-                    icon = Icons.Outlined.FormatStrikethrough,
+                    icon = ImageVector.vectorResource(R.drawable.ic_strikethrough),
                     selected = item.selectedChoice == RolloverChoice.CROSS_OUT,
                     onClick = { onSelectChoice(RolloverChoice.CROSS_OUT) },
                     testTag = "rollover_choice_cross_${task.id}"
@@ -649,7 +648,7 @@ private fun RolloverTriageCard(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Outlined.CalendarToday,
+                                        imageVector = ImageVector.vectorResource(R.drawable.ic_calendar_today),
                                         contentDescription = null,
                                         tint = colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(16.dp)

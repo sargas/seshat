@@ -12,6 +12,8 @@ import net.neoturbine.seshat.data.repository.FirestoreTaskRepository
 import net.neoturbine.seshat.domain.port.AuthSessionRepository
 import net.neoturbine.seshat.domain.port.ClockProvider
 import net.neoturbine.seshat.domain.port.ConnectivityRepository
+import net.neoturbine.seshat.domain.port.DefaultDispatcherProvider
+import net.neoturbine.seshat.domain.port.DispatcherProvider
 import net.neoturbine.seshat.domain.port.JournalPreferencesRepository
 import net.neoturbine.seshat.domain.port.SystemClockProvider
 import net.neoturbine.seshat.domain.port.TaskRepository
@@ -35,6 +37,7 @@ class SeshatContainer(context: Context) {
     private val appContext = context.applicationContext
 
     val clockProvider: ClockProvider = SystemClockProvider()
+    val dispatcherProvider: DispatcherProvider = DefaultDispatcherProvider()
 
     private val dataStorePreferencesRepository: DataStorePreferencesRepository by lazy {
         DataStorePreferencesRepository(context = appContext)
@@ -96,7 +99,8 @@ class SeshatContainer(context: Context) {
                         taskRepository = taskRepository,
                         buildMonthFeedUseCase = buildMonthFeedUseCase,
                         clockProvider = clockProvider,
-                        connectivityRepository = connectivityRepository
+                        connectivityRepository = connectivityRepository,
+                        dispatcherProvider = dispatcherProvider
                     ) as T
                 }
             }
@@ -127,7 +131,8 @@ class SeshatContainer(context: Context) {
                     return ArchiveViewModel(
                         taskRepository = taskRepository,
                         buildArchiveUseCase = buildArchiveUseCase,
-                        clockProvider = clockProvider
+                        clockProvider = clockProvider,
+                        dispatcherProvider = dispatcherProvider
                     ) as T
                 }
             }

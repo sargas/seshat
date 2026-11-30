@@ -16,11 +16,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.FormatStrikethrough
 import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material.icons.outlined.Undo
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -37,8 +34,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -234,11 +233,13 @@ fun TaskRow(
                     },
                     leadingIcon = {
                         Icon(
-                            imageVector = if (isCrossedOut) {
-                                Icons.Outlined.Undo
-                            } else {
-                                Icons.Outlined.FormatStrikethrough
-                            },
+                            imageVector = ImageVector.vectorResource(
+                                if (isCrossedOut) {
+                                    R.drawable.ic_undo
+                                } else {
+                                    R.drawable.ic_strikethrough
+                                }
+                            ),
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )
@@ -259,7 +260,7 @@ fun TaskRow(
                     },
                     leadingIcon = {
                         Icon(
-                            imageVector = Icons.Outlined.DeleteOutline,
+                            imageVector = ImageVector.vectorResource(R.drawable.ic_delete_outline),
                             contentDescription = null,
                             tint = colorScheme.error,
                             modifier = Modifier.size(18.dp)

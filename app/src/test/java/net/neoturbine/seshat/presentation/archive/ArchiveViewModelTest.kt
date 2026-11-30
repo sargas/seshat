@@ -1,7 +1,9 @@
 package net.neoturbine.seshat.presentation.archive
 
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
@@ -14,13 +16,16 @@ import kotlinx.coroutines.test.setMain
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.port.ClockProvider
+import net.neoturbine.seshat.domain.port.DispatcherProvider
 import net.neoturbine.seshat.domain.port.TaskRepository
 import net.neoturbine.seshat.domain.usecase.BuildArchiveUseCase
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import kotlin.coroutines.CoroutineContext
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -83,7 +88,11 @@ class ArchiveViewModelTest {
         val viewModel = ArchiveViewModel(
             taskRepository = repo,
             buildArchiveUseCase = BuildArchiveUseCase(),
-            clockProvider = clock
+            clockProvider = clock,
+            dispatcherProvider = object : DispatcherProvider {
+                override val default: CoroutineDispatcher = testDispatcher
+                override val io: CoroutineDispatcher = testDispatcher
+            }
         )
 
         backgroundScope.launch { viewModel.uiState.collect {} }
@@ -98,6 +107,59 @@ class ArchiveViewModelTest {
         assertNotNull(detail)
         assertEquals(nov, detail!!.yearMonth)
         assertEquals(listOf("nov-1"), detail.dailyLogs.single().tasks.map { it.id })
+    }
+
+    @Test
+    fun `offloads archive summary and month detail projections onto injected default dispatcher`() = runTest {
+        val nov = YearMonth.of(2026, 11)
+        val dec = YearMonth.of(2026, 12)
+        val repo = FakeArchiveTaskRepo(
+            initialMonth = dec,
+            initial = listOf(
+                Task(
+                    id = "nov-1",
+                    title = "Archived November task",
+                    status = TaskStatus.DONE,
+                    loggedDate = LocalDate.of(2026, 11, 10),
+                    activeMonth = nov,
+                    createdAt = Instant.ofEpochMilli(100L)
+                )
+            )
+        )
+        val clock = object : ClockProvider {
+            override fun today(): LocalDate = LocalDate.of(2026, 12, 3)
+            override fun currentYearMonth(): YearMonth = dec
+            override fun now(): Instant = Instant.parse("2026-12-03T12:00:00Z")
+        }
+        val trackingDefault = object : CoroutineDispatcher() {
+            var dispatchCount: Int = 0
+                private set
+
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                dispatchCount += 1
+                testDispatcher.dispatch(context, block)
+            }
+        }
+        val viewModel = ArchiveViewModel(
+            taskRepository = repo,
+            buildArchiveUseCase = BuildArchiveUseCase(),
+            clockProvider = clock,
+            dispatcherProvider = object : DispatcherProvider {
+                override val default: CoroutineDispatcher = trackingDefault
+                override val io: CoroutineDispatcher = testDispatcher
+            }
+        )
+
+        backgroundScope.launch { viewModel.uiState.collect {} }
+        advanceUntilIdle()
+        val dispatchesAfterSummary = trackingDefault.dispatchCount
+        assertTrue(dispatchesAfterSummary > 0)
+        assertEquals(listOf(nov), viewModel.uiState.value.closedMonths.map { it.yearMonth })
+
+        viewModel.onIntent(ArchiveIntent.SelectMonth(nov))
+        advanceUntilIdle()
+        assertTrue(trackingDefault.dispatchCount > dispatchesAfterSummary)
+        assertEquals(nov, viewModel.uiState.value.selectedMonthDetail?.yearMonth)
     }
 
     private class FakeArchiveTaskRepo(

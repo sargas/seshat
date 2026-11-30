@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -26,6 +27,8 @@ import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.port.ClockProvider
 import net.neoturbine.seshat.domain.port.ConnectivityRepository
+import net.neoturbine.seshat.domain.port.DefaultDispatcherProvider
+import net.neoturbine.seshat.domain.port.DispatcherProvider
 import net.neoturbine.seshat.domain.port.TaskRepository
 import net.neoturbine.seshat.domain.usecase.BuildMonthFeedUseCase
 import java.time.YearMonth
@@ -37,7 +40,8 @@ class JournalViewModel(
     private val buildMonthFeedUseCase: BuildMonthFeedUseCase,
     private val clockProvider: ClockProvider,
     private val idGenerator: () -> String = { UUID.randomUUID().toString() },
-    private val connectivityRepository: ConnectivityRepository? = null
+    private val connectivityRepository: ConnectivityRepository? = null,
+    private val dispatcherProvider: DispatcherProvider = DefaultDispatcherProvider()
 ) : ViewModel() {
 
     // Kept outside `uiState`'s combine pipeline so typing in Quick Capture never re-runs
@@ -112,7 +116,8 @@ class JournalViewModel(
             isOffline = isOffline,
             hasLoadError = false
         )
-    }.catch { error ->
+    }.flowOn(dispatcherProvider.default)
+        .catch { error ->
         val nonCancellationCause = generateSequence(error) { it.cause }
             .firstOrNull { it !is CancellationException }
         if (nonCancellationCause == null && error is CancellationException) throw error

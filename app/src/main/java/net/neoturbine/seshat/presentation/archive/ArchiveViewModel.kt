@@ -11,10 +11,13 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import net.neoturbine.seshat.domain.model.ArchivedMonthDetail
 import net.neoturbine.seshat.domain.port.ClockProvider
+import net.neoturbine.seshat.domain.port.DefaultDispatcherProvider
+import net.neoturbine.seshat.domain.port.DispatcherProvider
 import net.neoturbine.seshat.domain.port.TaskRepository
 import net.neoturbine.seshat.domain.usecase.BuildArchiveUseCase
 import java.time.YearMonth
@@ -23,7 +26,8 @@ import java.time.YearMonth
 class ArchiveViewModel(
     private val taskRepository: TaskRepository,
     private val buildArchiveUseCase: BuildArchiveUseCase,
-    private val clockProvider: ClockProvider
+    private val clockProvider: ClockProvider,
+    private val dispatcherProvider: DispatcherProvider = DefaultDispatcherProvider()
 ) : ViewModel() {
 
     private val selectedMonthFlow = MutableStateFlow<YearMonth?>(null)
@@ -38,6 +42,7 @@ class ArchiveViewModel(
                     )
                 }
         }
+        .flowOn(dispatcherProvider.default)
 
     private val selectedDetailFlow = selectedMonthFlow
         .flatMapLatest { month ->
@@ -53,6 +58,7 @@ class ArchiveViewModel(
                     }
             }
         }
+        .flowOn(dispatcherProvider.default)
 
     val uiState: StateFlow<ArchiveUiState> = combine(
         closedMonthsFlow,

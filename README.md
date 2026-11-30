@@ -12,7 +12,7 @@ Seshat uses **Decoupled MVI + Ports & Adapters (Hexagonal / Clean Architecture)*
 app/src/main/java/net/neoturbine/seshat/
 ├── domain/          # Pure Kotlin ONLY — immutable models, outbound repository/clock ports, and pure business use cases
 │   ├── model/       # Task, TaskStatus, MonthFeed, RolloverDecision, Archive models, DisplayPreferences, JournalStats, UserAccount
-│   ├── port/        # TaskRepository, AuthSessionRepository, ConnectivityRepository, JournalPreferencesRepository, ClockProvider
+│   ├── port/        # TaskRepository, AuthSessionRepository, ConnectivityRepository, JournalPreferencesRepository, ClockProvider, DispatcherProvider
 │   └── usecase/     # BuildMonthFeedUseCase, BuildRolloverQueueUseCase, ExecuteMonthlyReflectionUseCase, BuildArchiveUseCase
 ├── data/            # Android & cloud persistence adapters implementing domain ports
 │   ├── remote/      # Firestore DTOs, rule-aligned payload builders, and structured error logging
@@ -23,9 +23,10 @@ app/src/main/java/net/neoturbine/seshat/
 │   ├── rollover/    # Monthly Reflection triage MVI contract and ViewModel
 │   ├── archive/     # Past Months Archive MVI contract and ViewModel
 │   ├── settings/    # Appearance & Google Account/Sync MVI contract and ViewModel
+│   ├── navigation/  # Type-safe @Serializable routes, invalid-route guard helpers, and editorial transitions
 │   ├── components/  # Reusable stateless composables (rows, quick capture, rollover banner, offline pill, header menu, task editor sheet)
 │   ├── screens/     # Auth, Feed, Daily Reflection, Monthly Reflection, Archive list/detail, and Settings screens
-│   └── SeshatApp.kt # M3 NavigationBar shell, SnackbarHost, NavHost, and ON_RESUME clock refresh
+│   └── SeshatApp.kt # M3 NavigationBar shell, SnackbarHost, type-safe NavHost, and ON_RESUME clock refresh
 ├── ui/theme/        # Warm Paper & Ink M3 Light/Dark schemes, calibrated SeshatExtendedColors tokens, and bundled fonts
 ├── app/             # Composition root (SeshatApplication, SeshatContainer, GoogleCredentialAuthController)
 └── MainActivity.kt  # Cold-start theme pre-draw gate, edge-to-edge system bars, and Google Sign-In auth gate
@@ -76,6 +77,9 @@ app/src/main/java/net/neoturbine/seshat/
    - **Local Verification**: Run the fast, fully mocked JVM suite via `gradle :app:testDebugUnitTest` (JUnit 4, Konsist, coroutines-test, Room in-memory + Robolectric, Compose UI, and Light/Dark screenshot gallery generation under gitignored `app/build/reports/ui-screenshots/`). Verify `firestore.rules` changes against the local emulator via `firestore.test.js`.
 7. **Documentation & Backlog Convention**:
    - Until agent instructions and project docs are separated, `README.md` is the shared source of truth referenced by `AGENTS.md`, and all todos live in the single **Backlog** list below.
+8. **Commit Messages (Conventional Commits)**:
+   - Follow [Conventional Commits](https://www.conventionalcommits.org/) (`type(optional-scope): imperative summary`, e.g., `feat(navigation): migrate to type-safe serializable routes`, `perf(journal): offload feed projections to Dispatchers.Default`, `refactor(icons): replace material-icons-extended with local vectors`, `fix(rollover): guard stale cross-month undo`, `test(archive): add malformed route guard test`, `docs: add conventional commit guidelines`, `chore(deps): ...`).
+   - Keep the subject line concise, lowercase, imperative, and without a trailing period; explain *why* in the commit body when non-obvious.
 
 ---
 
@@ -95,11 +99,7 @@ app/src/main/java/net/neoturbine/seshat/
 Single unified todo list (unprioritized; engineering work includes dedicated unit/Robolectric tests as part of its scope):
 
 - **Separate `README.md` and `AGENTS.md`**: Split agent/contributor coding guidelines, architecture guardrails, and backlog management out of `README.md` into dedicated agent/contributor documentation so `README.md` stays focused on project overview and usage.
-- **Offload Feed & Archive Projections to `Dispatchers.Default`**: Inject a `DispatcherProvider` and apply `.flowOn(defaultDispatcher)` on month feed and archive summary/detail flows so sorting large multi-year histories stays off the main thread.
-- **Smooth Editorial Navigation Transitions**: Add subtle, fast (< 250 ms) directional slide + fade transitions for drill-down screens (Monthly Reflection, Archive, Settings) and gentle crossfade between Feed and Daily Reflection tabs.
-- **Type-Safe `@Serializable` Navigation & Invalid-Route Guard**: Migrate string routes to Kotlin Serialization `@Serializable` route definitions in Navigation Compose and add a safe fallback/pop guard if an archive month parameter is ever malformed.
 - **Screen Modularization & Explicit `@Immutable` Presentation Contracts**: Extract Monthly Reflection triage cards and Settings preview/backup cards into focused subcomponent files (< 500 lines per file) and annotate presentation UI state classes with `@Immutable` while keeping Domain pure Kotlin.
-- **Replace `material-icons-extended` With Local Vector Drawables & Rename Starter Theme**: Export the ~11 used extended icons as lightweight local vector drawables, remove the heavy `material-icons-extended` dependency for faster debug builds, and rename `Theme.MyApplication` to `Theme.Seshat`.
 - **Edge-Case UI & State Resilience Tests**: Add unit and Robolectric tests for remaining edge cases such as rapid multi-tap snackbar replacement timing, repeated rotation across all secondary screens, and multi-year archive scroll/state resilience.
 - **Tablet & Foldable Adaptive Layouts**: Detect Material 3 Window Size Classes (`Compact`, `Medium`, `Expanded`), switch bottom `NavigationBar` to side `NavigationRail` on wider displays, upgrade Past Months Archive to a canonical two-pane List-Detail layout, and adapt Monthly Reflection triage cards for wide screens.
 - **Narrow `androidTest` Integration Suite for Real Devices & Google Services**: Add a focused instrumented `androidTest` suite executed against real Android devices/emulators (separate from the fast, fully mocked JVM/Robolectric CI suite) to verify end-to-end Credential Manager Google Sign-In, live Firebase Auth + Firestore cross-device sync, offline persistence/reconnection, and live security-rule enforcement.

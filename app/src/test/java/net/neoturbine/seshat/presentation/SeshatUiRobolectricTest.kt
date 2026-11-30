@@ -14,6 +14,10 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.rememberNavController
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
@@ -25,6 +29,7 @@ import net.neoturbine.seshat.domain.model.UserAccount
 import net.neoturbine.seshat.domain.port.AuthSessionRepository
 import net.neoturbine.seshat.domain.port.ClockProvider
 import net.neoturbine.seshat.domain.port.ConnectivityRepository
+import net.neoturbine.seshat.domain.port.DispatcherProvider
 import net.neoturbine.seshat.domain.port.JournalPreferencesRepository
 import net.neoturbine.seshat.domain.port.TaskRepository
 import net.neoturbine.seshat.domain.usecase.BuildArchiveUseCase
@@ -33,6 +38,7 @@ import net.neoturbine.seshat.domain.usecase.BuildRolloverQueueUseCase
 import net.neoturbine.seshat.domain.usecase.ExecuteMonthlyReflectionUseCase
 import net.neoturbine.seshat.presentation.archive.ArchiveViewModel
 import net.neoturbine.seshat.presentation.journal.JournalViewModel
+import net.neoturbine.seshat.presentation.navigation.SeshatRoute
 import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionViewModel
 import net.neoturbine.seshat.presentation.settings.SettingsViewModel
 import net.neoturbine.seshat.ui.theme.SeshatTheme
@@ -150,12 +156,18 @@ class SeshatUiRobolectricTest {
             override fun isCurrentlyOffline(): Boolean = isOffline.value
         }
 
+        val dispatchers = object : DispatcherProvider {
+            override val default: CoroutineDispatcher = Dispatchers.Unconfined
+            override val io: CoroutineDispatcher = Dispatchers.Unconfined
+        }
+
         val journalViewModel = JournalViewModel(
             taskRepository = taskRepo,
             buildMonthFeedUseCase = BuildMonthFeedUseCase(),
             clockProvider = clock,
             connectivityRepository = connectivityRepo,
-            idGenerator = { "ui-${nextId++}" }
+            idGenerator = { "ui-${nextId++}" },
+            dispatcherProvider = dispatchers
         )
 
         val rolloverFactory = object : ViewModelProvider.Factory {
@@ -183,7 +195,8 @@ class SeshatUiRobolectricTest {
                 return ArchiveViewModel(
                     taskRepository = taskRepo,
                     buildArchiveUseCase = BuildArchiveUseCase(),
-                    clockProvider = clock
+                    clockProvider = clock,
+                    dispatcherProvider = dispatchers
                 ) as T
             }
         }
@@ -519,5 +532,36 @@ class SeshatUiRobolectricTest {
         composeTestRule.onNodeWithTag("settings_back_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("feed_screen").assertIsDisplayed()
+    }
+
+    @Test
+    fun `malformed archive month route safely pops back to previous screen`() {
+        val harness = TestHarness()
+        lateinit var navController: NavHostController
+
+        composeTestRule.setContent {
+            navController = rememberNavController()
+            SeshatTheme {
+                SeshatApp(
+                    viewModel = harness.journalViewModel,
+                    monthlyReflectionViewModelFactory = harness.rolloverFactory,
+                    archiveViewModelFactory = harness.archiveFactory,
+                    settingsViewModelFactory = harness.settingsFactory,
+                    navController = navController
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Navigate to Archive, then push a malformed ArchiveMonth route parameter
+        composeTestRule.runOnUiThread {
+            navController.navigate(SeshatRoute.Archive)
+            navController.navigate(SeshatRoute.ArchiveMonth("not-a-valid-month"))
+        }
+        composeTestRule.waitForIdle()
+
+        // Invalid-route guard pops malformed destination cleanly back to ArchiveListScreen
+        composeTestRule.onNodeWithTag("archive_list_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("archive_month_screen").assertDoesNotExist()
     }
 }

@@ -14,11 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CalendarToday
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.FormatStrikethrough
-import androidx.compose.material.icons.outlined.Undo
 import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -44,8 +40,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.unit.dp
 import net.neoturbine.seshat.R
 import net.neoturbine.seshat.domain.model.Task
@@ -157,7 +155,7 @@ fun TaskEditorBottomSheet(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.CalendarToday,
+                            imageVector = ImageVector.vectorResource(R.drawable.ic_calendar_today),
                             contentDescription = null,
                             tint = colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(16.dp)
@@ -209,7 +207,9 @@ fun TaskEditorBottomSheet(
                         .testTag("editor_cross_out_button")
                 ) {
                     Icon(
-                        imageVector = if (isCrossedOut) Icons.Outlined.Undo else Icons.Outlined.FormatStrikethrough,
+                        imageVector = ImageVector.vectorResource(
+                            if (isCrossedOut) R.drawable.ic_undo else R.drawable.ic_strikethrough
+                        ),
                         contentDescription = null,
                         modifier = Modifier.size(16.dp)
                     )
@@ -231,7 +231,7 @@ fun TaskEditorBottomSheet(
                         .testTag("editor_delete_button")
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.DeleteOutline,
+                        imageVector = ImageVector.vectorResource(R.drawable.ic_delete_outline),
                         contentDescription = null,
                         tint = colorScheme.error,
                         modifier = Modifier.size(16.dp)
