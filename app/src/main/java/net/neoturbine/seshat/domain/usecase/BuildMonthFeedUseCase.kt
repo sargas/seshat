@@ -19,50 +19,60 @@ import java.time.YearMonth
  * - Orders Daily Logs newest-first for daytime Feed or oldest-first for Daily Reflection.
  */
 class BuildMonthFeedUseCase {
-
     operator fun invoke(
         activeMonth: YearMonth,
         tasks: List<Task>,
-        ordering: FeedOrdering
+        ordering: FeedOrdering,
     ): MonthFeed {
-        val visibleTasks = tasks.filter { task ->
-            !task.activeMonth.isBefore(activeMonth) && task.status != TaskStatus.MIGRATED
-        }
+        val visibleTasks =
+            tasks.filter { task ->
+                !task.activeMonth.isBefore(activeMonth) && task.status != TaskStatus.MIGRATED
+            }
 
-        val monthlySpread = visibleTasks
-            .filter { it.isMonthlySpread }
-            .sortedWith(
-                compareByDescending<Task> { it.carryoverCount }
-                    .thenBy { it.loggedDate }
-                    .thenBy { it.createdAt }
-                    .thenBy { it.sortOrder }
-                    .thenBy { it.id }
-            )
+        val monthlySpread =
+            visibleTasks
+                .filter { it.isMonthlySpread }
+                .sortedWith(
+                    compareByDescending<Task> { it.carryoverCount }
+                        .thenBy { it.loggedDate }
+                        .thenBy { it.createdAt }
+                        .thenBy { it.sortOrder }
+                        .thenBy { it.id },
+                )
 
-        val dailyGroups = visibleTasks
-            .filterNot { it.isMonthlySpread }
-            .groupBy { it.loggedDate }
+        val dailyGroups =
+            visibleTasks
+                .filterNot { it.isMonthlySpread }
+                .groupBy { it.loggedDate }
 
-        val sortedDates = when (ordering) {
-            FeedOrdering.NEWEST_FIRST -> dailyGroups.keys.sortedDescending()
-            FeedOrdering.OLDEST_FIRST -> dailyGroups.keys.sorted()
-        }
+        val sortedDates =
+            when (ordering) {
+                FeedOrdering.NEWEST_FIRST -> dailyGroups.keys.sortedDescending()
+                FeedOrdering.OLDEST_FIRST -> dailyGroups.keys.sorted()
+            }
 
-        val taskComparator = when (ordering) {
-            FeedOrdering.NEWEST_FIRST -> compareByDescending<Task> { it.createdAt }
-                .thenByDescending { it.sortOrder }
-                .thenBy { it.id }
-            FeedOrdering.OLDEST_FIRST -> compareBy<Task> { it.createdAt }
-                .thenBy { it.sortOrder }
-                .thenBy { it.id }
-        }
+        val taskComparator =
+            when (ordering) {
+                FeedOrdering.NEWEST_FIRST -> {
+                    compareByDescending<Task> { it.createdAt }
+                        .thenByDescending { it.sortOrder }
+                        .thenBy { it.id }
+                }
 
-        val dailyLogs = sortedDates.map { date ->
-            DailyLogSection(
-                date = date,
-                tasks = dailyGroups.getValue(date).sortedWith(taskComparator)
-            )
-        }
+                FeedOrdering.OLDEST_FIRST -> {
+                    compareBy<Task> { it.createdAt }
+                        .thenBy { it.sortOrder }
+                        .thenBy { it.id }
+                }
+            }
+
+        val dailyLogs =
+            sortedDates.map { date ->
+                DailyLogSection(
+                    date = date,
+                    tasks = dailyGroups.getValue(date).sortedWith(taskComparator),
+                )
+            }
 
         val openCount = visibleTasks.count { it.isOpen }
 
@@ -70,7 +80,7 @@ class BuildMonthFeedUseCase {
             activeMonth = activeMonth,
             dailyLogs = dailyLogs,
             monthlySpread = monthlySpread,
-            openTaskCount = openCount
+            openTaskCount = openCount,
         )
     }
 }

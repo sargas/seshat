@@ -39,7 +39,9 @@ interface TaskRepository {
     suspend fun getOpenTasksBeforeMonth(beforeMonth: YearMonth): List<Task>
 
     suspend fun getTaskById(id: String): Task?
+
     suspend fun upsertTask(task: Task)
+
     suspend fun deleteTask(id: String)
 
     /**
@@ -51,11 +53,14 @@ interface TaskRepository {
         targetMonth: YearMonth,
         updatedClosingTasks: List<Task>,
         insertedTargetTasks: List<Task>,
-        dailyReflectionDate: LocalDate
+        dailyReflectionDate: LocalDate,
     )
 
     fun observeClosedMonthsTasks(beforeMonth: YearMonth): Flow<List<Task>>
+
     fun observeAllTasksForMonth(yearMonth: YearMonth): Flow<List<Task>>
+
     fun observeTotalTaskCount(): Flow<Int>
+
     fun observeArchivedMonthCount(beforeMonth: YearMonth): Flow<Int>
 }

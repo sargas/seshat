@@ -32,7 +32,7 @@ import net.neoturbine.seshat.R
 fun JournalHeaderOverflowMenu(
     onOpenArchive: () -> Unit,
     onOpenSettings: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     var expanded by remember { mutableStateOf(false) }
     val colorScheme = MaterialTheme.colorScheme
@@ -40,20 +40,21 @@ fun JournalHeaderOverflowMenu(
     Box(modifier = modifier) {
         IconButton(
             onClick = { expanded = true },
-            modifier = Modifier
-                .minimumInteractiveComponentSize()
-                .testTag("header_overflow_menu_button")
+            modifier =
+                Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("header_overflow_menu_button"),
         ) {
             Icon(
                 imageVector = Icons.Outlined.MoreVert,
                 contentDescription = stringResource(R.string.header_more_options_cd),
-                tint = colorScheme.onSurfaceVariant
+                tint = colorScheme.onSurfaceVariant,
             )
         }
 
         DropdownMenu(
             expanded = expanded,
-            onDismissRequest = { expanded = false }
+            onDismissRequest = { expanded = false },
         ) {
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.menu_past_months_archive)) },
@@ -62,14 +63,14 @@ fun JournalHeaderOverflowMenu(
                         imageVector = ImageVector.vectorResource(R.drawable.ic_history),
                         contentDescription = null,
                         tint = colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(18.dp),
                     )
                 },
                 onClick = {
                     expanded = false
                     onOpenArchive()
                 },
-                modifier = Modifier.testTag("menu_past_months_archive")
+                modifier = Modifier.testTag("menu_past_months_archive"),
             )
 
             DropdownMenuItem(
@@ -79,14 +80,14 @@ fun JournalHeaderOverflowMenu(
                         imageVector = Icons.Outlined.Settings,
                         contentDescription = null,
                         tint = colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(18.dp),
                     )
                 },
                 onClick = {
                     expanded = false
                     onOpenSettings()
                 },
-                modifier = Modifier.testTag("menu_settings")
+                modifier = Modifier.testTag("menu_settings"),
             )
         }
     }

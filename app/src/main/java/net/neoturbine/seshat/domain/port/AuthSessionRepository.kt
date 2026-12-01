@@ -8,5 +8,6 @@ import net.neoturbine.seshat.domain.model.UserAccount
  */
 interface AuthSessionRepository {
     fun observeSignedInAccount(): Flow<UserAccount?>
+
     fun currentAccount(): UserAccount?
 }

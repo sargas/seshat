@@ -21,7 +21,7 @@ data class JournalUiState(
     val editingTask: Task? = null,
     val isLoading: Boolean = true,
     val isOffline: Boolean = false,
-    val hasLoadError: Boolean = false
+    val hasLoadError: Boolean = false,
 ) {
     val hasPendingRollover: Boolean
         get() = pendingRolloverTarget != null
@@ -34,29 +34,55 @@ data class JournalUiState(
      * - Identical whether 1 day or many days have elapsed since [lastDailyReflectionDate].
      */
     val isDailyReflectionPending: Boolean
-        get() = !isLoading &&
-            !hasPendingRollover &&
-            !reflectionFeed.isEmpty &&
-            (lastDailyReflectionDate == null || lastDailyReflectionDate.isBefore(today))
+        get() =
+            !isLoading &&
+                !hasPendingRollover &&
+                !reflectionFeed.isEmpty &&
+                (lastDailyReflectionDate == null || lastDailyReflectionDate.isBefore(today))
 }
 
 sealed interface JournalIntent {
-    data class CaptureTextChanged(val value: String) : JournalIntent
+    data class CaptureTextChanged(
+        val value: String,
+    ) : JournalIntent
+
     data object SubmitCapture : JournalIntent
-    data class ToggleTaskDone(val taskId: String) : JournalIntent
-    data class ToggleTaskCrossedOut(val taskId: String) : JournalIntent
-    data class OpenTaskEditor(val taskId: String) : JournalIntent
+
+    data class ToggleTaskDone(
+        val taskId: String,
+    ) : JournalIntent
+
+    data class ToggleTaskCrossedOut(
+        val taskId: String,
+    ) : JournalIntent
+
+    data class OpenTaskEditor(
+        val taskId: String,
+    ) : JournalIntent
+
     data object DismissTaskEditor : JournalIntent
+
     data class SaveTaskEdits(
         val taskId: String,
         val newTitle: String,
-        val targetDate: LocalDate?
+        val targetDate: LocalDate?,
     ) : JournalIntent
-    data class DeleteTask(val taskId: String) : JournalIntent
+
+    data class DeleteTask(
+        val taskId: String,
+    ) : JournalIntent
+
     data object CompleteDailyReflection : JournalIntent
-    data class PerformUndo(val action: UndoAction) : JournalIntent
+
+    data class PerformUndo(
+        val action: UndoAction,
+    ) : JournalIntent
+
     data object RefreshClock : JournalIntent
-    data class NotifyRolloverCompleted(val targetMonth: YearMonth) : JournalIntent
+
+    data class NotifyRolloverCompleted(
+        val targetMonth: YearMonth,
+    ) : JournalIntent
 }
 
 enum class SnackbarKind {
@@ -64,29 +90,32 @@ enum class SnackbarKind {
     TASK_REOPENED,
     TASK_CROSSED_OUT,
     TASK_RESTORED,
-    TASK_DELETED
+    TASK_DELETED,
 }
 
 sealed interface UndoAction {
-    data class RestoreTask(val snapshot: Task) : UndoAction
+    data class RestoreTask(
+        val snapshot: Task,
+    ) : UndoAction
+
     data class RestoreDailyReflection(
         val markedDate: LocalDate,
-        val previousDate: LocalDate?
+        val previousDate: LocalDate?,
     ) : UndoAction
 }
 
 sealed interface JournalEffect {
     data class ShowUndoSnackbar(
         val kind: SnackbarKind,
-        val undoAction: UndoAction
+        val undoAction: UndoAction,
     ) : JournalEffect
 
     data class DailyReflectionCompleted(
-        val undoAction: UndoAction.RestoreDailyReflection
+        val undoAction: UndoAction.RestoreDailyReflection,
     ) : JournalEffect
 
     data class ShowRolloverCompletedSnackbar(
-        val targetMonth: YearMonth
+        val targetMonth: YearMonth,
     ) : JournalEffect
 
     data object ShowStorageError : JournalEffect

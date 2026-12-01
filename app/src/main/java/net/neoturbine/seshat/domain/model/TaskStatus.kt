@@ -12,5 +12,5 @@ enum class TaskStatus {
     OPEN,
     DONE,
     CROSSED_OUT,
-    MIGRATED
+    MIGRATED,
 }

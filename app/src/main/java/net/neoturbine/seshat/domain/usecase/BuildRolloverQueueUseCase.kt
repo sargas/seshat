@@ -15,33 +15,35 @@ import java.time.YearMonth
  * chronological order.
  */
 class BuildRolloverQueueUseCase {
-
     operator fun invoke(
         targetMonth: YearMonth,
-        tasks: List<Task>
+        tasks: List<Task>,
     ): List<Task> {
-        val openTasks = tasks.filter { task ->
-            task.activeMonth.isBefore(targetMonth) && task.status == TaskStatus.OPEN
-        }
+        val openTasks =
+            tasks.filter { task ->
+                task.activeMonth.isBefore(targetMonth) && task.status == TaskStatus.OPEN
+            }
 
-        val spreadTasks = openTasks
-            .filter { it.isMonthlySpread }
-            .sortedWith(
-                compareByDescending<Task> { it.carryoverCount }
-                    .thenBy { it.loggedDate }
-                    .thenBy { it.createdAt }
-                    .thenBy { it.sortOrder }
-                    .thenBy { it.id }
-            )
+        val spreadTasks =
+            openTasks
+                .filter { it.isMonthlySpread }
+                .sortedWith(
+                    compareByDescending<Task> { it.carryoverCount }
+                        .thenBy { it.loggedDate }
+                        .thenBy { it.createdAt }
+                        .thenBy { it.sortOrder }
+                        .thenBy { it.id },
+                )
 
-        val dailyTasks = openTasks
-            .filterNot { it.isMonthlySpread }
-            .sortedWith(
-                compareBy<Task> { it.loggedDate }
-                    .thenBy { it.createdAt }
-                    .thenBy { it.sortOrder }
-                    .thenBy { it.id }
-            )
+        val dailyTasks =
+            openTasks
+                .filterNot { it.isMonthlySpread }
+                .sortedWith(
+                    compareBy<Task> { it.loggedDate }
+                        .thenBy { it.createdAt }
+                        .thenBy { it.sortOrder }
+                        .thenBy { it.id },
+                )
 
         return spreadTasks + dailyTasks
     }

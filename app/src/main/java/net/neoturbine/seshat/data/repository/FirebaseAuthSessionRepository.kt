@@ -15,23 +15,25 @@ import net.neoturbine.seshat.domain.port.AuthSessionRepository
  * Firebase Authentication adapter implementing [AuthSessionRepository] via [FirebaseAuth.AuthStateListener].
  */
 class FirebaseAuthSessionRepository(
-    private val auth: FirebaseAuth = Firebase.auth
+    private val auth: FirebaseAuth = Firebase.auth,
 ) : AuthSessionRepository {
-
-    override fun observeSignedInAccount(): Flow<UserAccount?> = callbackFlow {
-        val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
-            trySend(firebaseAuth.currentUser?.toUserAccount())
-        }
-        trySend(auth.currentUser?.toUserAccount())
-        auth.addAuthStateListener(listener)
-        awaitClose { auth.removeAuthStateListener(listener) }
-    }.distinctUntilChanged()
+    override fun observeSignedInAccount(): Flow<UserAccount?> =
+        callbackFlow {
+            val listener =
+                FirebaseAuth.AuthStateListener { firebaseAuth ->
+                    trySend(firebaseAuth.currentUser?.toUserAccount())
+                }
+            trySend(auth.currentUser?.toUserAccount())
+            auth.addAuthStateListener(listener)
+            awaitClose { auth.removeAuthStateListener(listener) }
+        }.distinctUntilChanged()
 
     override fun currentAccount(): UserAccount? = auth.currentUser?.toUserAccount()
 
-    private fun FirebaseUser.toUserAccount(): UserAccount = UserAccount(
-        uid = uid,
-        displayName = displayName?.takeIf { it.isNotBlank() },
-        email = email?.takeIf { it.isNotBlank() }
-    )
+    private fun FirebaseUser.toUserAccount(): UserAccount =
+        UserAccount(
+            uid = uid,
+            displayName = displayName?.takeIf { it.isNotBlank() },
+            email = email?.takeIf { it.isNotBlank() },
+        )
 }

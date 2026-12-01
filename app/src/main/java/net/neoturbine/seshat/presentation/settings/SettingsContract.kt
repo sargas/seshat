@@ -8,10 +8,15 @@ data class SettingsUiState(
     val displayPreferences: DisplayPreferences = DisplayPreferences(),
     val userAccount: UserAccount? = null,
     val isOffline: Boolean = false,
-    val isLoading: Boolean = true
+    val isLoading: Boolean = true,
 )
 
 sealed interface SettingsIntent {
-    data class SelectThemePreference(val preference: ThemePreference) : SettingsIntent
-    data class SetDynamicColor(val enabled: Boolean) : SettingsIntent
+    data class SelectThemePreference(
+        val preference: ThemePreference,
+    ) : SettingsIntent
+
+    data class SetDynamicColor(
+        val enabled: Boolean,
+    ) : SettingsIntent
 }

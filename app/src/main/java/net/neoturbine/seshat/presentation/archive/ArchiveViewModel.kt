@@ -27,77 +27,85 @@ class ArchiveViewModel(
     private val taskRepository: TaskRepository,
     private val buildArchiveUseCase: BuildArchiveUseCase,
     private val clockProvider: ClockProvider,
-    private val dispatcherProvider: DispatcherProvider = DefaultDispatcherProvider()
+    private val dispatcherProvider: DispatcherProvider = DefaultDispatcherProvider(),
 ) : ViewModel() {
-
     private val selectedMonthFlow = MutableStateFlow<YearMonth?>(null)
 
-    private val closedMonthsFlow = taskRepository.observeActiveYearMonth()
-        .flatMapLatest { activeMonth ->
-            taskRepository.observeClosedMonthsTasks(beforeMonth = activeMonth)
-                .map { closedTasks ->
-                    activeMonth to buildArchiveUseCase.buildClosedMonthSummaries(
-                        activeMonth = activeMonth,
-                        closedTasks = closedTasks
-                    )
-                }
-        }
-        .flowOn(dispatcherProvider.default)
-
-    private val selectedDetailFlow = selectedMonthFlow
-        .flatMapLatest { month ->
-            if (month == null) {
-                flowOf<Pair<YearMonth?, ArchivedMonthDetail?>>(null to null)
-            } else {
-                taskRepository.observeAllTasksForMonth(month)
-                    .map { tasks ->
-                        month to buildArchiveUseCase.buildArchivedMonthDetail(
-                            yearMonth = month,
-                            tasks = tasks
-                        )
+    private val closedMonthsFlow =
+        taskRepository
+            .observeActiveYearMonth()
+            .flatMapLatest { activeMonth ->
+                taskRepository
+                    .observeClosedMonthsTasks(beforeMonth = activeMonth)
+                    .map { closedTasks ->
+                        activeMonth to
+                            buildArchiveUseCase.buildClosedMonthSummaries(
+                                activeMonth = activeMonth,
+                                closedTasks = closedTasks,
+                            )
                     }
-            }
-        }
-        .flowOn(dispatcherProvider.default)
+            }.flowOn(dispatcherProvider.default)
 
-    val uiState: StateFlow<ArchiveUiState> = combine(
-        closedMonthsFlow,
-        selectedMonthFlow,
-        selectedDetailFlow
-    ) { (activeMonth, summaries), requestedMonth, (loadedMonth, detail) ->
-        ArchiveUiState(
-            activeYearMonth = activeMonth,
-            closedMonths = summaries,
-            selectedMonth = requestedMonth,
-            selectedMonthDetail = if (requestedMonth == loadedMonth) detail else null,
-            isLoadingList = false,
-            isLoadingDetail = requestedMonth != null && requestedMonth != loadedMonth
-        )
-    }.catch { error ->
-        val nonCancellationCause = generateSequence(error) { it.cause }
-            .firstOrNull { it !is CancellationException }
-        if (nonCancellationCause == null && error is CancellationException) throw error
-        emit(
+    private val selectedDetailFlow =
+        selectedMonthFlow
+            .flatMapLatest { month ->
+                if (month == null) {
+                    flowOf<Pair<YearMonth?, ArchivedMonthDetail?>>(null to null)
+                } else {
+                    taskRepository
+                        .observeAllTasksForMonth(month)
+                        .map { tasks ->
+                            month to
+                                buildArchiveUseCase.buildArchivedMonthDetail(
+                                    yearMonth = month,
+                                    tasks = tasks,
+                                )
+                        }
+                }
+            }.flowOn(dispatcherProvider.default)
+
+    val uiState: StateFlow<ArchiveUiState> =
+        combine(
+            closedMonthsFlow,
+            selectedMonthFlow,
+            selectedDetailFlow,
+        ) { (activeMonth, summaries), requestedMonth, (loadedMonth, detail) ->
             ArchiveUiState(
-                activeYearMonth = clockProvider.currentYearMonth(),
+                activeYearMonth = activeMonth,
+                closedMonths = summaries,
+                selectedMonth = requestedMonth,
+                selectedMonthDetail = if (requestedMonth == loadedMonth) detail else null,
                 isLoadingList = false,
-                isLoadingDetail = false
+                isLoadingDetail = requestedMonth != null && requestedMonth != loadedMonth,
             )
+        }.catch { error ->
+            val nonCancellationCause =
+                generateSequence(error) { it.cause }
+                    .firstOrNull { it !is CancellationException }
+            if (nonCancellationCause == null && error is CancellationException) throw error
+            emit(
+                ArchiveUiState(
+                    activeYearMonth = clockProvider.currentYearMonth(),
+                    isLoadingList = false,
+                    isLoadingDetail = false,
+                ),
+            )
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue =
+                ArchiveUiState(
+                    activeYearMonth = clockProvider.currentYearMonth(),
+                    isLoadingList = true,
+                ),
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = ArchiveUiState(
-            activeYearMonth = clockProvider.currentYearMonth(),
-            isLoadingList = true
-        )
-    )
 
     fun onIntent(intent: ArchiveIntent) {
         when (intent) {
             is ArchiveIntent.SelectMonth -> {
                 selectedMonthFlow.value = intent.yearMonth
             }
+
             ArchiveIntent.ClearSelectedMonth -> {
                 selectedMonthFlow.value = null
             }

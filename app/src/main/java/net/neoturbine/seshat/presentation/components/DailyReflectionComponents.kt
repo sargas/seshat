@@ -47,7 +47,7 @@ import net.neoturbine.seshat.R
 @Composable
 fun DailyReflectionBanner(
     onStartDailyReflection: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val bannerCd = stringResource(R.string.daily_reflection_banner_cd)
@@ -57,40 +57,42 @@ fun DailyReflectionBanner(
         shape = RoundedCornerShape(14.dp),
         color = colorScheme.surfaceContainerLow,
         border = BorderStroke(1.dp, colorScheme.outlineVariant),
-        modifier = modifier
-            .fillMaxWidth()
-            .minimumInteractiveComponentSize()
-            .semantics {
-                contentDescription = bannerCd
-                role = Role.Button
-            }
-            .testTag("daily_reflection_banner")
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .minimumInteractiveComponentSize()
+                .semantics {
+                    contentDescription = bannerCd
+                    role = Role.Button
+                }.testTag("daily_reflection_banner"),
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f),
             ) {
                 Icon(
                     imageVector = ImageVector.vectorResource(R.drawable.ic_menu_book_outlined),
                     contentDescription = null,
                     tint = colorScheme.primary,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(18.dp),
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
                     text = stringResource(R.string.daily_reflection_banner_title),
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontWeight = FontWeight.Medium
-                    ),
+                    style =
+                        MaterialTheme.typography.bodyMedium.copy(
+                            fontWeight = FontWeight.Medium,
+                        ),
                     color = colorScheme.onSurface,
-                    modifier = Modifier.testTag("daily_reflection_banner_title")
+                    modifier = Modifier.testTag("daily_reflection_banner_title"),
                 )
             }
 
@@ -99,17 +101,18 @@ fun DailyReflectionBanner(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = stringResource(R.string.daily_reflection_banner_action),
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontWeight = FontWeight.SemiBold
-                    ),
-                    color = colorScheme.primary
+                    style =
+                        MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                    color = colorScheme.primary,
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Icon(
                     imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
                     contentDescription = null,
                     tint = colorScheme.primary,
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(16.dp),
                 )
             }
         }
@@ -123,18 +126,19 @@ fun DailyReflectionBanner(
 @Composable
 fun DailyReflectionCompletionFooter(
     onCompleteReflection: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
 
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(top = 24.dp, bottom = 8.dp)
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .padding(top = 24.dp, bottom = 8.dp),
     ) {
         HorizontalDivider(
             thickness = 0.75.dp,
-            color = colorScheme.outlineVariant.copy(alpha = 0.7f)
+            color = colorScheme.outlineVariant.copy(alpha = 0.7f),
         )
         Spacer(modifier = Modifier.height(20.dp))
 
@@ -142,52 +146,57 @@ fun DailyReflectionCompletionFooter(
             shape = RoundedCornerShape(16.dp),
             color = colorScheme.surfaceContainerLow,
             border = BorderStroke(1.dp, colorScheme.outlineVariant),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("daily_reflection_completion_card")
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .testTag("daily_reflection_completion_card"),
         ) {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         text = stringResource(R.string.daily_reflection_footer_title),
                         style = MaterialTheme.typography.titleMedium,
-                        color = colorScheme.onSurface
+                        color = colorScheme.onSurface,
                     )
                     Text(
                         text = stringResource(R.string.daily_reflection_footer_body),
                         style = MaterialTheme.typography.bodySmall,
-                        color = colorScheme.onSurfaceVariant
+                        color = colorScheme.onSurfaceVariant,
                     )
                 }
 
                 FilledTonalButton(
                     onClick = onCompleteReflection,
                     shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = colorScheme.primaryContainer,
-                        contentColor = colorScheme.onPrimaryContainer
-                    ),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .minimumInteractiveComponentSize()
-                        .testTag("daily_reflection_complete_button")
+                    colors =
+                        ButtonDefaults.filledTonalButtonColors(
+                            containerColor = colorScheme.primaryContainer,
+                            contentColor = colorScheme.onPrimaryContainer,
+                        ),
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .testTag("daily_reflection_complete_button"),
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Check,
                         contentDescription = null,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(18.dp),
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = stringResource(R.string.daily_reflection_complete_action),
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontWeight = FontWeight.SemiBold
-                        )
+                        style =
+                            MaterialTheme.typography.labelLarge.copy(
+                                fontWeight = FontWeight.SemiBold,
+                            ),
                     )
                 }
             }

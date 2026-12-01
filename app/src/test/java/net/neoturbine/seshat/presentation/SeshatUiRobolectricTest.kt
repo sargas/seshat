@@ -56,170 +56,193 @@ import java.time.YearMonth
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class SeshatUiRobolectricTest {
-
     @get:Rule
     val composeTestRule = createComposeRule()
 
     private class TestHarness(
         initialActiveMonth: YearMonth = YearMonth.of(2026, 11),
         today: LocalDate = LocalDate.of(2026, 11, 27),
-        initialTasks: List<Task> = emptyList()
+        initialTasks: List<Task> = emptyList(),
     ) {
         val store = MutableStateFlow(initialTasks.associateBy { it.id })
         val month = MutableStateFlow(initialActiveMonth)
         val lastDailyReflectionDate = MutableStateFlow<LocalDate?>(null)
         val displayPrefs = MutableStateFlow(DisplayPreferences())
         val isOffline = MutableStateFlow(false)
-        val signedInAccount = MutableStateFlow<UserAccount?>(
-            UserAccount(
-                uid = "test-uid-1",
-                displayName = "Example User",
-                email = "example@example.com"
+        val signedInAccount =
+            MutableStateFlow<UserAccount?>(
+                UserAccount(
+                    uid = "test-uid-1",
+                    displayName = "Example User",
+                    email = "example@example.com",
+                ),
             )
-        )
         private var nextId = 1
 
-        val taskRepo: TaskRepository = object : TaskRepository {
-            override fun observeActiveYearMonth(): Flow<YearMonth> = month
+        val taskRepo: TaskRepository =
+            object : TaskRepository {
+                override fun observeActiveYearMonth(): Flow<YearMonth> = month
 
-            override fun observeLastDailyReflectionDate(): Flow<LocalDate?> = lastDailyReflectionDate
+                override fun observeLastDailyReflectionDate(): Flow<LocalDate?> = lastDailyReflectionDate
 
-            override suspend fun setLastDailyReflectionDate(date: LocalDate?) {
-                lastDailyReflectionDate.value = date
-            }
-
-            override fun observeActiveMonthTasks(activeMonth: YearMonth): Flow<List<Task>> =
-                store.map { it.values.filter { t -> !t.activeMonth.isBefore(activeMonth) && t.status != TaskStatus.MIGRATED } }
-
-            override suspend fun getActiveMonthTasks(activeMonth: YearMonth): List<Task> =
-                store.value.values.filter { !it.activeMonth.isBefore(activeMonth) && it.status != TaskStatus.MIGRATED }
-
-            override suspend fun getOpenTasksBeforeMonth(beforeMonth: YearMonth): List<Task> =
-                store.value.values.filter { it.activeMonth.isBefore(beforeMonth) && it.status == TaskStatus.OPEN }
-
-            override suspend fun getTaskById(id: String): Task? = store.value[id]
-
-            override suspend fun upsertTask(task: Task) {
-                store.value = store.value + (task.id to task)
-            }
-
-            override suspend fun deleteTask(id: String) {
-                store.value = store.value - id
-            }
-
-            override suspend fun applyRollover(
-                targetMonth: YearMonth,
-                updatedClosingTasks: List<Task>,
-                insertedTargetTasks: List<Task>,
-                dailyReflectionDate: LocalDate
-            ) {
-                val next = store.value.toMutableMap()
-                updatedClosingTasks.forEach { next[it.id] = it }
-                insertedTargetTasks.forEach { next[it.id] = it }
-                store.value = next
-                month.value = targetMonth
-                lastDailyReflectionDate.value = dailyReflectionDate
-            }
-
-            override fun observeClosedMonthsTasks(beforeMonth: YearMonth): Flow<List<Task>> =
-                store.map { it.values.filter { t -> t.activeMonth.isBefore(beforeMonth) } }
-
-            override fun observeAllTasksForMonth(yearMonth: YearMonth): Flow<List<Task>> =
-                store.map { it.values.filter { t -> t.activeMonth == yearMonth } }
-
-            override fun observeTotalTaskCount(): Flow<Int> = store.map { it.size }
-
-            override fun observeArchivedMonthCount(beforeMonth: YearMonth): Flow<Int> =
-                store.map { map ->
-                    map.values.filter { it.activeMonth.isBefore(beforeMonth) }
-                        .map { it.activeMonth }
-                        .distinct()
-                        .size
+                override suspend fun setLastDailyReflectionDate(date: LocalDate?) {
+                    lastDailyReflectionDate.value = date
                 }
-        }
 
-        val prefsRepo: JournalPreferencesRepository = object : JournalPreferencesRepository {
-            override fun observeDisplayPreferences(): Flow<DisplayPreferences> = displayPrefs
-            override suspend fun setThemePreference(preference: ThemePreference) {
-                displayPrefs.value = displayPrefs.value.copy(themePreference = preference)
+                override fun observeActiveMonthTasks(activeMonth: YearMonth): Flow<List<Task>> =
+                    store.map { entries ->
+                        entries.values.filter { t ->
+                            !t.activeMonth.isBefore(activeMonth) && t.status != TaskStatus.MIGRATED
+                        }
+                    }
+
+                override suspend fun getActiveMonthTasks(activeMonth: YearMonth): List<Task> =
+                    store.value.values.filter { task ->
+                        !task.activeMonth.isBefore(activeMonth) && task.status != TaskStatus.MIGRATED
+                    }
+
+                override suspend fun getOpenTasksBeforeMonth(beforeMonth: YearMonth): List<Task> =
+                    store.value.values.filter { task ->
+                        task.activeMonth.isBefore(beforeMonth) && task.status == TaskStatus.OPEN
+                    }
+
+                override suspend fun getTaskById(id: String): Task? = store.value[id]
+
+                override suspend fun upsertTask(task: Task) {
+                    store.value = store.value + (task.id to task)
+                }
+
+                override suspend fun deleteTask(id: String) {
+                    store.value = store.value - id
+                }
+
+                override suspend fun applyRollover(
+                    targetMonth: YearMonth,
+                    updatedClosingTasks: List<Task>,
+                    insertedTargetTasks: List<Task>,
+                    dailyReflectionDate: LocalDate,
+                ) {
+                    val next = store.value.toMutableMap()
+                    updatedClosingTasks.forEach { next[it.id] = it }
+                    insertedTargetTasks.forEach { next[it.id] = it }
+                    store.value = next
+                    month.value = targetMonth
+                    lastDailyReflectionDate.value = dailyReflectionDate
+                }
+
+                override fun observeClosedMonthsTasks(beforeMonth: YearMonth): Flow<List<Task>> =
+                    store.map { it.values.filter { t -> t.activeMonth.isBefore(beforeMonth) } }
+
+                override fun observeAllTasksForMonth(yearMonth: YearMonth): Flow<List<Task>> =
+                    store.map { it.values.filter { t -> t.activeMonth == yearMonth } }
+
+                override fun observeTotalTaskCount(): Flow<Int> = store.map { it.size }
+
+                override fun observeArchivedMonthCount(beforeMonth: YearMonth): Flow<Int> =
+                    store.map { map ->
+                        map.values
+                            .filter { it.activeMonth.isBefore(beforeMonth) }
+                            .map { it.activeMonth }
+                            .distinct()
+                            .size
+                    }
             }
 
-            override suspend fun setDynamicColor(enabled: Boolean) {
-                displayPrefs.value = displayPrefs.value.copy(dynamicColor = enabled)
+        val prefsRepo: JournalPreferencesRepository =
+            object : JournalPreferencesRepository {
+                override fun observeDisplayPreferences(): Flow<DisplayPreferences> = displayPrefs
+
+                override suspend fun setThemePreference(preference: ThemePreference) {
+                    displayPrefs.value = displayPrefs.value.copy(themePreference = preference)
+                }
+
+                override suspend fun setDynamicColor(enabled: Boolean) {
+                    displayPrefs.value = displayPrefs.value.copy(dynamicColor = enabled)
+                }
             }
-        }
 
-        val clock: ClockProvider = object : ClockProvider {
-            override fun today(): LocalDate = today
-            override fun currentYearMonth(): YearMonth = YearMonth.from(today)
-            override fun now(): Instant = Instant.parse("2026-12-01T18:00:00Z")
-        }
+        val clock: ClockProvider =
+            object : ClockProvider {
+                override fun today(): LocalDate = today
 
-        val authSessionRepo: AuthSessionRepository = object : AuthSessionRepository {
-            override fun observeSignedInAccount(): Flow<UserAccount?> = signedInAccount
-            override fun currentAccount(): UserAccount? = signedInAccount.value
-        }
+                override fun currentYearMonth(): YearMonth = YearMonth.from(today)
 
-        val connectivityRepo: ConnectivityRepository = object : ConnectivityRepository {
-            override fun observeIsOffline(): Flow<Boolean> = isOffline
-            override fun isCurrentlyOffline(): Boolean = isOffline.value
-        }
-
-        val dispatchers = object : DispatcherProvider {
-            override val default: CoroutineDispatcher = Dispatchers.Unconfined
-            override val io: CoroutineDispatcher = Dispatchers.Unconfined
-        }
-
-        val journalViewModel = JournalViewModel(
-            taskRepository = taskRepo,
-            buildMonthFeedUseCase = BuildMonthFeedUseCase(),
-            clockProvider = clock,
-            connectivityRepository = connectivityRepo,
-            idGenerator = { "ui-${nextId++}" },
-            dispatcherProvider = dispatchers
-        )
-
-        val rolloverFactory = object : ViewModelProvider.Factory {
-            @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                val queueUseCase = BuildRolloverQueueUseCase()
-                val executeUseCase = ExecuteMonthlyReflectionUseCase(
-                    taskRepository = taskRepo,
-                    buildRolloverQueueUseCase = queueUseCase,
-                    clockProvider = clock,
-                    idGenerator = { "carried-${nextId++}" }
-                )
-                return MonthlyReflectionViewModel(
-                    taskRepository = taskRepo,
-                    buildRolloverQueueUseCase = queueUseCase,
-                    executeMonthlyReflectionUseCase = executeUseCase,
-                    clockProvider = clock
-                ) as T
+                override fun now(): Instant = Instant.parse("2026-12-01T18:00:00Z")
             }
-        }
 
-        val archiveFactory = object : ViewModelProvider.Factory {
-            @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                return ArchiveViewModel(
-                    taskRepository = taskRepo,
-                    buildArchiveUseCase = BuildArchiveUseCase(),
-                    clockProvider = clock,
-                    dispatcherProvider = dispatchers
-                ) as T
-            }
-        }
+        val authSessionRepo: AuthSessionRepository =
+            object : AuthSessionRepository {
+                override fun observeSignedInAccount(): Flow<UserAccount?> = signedInAccount
 
-        val settingsFactory = object : ViewModelProvider.Factory {
-            @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                return SettingsViewModel(
-                    preferencesRepository = prefsRepo,
-                    authSessionRepository = authSessionRepo,
-                    connectivityRepository = connectivityRepo
-                ) as T
+                override fun currentAccount(): UserAccount? = signedInAccount.value
             }
-        }
+
+        val connectivityRepo: ConnectivityRepository =
+            object : ConnectivityRepository {
+                override fun observeIsOffline(): Flow<Boolean> = isOffline
+
+                override fun isCurrentlyOffline(): Boolean = isOffline.value
+            }
+
+        val dispatchers =
+            object : DispatcherProvider {
+                override val default: CoroutineDispatcher = Dispatchers.Unconfined
+                override val io: CoroutineDispatcher = Dispatchers.Unconfined
+            }
+
+        val journalViewModel =
+            JournalViewModel(
+                taskRepository = taskRepo,
+                buildMonthFeedUseCase = BuildMonthFeedUseCase(),
+                clockProvider = clock,
+                connectivityRepository = connectivityRepo,
+                idGenerator = { "ui-${nextId++}" },
+                dispatcherProvider = dispatchers,
+            )
+
+        val rolloverFactory =
+            object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                    val queueUseCase = BuildRolloverQueueUseCase()
+                    val executeUseCase =
+                        ExecuteMonthlyReflectionUseCase(
+                            taskRepository = taskRepo,
+                            buildRolloverQueueUseCase = queueUseCase,
+                            clockProvider = clock,
+                            idGenerator = { "carried-${nextId++}" },
+                        )
+                    return MonthlyReflectionViewModel(
+                        taskRepository = taskRepo,
+                        buildRolloverQueueUseCase = queueUseCase,
+                        executeMonthlyReflectionUseCase = executeUseCase,
+                        clockProvider = clock,
+                    ) as T
+                }
+            }
+
+        val archiveFactory =
+            object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                    ArchiveViewModel(
+                        taskRepository = taskRepo,
+                        buildArchiveUseCase = BuildArchiveUseCase(),
+                        clockProvider = clock,
+                        dispatcherProvider = dispatchers,
+                    ) as T
+            }
+
+        val settingsFactory =
+            object : ViewModelProvider.Factory {
+                @Suppress("UNCHECKED_CAST")
+                override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                    SettingsViewModel(
+                        preferencesRepository = prefsRepo,
+                        authSessionRepository = authSessionRepo,
+                        connectivityRepository = connectivityRepo,
+                    ) as T
+            }
     }
 
     @Test
@@ -232,7 +255,7 @@ class SeshatUiRobolectricTest {
                     viewModel = harness.journalViewModel,
                     monthlyReflectionViewModelFactory = harness.rolloverFactory,
                     archiveViewModelFactory = harness.archiveFactory,
-                    settingsViewModelFactory = harness.settingsFactory
+                    settingsViewModelFactory = harness.settingsFactory,
                 )
             }
         }
@@ -280,22 +303,24 @@ class SeshatUiRobolectricTest {
     }
 
     @Test
-    fun `pre-rollover capture in new month appears immediately in feed and is excluded from monthly reflection triage`() {
+    fun `pre-rollover capture in new month appears in feed and stays out of rollover triage`() {
         val nov = YearMonth.of(2026, 11)
-        val harness = TestHarness(
-            initialActiveMonth = nov,
-            today = LocalDate.of(2026, 12, 2),
-            initialTasks = listOf(
-                Task(
-                    id = "nov-open-1",
-                    title = "Old November task",
-                    status = TaskStatus.OPEN,
-                    loggedDate = LocalDate.of(2026, 11, 18),
-                    activeMonth = nov,
-                    createdAt = Instant.ofEpochMilli(100L)
-                )
+        val harness =
+            TestHarness(
+                initialActiveMonth = nov,
+                today = LocalDate.of(2026, 12, 2),
+                initialTasks =
+                    listOf(
+                        Task(
+                            id = "nov-open-1",
+                            title = "Old November task",
+                            status = TaskStatus.OPEN,
+                            loggedDate = LocalDate.of(2026, 11, 18),
+                            activeMonth = nov,
+                            createdAt = Instant.ofEpochMilli(100L),
+                        ),
+                    ),
             )
-        )
 
         composeTestRule.setContent {
             SeshatTheme {
@@ -303,7 +328,7 @@ class SeshatUiRobolectricTest {
                     viewModel = harness.journalViewModel,
                     monthlyReflectionViewModelFactory = harness.rolloverFactory,
                     archiveViewModelFactory = harness.archiveFactory,
-                    settingsViewModelFactory = harness.settingsFactory
+                    settingsViewModelFactory = harness.settingsFactory,
                 )
             }
         }
@@ -339,30 +364,32 @@ class SeshatUiRobolectricTest {
     @Test
     fun `guilt-free rollover banner checklist triage edit commit and read-only archive viewer`() {
         val nov = YearMonth.of(2026, 11)
-        val harness = TestHarness(
-            initialActiveMonth = nov,
-            today = LocalDate.of(2026, 12, 2),
-            initialTasks = listOf(
-                Task(
-                    id = "nov-open-1",
-                    title = "Update LinkedIn",
-                    status = TaskStatus.OPEN,
-                    loggedDate = LocalDate.of(2026, 11, 5),
-                    activeMonth = nov,
-                    targetDate = LocalDate.of(2026, 12, 18),
-                    createdAt = Instant.ofEpochMilli(100L)
-                ),
-                Task(
-                    id = "nov-open-2",
-                    title = "Schedule emissions test",
-                    status = TaskStatus.OPEN,
-                    loggedDate = LocalDate.of(2026, 11, 14),
-                    activeMonth = nov,
-                    targetDate = LocalDate.of(2026, 11, 20),
-                    createdAt = Instant.ofEpochMilli(200L)
-                )
+        val harness =
+            TestHarness(
+                initialActiveMonth = nov,
+                today = LocalDate.of(2026, 12, 2),
+                initialTasks =
+                    listOf(
+                        Task(
+                            id = "nov-open-1",
+                            title = "Update LinkedIn",
+                            status = TaskStatus.OPEN,
+                            loggedDate = LocalDate.of(2026, 11, 5),
+                            activeMonth = nov,
+                            targetDate = LocalDate.of(2026, 12, 18),
+                            createdAt = Instant.ofEpochMilli(100L),
+                        ),
+                        Task(
+                            id = "nov-open-2",
+                            title = "Schedule emissions test",
+                            status = TaskStatus.OPEN,
+                            loggedDate = LocalDate.of(2026, 11, 14),
+                            activeMonth = nov,
+                            targetDate = LocalDate.of(2026, 11, 20),
+                            createdAt = Instant.ofEpochMilli(200L),
+                        ),
+                    ),
             )
-        )
 
         composeTestRule.setContent {
             SeshatTheme {
@@ -370,7 +397,7 @@ class SeshatUiRobolectricTest {
                     viewModel = harness.journalViewModel,
                     monthlyReflectionViewModelFactory = harness.rolloverFactory,
                     archiveViewModelFactory = harness.archiveFactory,
-                    settingsViewModelFactory = harness.settingsFactory
+                    settingsViewModelFactory = harness.settingsFactory,
                 )
             }
         }
@@ -378,7 +405,8 @@ class SeshatUiRobolectricTest {
 
         // 1. Guilt-free rollover banner appears naming only December; overflow menu omits Monthly Reflection
         composeTestRule.onNodeWithTag("rollover_banner").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("rollover_banner_title", useUnmergedTree = true)
+        composeTestRule
+            .onNodeWithTag("rollover_banner_title", useUnmergedTree = true)
             .assertTextContains("December is here")
         composeTestRule.onNodeWithTag("header_overflow_menu_button").performClick()
         composeTestRule.waitForIdle()
@@ -397,22 +425,27 @@ class SeshatUiRobolectricTest {
         composeTestRule.onNodeWithTag("rollover_choice_edit_nov-open-1").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("rollover_edit_input_nov-open-1").performTextClearance()
-        composeTestRule.onNodeWithTag("rollover_edit_input_nov-open-1")
+        composeTestRule
+            .onNodeWithTag("rollover_edit_input_nov-open-1")
             .performTextInput("Draft 3 bullet points for current role")
-        composeTestRule.onNodeWithTag("rollover_edit_target_date_button_nov-open-1")
+        composeTestRule
+            .onNodeWithTag("rollover_edit_target_date_button_nov-open-1")
             .performScrollTo()
             .assertTextContains("by Dec 18, 2026")
-        composeTestRule.onNodeWithTag("rollover_edit_clear_date_button_nov-open-1")
+        composeTestRule
+            .onNodeWithTag("rollover_edit_clear_date_button_nov-open-1")
             .performScrollTo()
             .assertIsDisplayed()
 
         // Briefly inspect second task Edit & Carry -> past Nov 20 date defaults to no target (no clear button)
-        composeTestRule.onNodeWithTag("rollover_checklist")
+        composeTestRule
+            .onNodeWithTag("rollover_checklist")
             .performScrollToKey("rollover_item_nov-open-2")
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("rollover_choice_edit_nov-open-2").performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("rollover_edit_target_date_button_nov-open-2")
+        composeTestRule
+            .onNodeWithTag("rollover_edit_target_date_button_nov-open-2")
             .assertTextContains("Set target date")
         composeTestRule.onNodeWithTag("rollover_edit_clear_date_button_nov-open-2").assertDoesNotExist()
         composeTestRule.onNodeWithTag("rollover_choice_done_nov-open-2").performClick()
@@ -447,9 +480,11 @@ class SeshatUiRobolectricTest {
         composeTestRule.onNodeWithTag("archive_month_screen").assertIsDisplayed()
         composeTestRule.onNodeWithTag("archive_detail_month_header").assertTextContains("November 2026")
         composeTestRule.onNodeWithText("Update LinkedIn").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("archive_task_glyph_nov-open-1", useUnmergedTree = true)
+        composeTestRule
+            .onNodeWithTag("archive_task_glyph_nov-open-1", useUnmergedTree = true)
             .assertTextContains(">")
-        composeTestRule.onNodeWithTag("archive_task_glyph_nov-open-2", useUnmergedTree = true)
+        composeTestRule
+            .onNodeWithTag("archive_task_glyph_nov-open-2", useUnmergedTree = true)
             .assertTextContains("x")
     }
 
@@ -457,28 +492,30 @@ class SeshatUiRobolectricTest {
     fun `navigates to settings toggles theme and dynamic color and shows account sync card and offline state`() {
         val nov = YearMonth.of(2026, 11)
         val dec = YearMonth.of(2026, 12)
-        val harness = TestHarness(
-            initialActiveMonth = dec,
-            today = LocalDate.of(2026, 12, 4),
-            initialTasks = listOf(
-                Task(
-                    id = "nov-done-1",
-                    title = "Archived task",
-                    status = TaskStatus.DONE,
-                    loggedDate = LocalDate.of(2026, 11, 10),
-                    activeMonth = nov,
-                    createdAt = Instant.ofEpochMilli(100L)
-                ),
-                Task(
-                    id = "dec-open-1",
-                    title = "Current task",
-                    status = TaskStatus.OPEN,
-                    loggedDate = LocalDate.of(2026, 12, 4),
-                    activeMonth = dec,
-                    createdAt = Instant.ofEpochMilli(200L)
-                )
+        val harness =
+            TestHarness(
+                initialActiveMonth = dec,
+                today = LocalDate.of(2026, 12, 4),
+                initialTasks =
+                    listOf(
+                        Task(
+                            id = "nov-done-1",
+                            title = "Archived task",
+                            status = TaskStatus.DONE,
+                            loggedDate = LocalDate.of(2026, 11, 10),
+                            activeMonth = nov,
+                            createdAt = Instant.ofEpochMilli(100L),
+                        ),
+                        Task(
+                            id = "dec-open-1",
+                            title = "Current task",
+                            status = TaskStatus.OPEN,
+                            loggedDate = LocalDate.of(2026, 12, 4),
+                            activeMonth = dec,
+                            createdAt = Instant.ofEpochMilli(200L),
+                        ),
+                    ),
             )
-        )
         var signedOutTriggered = false
 
         composeTestRule.setContent {
@@ -488,7 +525,7 @@ class SeshatUiRobolectricTest {
                     monthlyReflectionViewModelFactory = harness.rolloverFactory,
                     archiveViewModelFactory = harness.archiveFactory,
                     settingsViewModelFactory = harness.settingsFactory,
-                    onSignOut = { signedOutTriggered = true }
+                    onSignOut = { signedOutTriggered = true },
                 )
             }
         }
@@ -512,7 +549,8 @@ class SeshatUiRobolectricTest {
         // 2. Settings screen renders Appearance & Live Ink Preview
         composeTestRule.onNodeWithTag("settings_screen").assertIsDisplayed()
         composeTestRule.onNodeWithTag("settings_live_preview_card").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("settings_preview_palette_label")
+        composeTestRule
+            .onNodeWithTag("settings_preview_palette_label")
             .assertTextContains("Warm Paper & Ink")
 
         // 3. Switch Theme to Dark and enable Dynamic Color
@@ -522,7 +560,8 @@ class SeshatUiRobolectricTest {
 
         assertEquals(ThemePreference.DARK, harness.displayPrefs.value.themePreference)
         assertTrue(harness.displayPrefs.value.dynamicColor)
-        composeTestRule.onNodeWithTag("settings_preview_palette_label")
+        composeTestRule
+            .onNodeWithTag("settings_preview_palette_label")
             .assertTextContains("Material You")
 
         // 4. Scroll to Account & Sync section and verify signed-in Google account and sign-out dialog
@@ -559,7 +598,7 @@ class SeshatUiRobolectricTest {
                     monthlyReflectionViewModelFactory = harness.rolloverFactory,
                     archiveViewModelFactory = harness.archiveFactory,
                     settingsViewModelFactory = harness.settingsFactory,
-                    navController = navController
+                    navController = navController,
                 )
             }
         }
@@ -580,20 +619,22 @@ class SeshatUiRobolectricTest {
     @Test
     fun `daily reflection banner opens reflection tab marks read returns to feed and supports undo`() {
         val nov = YearMonth.of(2026, 11)
-        val harness = TestHarness(
-            initialActiveMonth = nov,
-            today = LocalDate.of(2026, 11, 27),
-            initialTasks = listOf(
-                Task(
-                    id = "nov-1",
-                    title = "Review quarterly budget",
-                    status = TaskStatus.OPEN,
-                    loggedDate = LocalDate.of(2026, 11, 20),
-                    activeMonth = nov,
-                    createdAt = Instant.ofEpochMilli(100L)
-                )
+        val harness =
+            TestHarness(
+                initialActiveMonth = nov,
+                today = LocalDate.of(2026, 11, 27),
+                initialTasks =
+                    listOf(
+                        Task(
+                            id = "nov-1",
+                            title = "Review quarterly budget",
+                            status = TaskStatus.OPEN,
+                            loggedDate = LocalDate.of(2026, 11, 20),
+                            activeMonth = nov,
+                            createdAt = Instant.ofEpochMilli(100L),
+                        ),
+                    ),
             )
-        )
 
         composeTestRule.setContent {
             SeshatTheme {
@@ -601,7 +642,7 @@ class SeshatUiRobolectricTest {
                     viewModel = harness.journalViewModel,
                     monthlyReflectionViewModelFactory = harness.rolloverFactory,
                     archiveViewModelFactory = harness.archiveFactory,
-                    settingsViewModelFactory = harness.settingsFactory
+                    settingsViewModelFactory = harness.settingsFactory,
                 )
             }
         }
@@ -609,7 +650,8 @@ class SeshatUiRobolectricTest {
 
         // 1. Guilt-free banner appears without blocking quick capture or toggling done
         composeTestRule.onNodeWithTag("daily_reflection_banner").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("daily_reflection_banner_title", useUnmergedTree = true)
+        composeTestRule
+            .onNodeWithTag("daily_reflection_banner_title", useUnmergedTree = true)
             .assertTextContains("Time for your daily reflection")
         composeTestRule.onNodeWithTag("quick_capture_input").performTextInput("Water indoor plants")
         composeTestRule.onNodeWithTag("quick_capture_submit_button").performClick()
@@ -620,7 +662,8 @@ class SeshatUiRobolectricTest {
         composeTestRule.onNodeWithTag("daily_reflection_banner").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("reflection_screen").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("reflection_list")
+        composeTestRule
+            .onNodeWithTag("reflection_list")
             .performScrollToKey("reflection_completion_footer")
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("daily_reflection_complete_button").assertIsDisplayed()
@@ -639,7 +682,8 @@ class SeshatUiRobolectricTest {
 
         composeTestRule.onNodeWithTag("daily_reflection_banner").performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("reflection_list")
+        composeTestRule
+            .onNodeWithTag("reflection_list")
             .performScrollToKey("reflection_completion_footer")
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("daily_reflection_complete_button").assertIsDisplayed()
@@ -655,20 +699,22 @@ class SeshatUiRobolectricTest {
     @Test
     fun `pending monthly rollover hides both daily reflection banner and completion footer`() {
         val nov = YearMonth.of(2026, 11)
-        val harness = TestHarness(
-            initialActiveMonth = nov,
-            today = LocalDate.of(2026, 12, 2),
-            initialTasks = listOf(
-                Task(
-                    id = "nov-1",
-                    title = "Finish November report",
-                    status = TaskStatus.OPEN,
-                    loggedDate = LocalDate.of(2026, 11, 15),
-                    activeMonth = nov,
-                    createdAt = Instant.ofEpochMilli(100L)
-                )
+        val harness =
+            TestHarness(
+                initialActiveMonth = nov,
+                today = LocalDate.of(2026, 12, 2),
+                initialTasks =
+                    listOf(
+                        Task(
+                            id = "nov-1",
+                            title = "Finish November report",
+                            status = TaskStatus.OPEN,
+                            loggedDate = LocalDate.of(2026, 11, 15),
+                            activeMonth = nov,
+                            createdAt = Instant.ofEpochMilli(100L),
+                        ),
+                    ),
             )
-        )
 
         composeTestRule.setContent {
             SeshatTheme {
@@ -676,7 +722,7 @@ class SeshatUiRobolectricTest {
                     viewModel = harness.journalViewModel,
                     monthlyReflectionViewModelFactory = harness.rolloverFactory,
                     archiveViewModelFactory = harness.archiveFactory,
-                    settingsViewModelFactory = harness.settingsFactory
+                    settingsViewModelFactory = harness.settingsFactory,
                 )
             }
         }

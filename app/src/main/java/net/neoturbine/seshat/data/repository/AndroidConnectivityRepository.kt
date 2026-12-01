@@ -15,9 +15,8 @@ import net.neoturbine.seshat.domain.port.ConnectivityRepository
  * internet connectivity so the UI can show a quiet offline-only pill without noisy sync flashes.
  */
 class AndroidConnectivityRepository(
-    context: Context
+    context: Context,
 ) : ConnectivityRepository {
-
     private val connectivityManager =
         context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
 
@@ -34,50 +33,53 @@ class AndroidConnectivityRepository(
         }
     }
 
-    override fun observeIsOffline(): Flow<Boolean> = callbackFlow {
-        val manager = connectivityManager
-        if (manager == null) {
-            trySend(false)
-            close()
-            return@callbackFlow
-        }
-
-        val emitCurrent = { trySend(isCurrentlyOffline()) }
-        emitCurrent()
-
-        val callback = object : ConnectivityManager.NetworkCallback() {
-            override fun onAvailable(network: Network) {
-                emitCurrent()
+    override fun observeIsOffline(): Flow<Boolean> =
+        callbackFlow {
+            val manager = connectivityManager
+            if (manager == null) {
+                trySend(false)
+                close()
+                return@callbackFlow
             }
 
-            override fun onLost(network: Network) {
-                emitCurrent()
-            }
+            val emitCurrent = { trySend(isCurrentlyOffline()) }
+            emitCurrent()
 
-            override fun onCapabilitiesChanged(
-                network: Network,
-                networkCapabilities: NetworkCapabilities
-            ) {
-                emitCurrent()
-            }
+            val callback =
+                object : ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: Network) {
+                        emitCurrent()
+                    }
 
-            override fun onUnavailable() {
-                trySend(true)
-            }
-        }
+                    override fun onLost(network: Network) {
+                        emitCurrent()
+                    }
 
-        val registered = try {
-            manager.registerDefaultNetworkCallback(callback)
-            true
-        } catch (_: Exception) {
-            trySend(false)
-            false
-        }
+                    override fun onCapabilitiesChanged(
+                        network: Network,
+                        networkCapabilities: NetworkCapabilities,
+                    ) {
+                        emitCurrent()
+                    }
 
-        awaitClose {
-            if (registered) {
-                runCatching { manager.unregisterNetworkCallback(callback) }
+                    override fun onUnavailable() {
+                        trySend(true)
+                    }
+                }
+
+            val registered =
+                try {
+                    manager.registerDefaultNetworkCallback(callback)
+                    true
+                } catch (_: Exception) {
+                    trySend(false)
+                    false
+                }
+
+            awaitClose {
+                if (registered) {
+                    runCatching { manager.unregisterNetworkCallback(callback) }
+                }
             }
-        }
-    }.distinctUntilChanged()
+        }.distinctUntilChanged()
 }

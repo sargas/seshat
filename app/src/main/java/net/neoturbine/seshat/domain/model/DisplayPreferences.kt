@@ -6,7 +6,7 @@ package net.neoturbine.seshat.domain.model
 enum class ThemePreference {
     SYSTEM,
     LIGHT,
-    DARK
+    DARK,
 }
 
 /**
@@ -14,7 +14,7 @@ enum class ThemePreference {
  */
 data class DisplayPreferences(
     val themePreference: ThemePreference = ThemePreference.SYSTEM,
-    val dynamicColor: Boolean = false
+    val dynamicColor: Boolean = false,
 )
 
 /**
@@ -22,5 +22,5 @@ data class DisplayPreferences(
  */
 data class JournalStats(
     val totalEntries: Int = 0,
-    val archivedMonthsCount: Int = 0
+    val archivedMonthsCount: Int = 0,
 )

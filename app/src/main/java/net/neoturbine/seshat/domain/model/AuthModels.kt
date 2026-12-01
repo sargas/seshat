@@ -7,7 +7,7 @@ package net.neoturbine.seshat.domain.model
 data class UserAccount(
     val uid: String,
     val displayName: String?,
-    val email: String?
+    val email: String?,
 )
 
 /**
@@ -15,6 +15,10 @@ data class UserAccount(
  */
 sealed interface AuthState {
     data object CheckingSession : AuthState
+
     data object SignedOut : AuthState
-    data class SignedIn(val account: UserAccount) : AuthState
+
+    data class SignedIn(
+        val account: UserAccount,
+    ) : AuthState
 }

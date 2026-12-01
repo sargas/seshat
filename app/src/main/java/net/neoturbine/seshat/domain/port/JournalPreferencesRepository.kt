@@ -11,6 +11,8 @@ import net.neoturbine.seshat.domain.model.ThemePreference
  */
 interface JournalPreferencesRepository {
     fun observeDisplayPreferences(): Flow<DisplayPreferences>
+
     suspend fun setThemePreference(preference: ThemePreference)
+
     suspend fun setDynamicColor(enabled: Boolean)
 }

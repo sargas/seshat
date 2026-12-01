@@ -5,19 +5,19 @@ import java.time.YearMonth
 
 enum class FeedOrdering {
     NEWEST_FIRST,
-    OLDEST_FIRST
+    OLDEST_FIRST,
 }
 
 data class DailyLogSection(
     val date: LocalDate,
-    val tasks: List<Task>
+    val tasks: List<Task>,
 )
 
 data class MonthFeed(
     val activeMonth: YearMonth,
     val dailyLogs: List<DailyLogSection>,
     val monthlySpread: List<Task>,
-    val openTaskCount: Int
+    val openTaskCount: Int,
 ) {
     val isEmpty: Boolean
         get() = dailyLogs.isEmpty() && monthlySpread.isEmpty()

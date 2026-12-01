@@ -1,0 +1,104 @@
+# Seshat Detekt 2.x static analysis configuration (built upon Detekt defaults).
+# Formatting is owned exclusively by Spotless + ktlint (.editorconfig).
+
+config:
+  validation: true
+  warningsAsErrors: true
+
+complexity:
+  ComplexCondition:
+    active: true
+    excludes:
+      - '**/test/**'
+      - '**/androidTest/**'
+  CyclomaticComplexMethod:
+    active: true
+    allowedComplexity: 18
+    excludes:
+      - '**/test/**'
+      - '**/androidTest/**'
+    ignoreAnnotated:
+      - 'Composable'
+  LargeClass:
+    active: true
+    excludes:
+      - '**/test/**'
+      - '**/androidTest/**'
+  LongMethod:
+    active: true
+    allowedLines: 80
+    excludes:
+      - '**/test/**'
+      - '**/androidTest/**'
+    ignoreAnnotated:
+      - 'Composable'
+      - 'Preview'
+  LongParameterList:
+    active: true
+    allowedFunctionParameters: 8
+    allowedConstructorParameters: 8
+    ignoreDefaultParameters: true
+    ignoreDataClasses: true
+    ignoreAnnotated:
+      - 'Composable'
+      - 'Preview'
+  TooManyFunctions:
+    active: true
+    allowedFunctionsPerFile: 20
+    allowedFunctionsPerClass: 20
+    allowedFunctionsPerInterface: 20
+    allowedFunctionsPerObject: 15
+    ignorePrivate: true
+    ignoreOverridden: true
+    ignoreAnnotatedFunctions:
+      - 'Composable'
+      - 'Preview'
+      - 'Test'
+
+naming:
+  FunctionNaming:
+    active: true
+    ignoreAnnotated:
+      - 'Composable'
+      - 'Preview'
+      - 'Test'
+  TopLevelPropertyNaming:
+    active: true
+    constantPattern: '[A-Z][A-Za-z0-9_]*'
+
+style:
+  MagicNumber:
+    active: true
+    excludes:
+      - '**/test/**'
+      - '**/androidTest/**'
+      - '**/ui/theme/**'
+      - '**/presentation/**'
+    ignoreNumbers:
+      - '-1'
+      - '0'
+      - '1'
+      - '2'
+    ignoreHashCodeFunction: true
+    ignorePropertyDeclaration: true
+    ignoreConstantDeclaration: true
+    ignoreCompanionObjectPropertyDeclaration: true
+    ignoreEnums: true
+    ignoreRanges: true
+  MaxLineLength:
+    active: false # Owned by ktlint (.editorconfig)
+  UnusedPrivateFunction:
+    active: true
+    ignoreAnnotated:
+      - 'Preview'
+  WildcardImport:
+    active: false # Owned by ktlint (.editorconfig)
+  ReturnCount:
+    active: true
+    max: 4
+    excludeGuardClauses: true
+
+Compose:
+  CompositionLocalAllowlist:
+    active: true
+    allowedCompositionLocals: LocalSeshatExtendedColors

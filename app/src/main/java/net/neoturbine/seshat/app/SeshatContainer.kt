@@ -33,7 +33,9 @@ import net.neoturbine.seshat.presentation.settings.SettingsViewModel
  * from the Presentation layer so Presentation depends exclusively on Domain ports and use cases.
  * Local `RoomTaskRepository` remains intact in the Data layer for potential future local/Org-mode adapters.
  */
-class SeshatContainer(context: Context) {
+class SeshatContainer(
+    context: Context,
+) {
     private val appContext = context.applicationContext
 
     val clockProvider: ClockProvider = SystemClockProvider()
@@ -70,13 +72,15 @@ class SeshatContainer(context: Context) {
      * Authenticated per-user dependency scope created inside `key(uid)` so switching accounts
      * or signing out cleanly tears down old Firestore listeners and ViewModel factories.
      */
-    inner class UserSessionScope(val userId: String) {
+    inner class UserSessionScope(
+        val userId: String,
+    ) {
         val taskRepository: TaskRepository by lazy {
             FirestoreTaskRepository(
                 db = firestore,
                 clockProvider = clockProvider,
                 connectivityRepository = connectivityRepository,
-                scopedUserId = userId
+                scopedUserId = userId,
             )
         }
 
@@ -84,7 +88,7 @@ class SeshatContainer(context: Context) {
             ExecuteMonthlyReflectionUseCase(
                 taskRepository = taskRepository,
                 buildRolloverQueueUseCase = buildRolloverQueueUseCase,
-                clockProvider = clockProvider
+                clockProvider = clockProvider,
             )
         }
 
@@ -100,7 +104,7 @@ class SeshatContainer(context: Context) {
                         buildMonthFeedUseCase = buildMonthFeedUseCase,
                         clockProvider = clockProvider,
                         connectivityRepository = connectivityRepository,
-                        dispatcherProvider = dispatcherProvider
+                        dispatcherProvider = dispatcherProvider,
                     ) as T
                 }
             }
@@ -116,7 +120,7 @@ class SeshatContainer(context: Context) {
                         taskRepository = taskRepository,
                         buildRolloverQueueUseCase = buildRolloverQueueUseCase,
                         executeMonthlyReflectionUseCase = executeMonthlyReflectionUseCase,
-                        clockProvider = clockProvider
+                        clockProvider = clockProvider,
                     ) as T
                 }
             }
@@ -132,7 +136,7 @@ class SeshatContainer(context: Context) {
                         taskRepository = taskRepository,
                         buildArchiveUseCase = buildArchiveUseCase,
                         clockProvider = clockProvider,
-                        dispatcherProvider = dispatcherProvider
+                        dispatcherProvider = dispatcherProvider,
                     ) as T
                 }
             }
@@ -147,7 +151,7 @@ class SeshatContainer(context: Context) {
                     return SettingsViewModel(
                         preferencesRepository = preferencesRepository,
                         authSessionRepository = authSessionRepository,
-                        connectivityRepository = connectivityRepository
+                        connectivityRepository = connectivityRepository,
                     ) as T
                 }
             }

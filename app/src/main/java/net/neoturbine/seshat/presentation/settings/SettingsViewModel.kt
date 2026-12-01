@@ -18,34 +18,35 @@ import net.neoturbine.seshat.domain.port.JournalPreferencesRepository
 class SettingsViewModel(
     private val preferencesRepository: JournalPreferencesRepository,
     private val authSessionRepository: AuthSessionRepository? = null,
-    private val connectivityRepository: ConnectivityRepository? = null
+    private val connectivityRepository: ConnectivityRepository? = null,
 ) : ViewModel() {
-
     private val accountFlow: Flow<UserAccount?> =
         authSessionRepository?.observeSignedInAccount() ?: flowOf(null)
 
     private val offlineFlow: Flow<Boolean> =
         connectivityRepository?.observeIsOffline() ?: flowOf(false)
 
-    val uiState: StateFlow<SettingsUiState> = combine(
-        preferencesRepository.observeDisplayPreferences(),
-        accountFlow,
-        offlineFlow
-    ) { displayPreferences, account, isOffline ->
-        SettingsUiState(
-            displayPreferences = displayPreferences,
-            userAccount = account,
-            isOffline = isOffline,
-            isLoading = false
+    val uiState: StateFlow<SettingsUiState> =
+        combine(
+            preferencesRepository.observeDisplayPreferences(),
+            accountFlow,
+            offlineFlow,
+        ) { displayPreferences, account, isOffline ->
+            SettingsUiState(
+                displayPreferences = displayPreferences,
+                userAccount = account,
+                isOffline = isOffline,
+                isLoading = false,
+            )
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue =
+                SettingsUiState(
+                    userAccount = authSessionRepository?.currentAccount(),
+                    isOffline = connectivityRepository?.isCurrentlyOffline() ?: false,
+                ),
         )
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = SettingsUiState(
-            userAccount = authSessionRepository?.currentAccount(),
-            isOffline = connectivityRepository?.isCurrentlyOffline() ?: false
-        )
-    )
 
     fun onIntent(intent: SettingsIntent) {
         when (intent) {

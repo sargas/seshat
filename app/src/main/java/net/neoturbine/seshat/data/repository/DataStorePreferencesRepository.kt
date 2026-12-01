@@ -22,43 +22,45 @@ import java.time.YearMonth
 private val Context.seshatDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "seshat_preferences",
     // Appearance preferences are non-destructive UI settings; reset cleanly to defaults if corrupted.
-    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() }
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
 )
 
 class DataStorePreferencesRepository(
-    private val dataStore: DataStore<Preferences>
+    private val dataStore: DataStore<Preferences>,
 ) : JournalPreferencesRepository {
-
     constructor(context: Context) : this(
-        dataStore = context.applicationContext.seshatDataStore
+        dataStore = context.applicationContext.seshatDataStore,
     )
 
-    private val safePreferencesFlow: Flow<Preferences> = dataStore.data
-        .catch { exception ->
-            if (exception is IOException) {
-                emit(emptyPreferences())
-            } else {
-                throw exception
+    private val safePreferencesFlow: Flow<Preferences> =
+        dataStore.data
+            .catch { exception ->
+                if (exception is IOException) {
+                    emit(emptyPreferences())
+                } else {
+                    throw exception
+                }
             }
-        }
 
     /**
      * One-time read helper used by Room's `journal_meta` table to seamlessly migrate the
      * active rolling month from v1 DataStore installs without losing rollover state.
      */
     suspend fun readLegacyActiveYearMonth(): YearMonth? =
-        safePreferencesFlow.first()[LEGACY_ACTIVE_YEAR_MONTH_KEY]
+        safePreferencesFlow
+            .first()[LEGACY_ACTIVE_YEAR_MONTH_KEY]
             ?.let { raw -> runCatching { YearMonth.parse(raw) }.getOrNull() }
 
     override fun observeDisplayPreferences(): Flow<DisplayPreferences> =
         safePreferencesFlow.map { preferences ->
-            val theme = preferences[THEME_PREFERENCE_KEY]
-                ?.let { raw -> runCatching { ThemePreference.valueOf(raw) }.getOrNull() }
-                ?: ThemePreference.SYSTEM
+            val theme =
+                preferences[THEME_PREFERENCE_KEY]
+                    ?.let { raw -> runCatching { ThemePreference.valueOf(raw) }.getOrNull() }
+                    ?: ThemePreference.SYSTEM
             val dynamicColor = preferences[DYNAMIC_COLOR_KEY] ?: false
             DisplayPreferences(
                 themePreference = theme,
-                dynamicColor = dynamicColor
+                dynamicColor = dynamicColor,
             )
         }
 

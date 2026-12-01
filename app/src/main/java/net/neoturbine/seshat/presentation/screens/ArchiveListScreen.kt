@@ -46,32 +46,35 @@ fun ArchiveListScreen(
     uiState: ArchiveUiState,
     onSelectMonth: (YearMonth) -> Unit,
     onNavigateBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
 
     Column(
-        modifier = modifier
-            .fillMaxSize()
-            .widthIn(max = 640.dp)
-            .testTag("archive_list_screen")
+        modifier =
+            modifier
+                .fillMaxSize()
+                .widthIn(max = 640.dp)
+                .testTag("archive_list_screen"),
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 8.dp, end = 20.dp, top = 12.dp, bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 8.dp, end = 20.dp, top = 12.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(
                 onClick = onNavigateBack,
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("archive_back_button")
+                modifier =
+                    Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("archive_back_button"),
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
                     contentDescription = stringResource(R.string.archive_back_cd),
-                    tint = colorScheme.onSurface
+                    tint = colorScheme.onSurface,
                 )
             }
 
@@ -81,30 +84,30 @@ fun ArchiveListScreen(
                 Text(
                     text = stringResource(R.string.archive_title),
                     style = MaterialTheme.typography.headlineMedium,
-                    color = colorScheme.onSurface
+                    color = colorScheme.onSurface,
                 )
                 Text(
                     text = stringResource(R.string.archive_subtitle),
                     style = MaterialTheme.typography.labelMedium,
-                    color = colorScheme.onSurfaceVariant
+                    color = colorScheme.onSurfaceVariant,
                 )
             }
         }
 
         HorizontalDivider(
             thickness = 0.75.dp,
-            color = colorScheme.outlineVariant.copy(alpha = 0.6f)
+            color = colorScheme.outlineVariant.copy(alpha = 0.6f),
         )
 
         when {
             uiState.isLoadingList -> {
                 Box(
                     modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
+                    contentAlignment = Alignment.Center,
                 ) {
                     CircularProgressIndicator(
                         color = colorScheme.primary,
-                        strokeWidth = 2.dp
+                        strokeWidth = 2.dp,
                     )
                 }
             }
@@ -113,31 +116,33 @@ fun ArchiveListScreen(
                 EmptyJournalState(
                     title = stringResource(R.string.archive_empty_title),
                     body = stringResource(R.string.archive_empty_body),
-                    modifier = Modifier.testTag("archive_empty_state")
+                    modifier = Modifier.testTag("archive_empty_state"),
                 )
             }
 
             else -> {
                 LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .testTag("archive_month_list"),
-                    contentPadding = PaddingValues(
-                        start = 20.dp,
-                        end = 20.dp,
-                        top = 16.dp,
-                        bottom = 32.dp
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .testTag("archive_month_list"),
+                    contentPadding =
+                        PaddingValues(
+                            start = 20.dp,
+                            end = 20.dp,
+                            top = 16.dp,
+                            bottom = 32.dp,
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     items(
                         items = uiState.closedMonths,
                         key = { summary -> "archive_summary_${summary.yearMonth}" },
-                        contentType = { "archive_summary" }
+                        contentType = { "archive_summary" },
                     ) { summary ->
                         ArchivedMonthCard(
                             summary = summary,
-                            onClick = { onSelectMonth(summary.yearMonth) }
+                            onClick = { onSelectMonth(summary.yearMonth) },
                         )
                     }
                 }
@@ -150,48 +155,52 @@ fun ArchiveListScreen(
 private fun ArchivedMonthCard(
     summary: ArchivedMonthSummary,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val monthTitle = remember(summary.yearMonth) {
-        formatMonthHeader(summary.yearMonth)
-    }
+    val monthTitle =
+        remember(summary.yearMonth) {
+            formatMonthHeader(summary.yearMonth)
+        }
 
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(14.dp),
         color = colorScheme.surfaceContainerLow,
         border = BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.75f)),
-        modifier = modifier
-            .fillMaxWidth()
-            .minimumInteractiveComponentSize()
-            .testTag("archive_month_card_${summary.yearMonth}")
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .minimumInteractiveComponentSize()
+                .testTag("archive_month_card_${summary.yearMonth}"),
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 16.dp),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 16.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
                     text = monthTitle,
                     style = MaterialTheme.typography.titleLarge,
-                    color = colorScheme.onSurface
+                    color = colorScheme.onSurface,
                 )
                 Text(
-                    text = stringResource(
-                        R.string.archive_summary_counts,
-                        summary.doneCount,
-                        summary.migratedCount,
-                        summary.crossedOutCount
-                    ),
+                    text =
+                        stringResource(
+                            R.string.archive_summary_counts,
+                            summary.doneCount,
+                            summary.migratedCount,
+                            summary.crossedOutCount,
+                        ),
                     style = MaterialTheme.typography.labelSmall,
-                    color = colorScheme.onSurfaceVariant
+                    color = colorScheme.onSurfaceVariant,
                 )
             }
 
@@ -199,7 +208,7 @@ private fun ArchivedMonthCard(
                 imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
                 contentDescription = null,
                 tint = colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(22.dp)
+                modifier = Modifier.size(22.dp),
             )
         }
     }

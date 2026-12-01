@@ -25,7 +25,10 @@ interface TaskDao {
     suspend fun upsertJournalMeta(meta: JournalMetaEntity)
 
     @Transaction
-    suspend fun setLastDailyReflectionDate(date: String?, fallbackActiveMonth: String) {
+    suspend fun setLastDailyReflectionDate(
+        date: String?,
+        fallbackActiveMonth: String,
+    ) {
         val existing = getJournalMeta()
         if (existing != null) {
             upsertJournalMeta(existing.copy(lastDailyReflectionDate = date))
@@ -33,8 +36,8 @@ interface TaskDao {
             upsertJournalMeta(
                 JournalMetaEntity(
                     activeYearMonth = fallbackActiveMonth,
-                    lastDailyReflectionDate = date
-                )
+                    lastDailyReflectionDate = date,
+                ),
             )
         }
     }
@@ -47,7 +50,7 @@ interface TaskDao {
         SELECT * FROM tasks
         WHERE active_month >= :activeMonth AND status != 'MIGRATED'
         ORDER BY logged_date DESC, created_at DESC, sort_order DESC
-        """
+        """,
     )
     fun observeActiveMonthTasks(activeMonth: String): Flow<List<TaskEntity>>
 
@@ -56,7 +59,7 @@ interface TaskDao {
         SELECT * FROM tasks
         WHERE active_month >= :activeMonth AND status != 'MIGRATED'
         ORDER BY logged_date DESC, created_at DESC, sort_order DESC
-        """
+        """,
     )
     suspend fun getActiveMonthTasks(activeMonth: String): List<TaskEntity>
 
@@ -65,7 +68,7 @@ interface TaskDao {
         SELECT * FROM tasks
         WHERE active_month < :beforeMonth AND status = 'OPEN'
         ORDER BY logged_date ASC, created_at ASC, sort_order ASC
-        """
+        """,
     )
     suspend fun getOpenTasksBeforeMonth(beforeMonth: String): List<TaskEntity>
 
@@ -91,7 +94,7 @@ interface TaskDao {
         targetMonth: String,
         updatedClosingTasks: List<TaskEntity>,
         insertedTargetTasks: List<TaskEntity>,
-        dailyReflectionDate: String
+        dailyReflectionDate: String,
     ) {
         if (updatedClosingTasks.isNotEmpty()) {
             upsertTasks(updatedClosingTasks)
@@ -102,8 +105,8 @@ interface TaskDao {
         upsertJournalMeta(
             JournalMetaEntity(
                 activeYearMonth = targetMonth,
-                lastDailyReflectionDate = dailyReflectionDate
-            )
+                lastDailyReflectionDate = dailyReflectionDate,
+            ),
         )
     }
 
@@ -112,7 +115,7 @@ interface TaskDao {
         SELECT * FROM tasks
         WHERE active_month < :beforeMonth
         ORDER BY active_month DESC, logged_date ASC, created_at ASC, sort_order ASC
-        """
+        """,
     )
     fun observeClosedMonthsTasks(beforeMonth: String): Flow<List<TaskEntity>>
 
@@ -121,7 +124,7 @@ interface TaskDao {
         SELECT * FROM tasks
         WHERE active_month = :yearMonth
         ORDER BY logged_date ASC, created_at ASC, sort_order ASC
-        """
+        """,
     )
     fun observeAllTasksForMonth(yearMonth: String): Flow<List<TaskEntity>>
 

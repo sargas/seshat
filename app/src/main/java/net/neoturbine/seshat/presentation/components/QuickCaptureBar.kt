@@ -34,7 +34,7 @@ fun QuickCaptureBar(
     value: String,
     onValueChange: (String) -> Unit,
     onSubmit: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val canSubmit = value.trim().isNotEmpty()
     val colorScheme = MaterialTheme.colorScheme
@@ -43,81 +43,91 @@ fun QuickCaptureBar(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
         color = colorScheme.surfaceContainerLow,
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (canSubmit) {
-                colorScheme.primary.copy(alpha = 0.45f)
-            } else {
-                colorScheme.outlineVariant
-            }
-        )
+        border =
+            BorderStroke(
+                width = 1.dp,
+                color =
+                    if (canSubmit) {
+                        colorScheme.primary.copy(alpha = 0.45f)
+                    } else {
+                        colorScheme.outlineVariant
+                    },
+            ),
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = "•",
                 style = MaterialTheme.typography.titleLarge,
-                color = if (canSubmit) {
-                    colorScheme.primary
-                } else {
-                    colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
-                },
-                modifier = Modifier.padding(end = 12.dp)
+                color =
+                    if (canSubmit) {
+                        colorScheme.primary
+                    } else {
+                        colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                    },
+                modifier = Modifier.padding(end = 12.dp),
             )
 
             BasicTextField(
                 value = value,
                 onValueChange = { next -> onValueChange(next.take(Task.MAX_TITLE_LENGTH)) },
                 singleLine = true,
-                textStyle = MaterialTheme.typography.bodyLarge.copy(
-                    color = colorScheme.onSurface
-                ),
+                textStyle =
+                    MaterialTheme.typography.bodyLarge.copy(
+                        color = colorScheme.onSurface,
+                    ),
                 cursorBrush = SolidColor(colorScheme.primary),
-                keyboardOptions = KeyboardOptions(
-                    capitalization = KeyboardCapitalization.Sentences,
-                    imeAction = ImeAction.Done
-                ),
-                keyboardActions = KeyboardActions(
-                    onDone = {
-                        if (canSubmit) onSubmit()
-                    }
-                ),
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(vertical = 12.dp)
-                    .testTag("quick_capture_input"),
+                keyboardOptions =
+                    KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Sentences,
+                        imeAction = ImeAction.Done,
+                    ),
+                keyboardActions =
+                    KeyboardActions(
+                        onDone = {
+                            if (canSubmit) onSubmit()
+                        },
+                    ),
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .padding(vertical = 12.dp)
+                        .testTag("quick_capture_input"),
                 decorationBox = { innerTextField ->
                     if (value.isEmpty()) {
                         Text(
                             text = stringResource(R.string.quick_capture_placeholder),
                             style = MaterialTheme.typography.bodyLarge,
-                            color = colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+                            color = colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
                         )
                     }
                     innerTextField()
-                }
+                },
             )
 
             IconButton(
                 onClick = onSubmit,
                 enabled = canSubmit,
-                modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag("quick_capture_submit_button")
+                modifier =
+                    Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("quick_capture_submit_button"),
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                     contentDescription = stringResource(R.string.quick_capture_submit_cd),
-                    tint = if (canSubmit) {
-                        colorScheme.primary
-                    } else {
-                        colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
-                    },
-                    modifier = Modifier.size(20.dp)
+                    tint =
+                        if (canSubmit) {
+                            colorScheme.primary
+                        } else {
+                            colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                        },
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }

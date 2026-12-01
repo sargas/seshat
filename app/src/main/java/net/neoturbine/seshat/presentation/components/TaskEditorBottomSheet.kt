@@ -54,13 +54,14 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private val SheetDateFormatter = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.getDefault())
-private val TargetChipDateFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.getDefault())
+private val SheetDateFormatter = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy")
+private val TargetChipDateFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy")
 
-private val NullableLocalDateSaver: Saver<LocalDate?, String> = Saver(
-    save = { date -> date?.toString().orEmpty() },
-    restore = { raw -> raw.takeIf { it.isNotEmpty() }?.let { runCatching { LocalDate.parse(it) }.getOrNull() } }
-)
+private val NullableLocalDateSaver: Saver<LocalDate?, String> =
+    Saver(
+        save = { date -> date?.toString().orEmpty() },
+        restore = { raw -> raw.takeIf { it.isNotEmpty() }?.let { runCatching { LocalDate.parse(it) }.getOrNull() } },
+    )
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -69,7 +70,7 @@ fun TaskEditorBottomSheet(
     onDismiss: () -> Unit,
     onSave: (newTitle: String, targetDate: LocalDate?) -> Unit,
     onToggleCrossOut: () -> Unit,
-    onDelete: () -> Unit
+    onDelete: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var titleDraft by rememberSaveable(task.id) { mutableStateOf(task.title) }
@@ -80,38 +81,41 @@ fun TaskEditorBottomSheet(
 
     val canSave = titleDraft.trim().isNotEmpty()
     val colorScheme = MaterialTheme.colorScheme
-    val loggedDateLabel = remember(task.loggedDate) {
-        task.loggedDate.format(SheetDateFormatter)
-    }
+    val locale = Locale.getDefault()
+    val loggedDateLabel =
+        remember(task.loggedDate, locale) {
+            task.loggedDate.format(SheetDateFormatter.withLocale(locale))
+        }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = colorScheme.surfaceContainerLow,
-        contentColor = colorScheme.onSurface
+        contentColor = colorScheme.onSurface,
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp)
-                .navigationBarsPadding()
-                .imePadding()
-                .padding(bottom = 24.dp)
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp)
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .padding(bottom = 24.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = stringResource(R.string.editor_sheet_title),
                     style = MaterialTheme.typography.titleLarge,
-                    color = colorScheme.onSurface
+                    color = colorScheme.onSurface,
                 )
                 Text(
                     text = stringResource(R.string.editor_logged_on, loggedDateLabel),
                     style = MaterialTheme.typography.labelSmall,
-                    color = colorScheme.onSurfaceVariant
+                    color = colorScheme.onSurfaceVariant,
                 )
             }
 
@@ -125,9 +129,10 @@ fun TaskEditorBottomSheet(
                 minLines = 2,
                 maxLines = 5,
                 shape = RoundedCornerShape(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("editor_title_input")
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .testTag("editor_title_input"),
             )
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -136,39 +141,41 @@ fun TaskEditorBottomSheet(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Surface(
                     onClick = { showDatePicker = true },
                     shape = RoundedCornerShape(10.dp),
-                    color = if (targetDateDraft != null) {
-                        colorScheme.surfaceContainer
-                    } else {
-                        colorScheme.surface
-                    },
+                    color =
+                        if (targetDateDraft != null) {
+                            colorScheme.surfaceContainer
+                        } else {
+                            colorScheme.surface
+                        },
                     border = BorderStroke(1.dp, colorScheme.outlineVariant),
-                    modifier = Modifier.testTag("editor_target_date_button")
+                    modifier = Modifier.testTag("editor_target_date_button"),
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Icon(
                             imageVector = ImageVector.vectorResource(R.drawable.ic_calendar_today),
                             contentDescription = null,
                             tint = colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp)
+                            modifier = Modifier.size(16.dp),
                         )
                         Text(
-                            text = targetDateDraft?.let { date ->
-                                stringResource(
-                                    R.string.target_date_pill,
-                                    date.format(TargetChipDateFormatter)
-                                )
-                            } ?: stringResource(R.string.target_date_add),
+                            text =
+                                targetDateDraft?.let { date ->
+                                    stringResource(
+                                        R.string.target_date_pill,
+                                        date.format(TargetChipDateFormatter.withLocale(locale)),
+                                    )
+                                } ?: stringResource(R.string.target_date_add),
                             style = MaterialTheme.typography.labelMedium,
-                            color = colorScheme.onSurface
+                            color = colorScheme.onSurface,
                         )
                     }
                 }
@@ -176,13 +183,13 @@ fun TaskEditorBottomSheet(
                 if (targetDateDraft != null) {
                     IconButton(
                         onClick = { targetDateDraft = null },
-                        modifier = Modifier.testTag("editor_clear_date_button")
+                        modifier = Modifier.testTag("editor_clear_date_button"),
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Close,
                             contentDescription = stringResource(R.string.action_clear_date),
                             tint = colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(18.dp),
                         )
                     }
                 }
@@ -195,30 +202,33 @@ fun TaskEditorBottomSheet(
             // Secondary lifecycle actions (Cross Out / Restore & Delete)
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 val isCrossedOut = task.status == TaskStatus.CROSSED_OUT
                 OutlinedButton(
                     onClick = onToggleCrossOut,
                     shape = RoundedCornerShape(10.dp),
                     border = BorderStroke(1.dp, colorScheme.outlineVariant),
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("editor_cross_out_button")
+                    modifier =
+                        Modifier
+                            .weight(1f)
+                            .testTag("editor_cross_out_button"),
                 ) {
                     Icon(
-                        imageVector = ImageVector.vectorResource(
-                            if (isCrossedOut) R.drawable.ic_undo else R.drawable.ic_strikethrough
-                        ),
+                        imageVector =
+                            ImageVector.vectorResource(
+                                if (isCrossedOut) R.drawable.ic_undo else R.drawable.ic_strikethrough,
+                            ),
                         contentDescription = null,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(16.dp),
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = stringResource(
-                            if (isCrossedOut) R.string.action_restore else R.string.action_cross_out
-                        ),
-                        style = MaterialTheme.typography.labelLarge
+                        text =
+                            stringResource(
+                                if (isCrossedOut) R.string.action_restore else R.string.action_cross_out,
+                            ),
+                        style = MaterialTheme.typography.labelLarge,
                     )
                 }
 
@@ -226,21 +236,22 @@ fun TaskEditorBottomSheet(
                     onClick = onDelete,
                     shape = RoundedCornerShape(10.dp),
                     border = BorderStroke(1.dp, colorScheme.error.copy(alpha = 0.45f)),
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("editor_delete_button")
+                    modifier =
+                        Modifier
+                            .weight(1f)
+                            .testTag("editor_delete_button"),
                 ) {
                     Icon(
                         imageVector = ImageVector.vectorResource(R.drawable.ic_delete_outline),
                         contentDescription = null,
                         tint = colorScheme.error,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(16.dp),
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = stringResource(R.string.action_delete),
                         style = MaterialTheme.typography.labelLarge,
-                        color = colorScheme.error
+                        color = colorScheme.error,
                     )
                 }
             }
@@ -251,11 +262,11 @@ fun TaskEditorBottomSheet(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 TextButton(
                     onClick = onDismiss,
-                    modifier = Modifier.testTag("editor_cancel_button")
+                    modifier = Modifier.testTag("editor_cancel_button"),
                 ) {
                     Text(stringResource(R.string.action_cancel))
                 }
@@ -264,7 +275,7 @@ fun TaskEditorBottomSheet(
                     onClick = { onSave(titleDraft, targetDateDraft) },
                     enabled = canSave,
                     shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.testTag("editor_save_button")
+                    modifier = Modifier.testTag("editor_save_button"),
                 ) {
                     Text(stringResource(R.string.action_save))
                 }
@@ -273,13 +284,15 @@ fun TaskEditorBottomSheet(
     }
 
     if (showDatePicker) {
-        val initialMillis = targetDateDraft
-            ?.atStartOfDay(ZoneOffset.UTC)
-            ?.toInstant()
-            ?.toEpochMilli()
-        val datePickerState = rememberDatePickerState(
-            initialSelectedDateMillis = initialMillis
-        )
+        val initialMillis =
+            targetDateDraft
+                ?.atStartOfDay(ZoneOffset.UTC)
+                ?.toInstant()
+                ?.toEpochMilli()
+        val datePickerState =
+            rememberDatePickerState(
+                initialSelectedDateMillis = initialMillis,
+            )
 
         DatePickerDialog(
             onDismissRequest = { showDatePicker = false },
@@ -287,14 +300,16 @@ fun TaskEditorBottomSheet(
                 TextButton(
                     onClick = {
                         val selectedMillis = datePickerState.selectedDateMillis
-                        targetDateDraft = selectedMillis?.let { millis ->
-                            Instant.ofEpochMilli(millis)
-                                .atZone(ZoneOffset.UTC)
-                                .toLocalDate()
-                        }
+                        targetDateDraft =
+                            selectedMillis?.let { millis ->
+                                Instant
+                                    .ofEpochMilli(millis)
+                                    .atZone(ZoneOffset.UTC)
+                                    .toLocalDate()
+                            }
                         showDatePicker = false
                     },
-                    modifier = Modifier.testTag("date_picker_confirm_button")
+                    modifier = Modifier.testTag("date_picker_confirm_button"),
                 ) {
                     Text(stringResource(R.string.target_date_picker_confirm))
                 }
@@ -302,11 +317,11 @@ fun TaskEditorBottomSheet(
             dismissButton = {
                 TextButton(
                     onClick = { showDatePicker = false },
-                    modifier = Modifier.testTag("date_picker_cancel_button")
+                    modifier = Modifier.testTag("date_picker_cancel_button"),
                 ) {
                     Text(stringResource(R.string.action_cancel))
                 }
-            }
+            },
         ) {
             DatePicker(state = datePickerState)
         }

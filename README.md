@@ -47,11 +47,12 @@ app/src/main/java/net/neoturbine/seshat/
 
 ## Coding Guidelines
 
-1. **Strict Layer Boundaries (Enforced by Konsist)**:
+1. **Strict Layer Boundaries & Architectural Guardrails (Enforced by Konsist)**:
    - `domain` must stay **100% pure Kotlin** (`kotlin.*`, `java.time.*`, `kotlinx.coroutines.*` only)—never import `android.*`, `androidx.*`, Firebase, Room, DataStore, or Compose.
    - `data` may depend only on `domain` (never `presentation`). Keep Firestore DTOs/builders in `data.remote` and Room entities/DAOs in `data.local`.
-   - `presentation` may depend only on `domain` and `ui.theme` (never `data`, Firebase, Room, or DataStore).
+   - `presentation` may depend only on `domain` and `ui.theme` (never `data`, Firebase, Room, or DataStore). Keep `presentation.components` stateless (no `ViewModel` parameters).
    - Only `app` (Composition Root) wires concrete `data` adapters and Credential Manager auth flows into `presentation` factories.
+   - `ArchitectureKonsistTest` enforces layer boundaries, immutable `domain.model` properties, deterministic `ClockProvider` usage (no `.now()` / `System.currentTimeMillis()` in domain/presentation), 1:1 `UseCase` test coverage, MVI `ViewModel` contracts, stateless components, M3 theme tokens (no hardcoded `Color(0x...)`), Room placement, and zero-trust Firebase/Firestore guards. **Whenever you introduce or change architectural patterns, packages, MVI contracts, or persistence/design/security rules, update `ArchitectureKonsistTest` alongside the change so guardrails stay aligned with the codebase.**
 2. **MVI Unidirectional Data Flow & Lifecycle Hygiene**:
    - Observe a single immutable `StateFlow<UiState>` per screen via `collectAsStateWithLifecycle()`.
    - Model user actions as sealed `Intent` types dispatched through `onIntent(...)`, and emit one-off UI events (Undo snackbars, rollover toasts, storage errors) via `SharedFlow<Effect>` rather than sticky state flags.
@@ -72,13 +73,18 @@ app/src/main/java/net/neoturbine/seshat/
 5. **Modern Android First (Zero Legacy Shims)**:
    - Target modern Pixel Android (`minSdk = 35`, `compileSdk = 36`, `targetSdk = 36`) using native `java.time` and Material You APIs without desugaring or legacy version branches.
    - Keep Gradle dependencies minimal—remove unused dependencies rather than commenting them out.
-6. **Testing & Placeholder Conventions**:
+6. **Formatting, Static Analysis & Lint (Zero-Baseline, Gradle-First)**:
+   - **Formatting (Spotless + ktlint)**: All Kotlin source files and Gradle Kotlin DSL scripts follow `ktlint_official` 4-space style (`.editorconfig`, max 120 chars). Auto-format with `gradle spotlessApply` and verify with `gradle spotlessCheck`.
+   - **Static Analysis (Detekt 2.x + Compose Rules)**: Configured in `config/detekt/detekt.yml` with `io.nlopez.compose.rules:detekt`, `warningsAsErrors = true`, and HTML + SARIF report generation (`app/build/reports/detekt/`).
+   - **Android Lint**: Configured strictly in `app/build.gradle.kts` (`abortOnError = true`, `warningsAsErrors = true`) with HTML + SARIF reports (`app/build/reports/lint-results-debug.*`).
+   - **No Baselines**: Fix violations rather than introducing baseline files or broad suppressions. Run static quality gates via `gradle qualityCheck` (Spotless + Detekt + Android Lint) or the full verification suite via `gradle :app:check` (which adds `:app:testDebugUnitTest` including Konsist).
+7. **Testing & Placeholder Conventions**:
    - **Placeholders & Fakes Only**: Never put real names, emails, personal task text, API keys, or live cloud credentials in tests, screenshot journeys, or CI. Use generic synthetic placeholders (e.g., `Example User`, `example@example.com`, `alice_uid_123` / `bob_uid_456`, synthetic IDs).
    - **Deterministic Time**: Inject `ClockProvider` for all date/time logic (using `MutableTestClock` / `TimeTravelTestHarness` for multi-month UI and screenshot journeys).
-   - **Local Verification**: Run the fast, fully mocked JVM suite via `gradle :app:testDebugUnitTest` (JUnit 4, Konsist, coroutines-test, Room in-memory + Robolectric, Compose UI, and Light/Dark screenshot gallery generation under gitignored `app/build/reports/ui-screenshots/`). Verify `firestore.rules` changes against the local emulator via `firestore.test.js`.
-7. **Documentation & Backlog Convention**:
+   - **Local Verification**: Run `gradle :app:check` for the complete Gradle-orchestrated quality and test suite (Spotless, Detekt + Compose Rules, strict Android Lint, JUnit 4, Konsist, coroutines-test, Room in-memory + Robolectric, Compose UI, and Light/Dark screenshot gallery generation under gitignored `app/build/reports/ui-screenshots/`), or `gradle :app:testDebugUnitTest` for unit/Konsist/Robolectric tests alone. Verify `firestore.rules` changes against the local emulator via `firestore.test.js`.
+8. **Documentation & Backlog Convention**:
    - Until agent instructions and project docs are separated, `README.md` is the shared source of truth referenced by `AGENTS.md`, and all todos live in the single **Backlog** list below.
-8. **Commit Messages (Conventional Commits)**:
+9. **Commit Messages (Conventional Commits)**:
    - Follow [Conventional Commits](https://www.conventionalcommits.org/) (`type(optional-scope): imperative summary`, e.g., `feat(navigation): migrate to type-safe serializable routes`, `perf(journal): offload feed projections to Dispatchers.Default`, `refactor(icons): replace material-icons-extended with local vectors`, `fix(rollover): guard stale cross-month undo`, `test(archive): add malformed route guard test`, `docs: add conventional commit guidelines`, `chore(deps): ...`).
    - Keep the subject line concise, lowercase, imperative, and without a trailing period; explain *why* in the commit body when non-obvious.
 
@@ -89,9 +95,10 @@ app/src/main/java/net/neoturbine/seshat/
 `.github/workflows/ci.yml` runs on every push or pull request to `main` (and via `workflow_dispatch`):
 
 - Generates a disposable debug keystore via `keytool` and a deterministic placeholder `app/google-services.json` on the fly so builds and tests require zero repository secrets.
-- Runs `gradle :app:assembleDebug :app:testDebugUnitTest --rerun --stacktrace`.
+- Runs `gradle :app:assembleDebug :app:check --rerun --stacktrace`, which executes Spotless formatting checks, Detekt + Compose Rules static analysis, strict Android Lint, and the full unit, Konsist, and Robolectric screenshot test suite.
+- **GitHub Code Scanning (SARIF)**: Uploads Android Lint (`android-lint`) and Detekt (`detekt`) SARIF reports via `github/codeql-action/upload-sarif@v4` (non-blocking if Code Scanning is unavailable on the repository).
 - **Live Screenshot Gallery (GitHub Pages, `main` only)**: Deploys the interactive Light/Dark HTML screenshot gallery (theme filter tabs, section jump pills, touch-swipeable lightbox) to GitHub Pages and posts a direct link in the Job Summary.
-- Uploads three workflow artifacts retained for 30 days: **`seshat-ui-screenshots`**, **`seshat-unit-test-report`**, and **`seshat-debug-apk`**.
+- Uploads five workflow artifacts retained for 30 days: **`seshat-ui-screenshots`**, **`seshat-unit-test-report`**, **`seshat-android-lint-report`**, **`seshat-detekt-report`**, and **`seshat-debug-apk`**.
 
 ---
 

@@ -9,12 +9,16 @@ import java.time.YearMonth
  */
 interface ClockProvider {
     fun today(): LocalDate
+
     fun currentYearMonth(): YearMonth
+
     fun now(): Instant
 }
 
 class SystemClockProvider : ClockProvider {
     override fun today(): LocalDate = LocalDate.now()
+
     override fun currentYearMonth(): YearMonth = YearMonth.now()
+
     override fun now(): Instant = Instant.now()
 }

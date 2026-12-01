@@ -19,7 +19,7 @@ data class FirestoreJournalMetaDto(
     val activeYearMonth: String = "",
     val lastDailyReflectionDate: String? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    @ServerTimestamp val updatedAt: Timestamp? = null,
 )
 
 @Keep
@@ -37,7 +37,7 @@ data class FirestoreTaskDto(
     val sortOrder: Long = 0L,
     val clientCreatedAtEpochMillis: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    @ServerTimestamp val updatedAt: Timestamp? = null,
 )
 
 fun FirestoreTaskDto.toDomainOrNull(): Task? {
@@ -45,18 +45,21 @@ fun FirestoreTaskDto.toDomainOrNull(): Task? {
     val parsedLoggedDate = runCatching { LocalDate.parse(loggedDate) }.getOrNull() ?: return null
     val parsedActiveMonth = runCatching { YearMonth.parse(activeMonth) }.getOrNull() ?: return null
     val parsedStatus = TaskStatus.entries.firstOrNull { it.name == status } ?: TaskStatus.OPEN
-    val parsedTargetDate = targetDate
-        ?.takeIf { it.isNotBlank() }
-        ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+    val parsedTargetDate =
+        targetDate
+            ?.takeIf { it.isNotBlank() }
+            ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
     val parsedOriginTaskId = originTaskId?.takeIf { it.isNotBlank() }
-    val parsedResolvedAt = resolvedAtEpochMillis
-        ?.takeIf { it >= 0L }
-        ?.let { Instant.ofEpochMilli(it) }
-    val createdInstant = when {
-        clientCreatedAtEpochMillis > 0L -> Instant.ofEpochMilli(clientCreatedAtEpochMillis)
-        createdAt != null -> createdAt.toDate().toInstant()
-        else -> Instant.EPOCH
-    }
+    val parsedResolvedAt =
+        resolvedAtEpochMillis
+            ?.takeIf { it >= 0L }
+            ?.let { Instant.ofEpochMilli(it) }
+    val createdInstant =
+        when {
+            clientCreatedAtEpochMillis > 0L -> Instant.ofEpochMilli(clientCreatedAtEpochMillis)
+            createdAt != null -> createdAt.toDate().toInstant()
+            else -> Instant.EPOCH
+        }
 
     return Task(
         id = id,
@@ -69,7 +72,7 @@ fun FirestoreTaskDto.toDomainOrNull(): Task? {
         originTaskId = parsedOriginTaskId,
         resolvedAt = parsedResolvedAt,
         createdAt = createdInstant,
-        sortOrder = sortOrder.toInt().coerceAtLeast(0)
+        sortOrder = sortOrder.toInt().coerceAtLeast(0),
     )
 }
 
@@ -81,20 +84,21 @@ fun Task.toFirestoreCreateMap(): Map<String, Any> {
     val safeTitle = title.trim().take(Task.MAX_TITLE_LENGTH)
     require(safeTitle.isNotEmpty()) { "Task title must not be blank" }
 
-    val raw: Map<String, Any?> = mapOf(
-        "title" to safeTitle,
-        "status" to status.name,
-        "loggedDate" to loggedDate.toString(),
-        "activeMonth" to activeMonth.toString(),
-        "targetDate" to targetDate?.toString(),
-        "carryoverCount" to carryoverCount.coerceIn(0, 1000).toLong(),
-        "originTaskId" to originTaskId?.takeIf { it.isNotBlank() },
-        "resolvedAtEpochMillis" to resolvedAt?.toEpochMilli()?.coerceAtLeast(0L),
-        "sortOrder" to sortOrder.coerceIn(0, 1_000_000).toLong(),
-        "clientCreatedAtEpochMillis" to createdAt.toEpochMilli().coerceAtLeast(0L),
-        "createdAt" to FieldValue.serverTimestamp(),
-        "updatedAt" to FieldValue.serverTimestamp()
-    )
+    val raw: Map<String, Any?> =
+        mapOf(
+            "title" to safeTitle,
+            "status" to status.name,
+            "loggedDate" to loggedDate.toString(),
+            "activeMonth" to activeMonth.toString(),
+            "targetDate" to targetDate?.toString(),
+            "carryoverCount" to carryoverCount.coerceIn(0, 1000).toLong(),
+            "originTaskId" to originTaskId?.takeIf { it.isNotBlank() },
+            "resolvedAtEpochMillis" to resolvedAt?.toEpochMilli()?.coerceAtLeast(0L),
+            "sortOrder" to sortOrder.coerceIn(0, 1_000_000).toLong(),
+            "clientCreatedAtEpochMillis" to createdAt.toEpochMilli().coerceAtLeast(0L),
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp(),
+        )
     @Suppress("UNCHECKED_CAST")
     return raw.filterValues { it != null } as Map<String, Any>
 }
@@ -103,17 +107,22 @@ fun Task.toFirestoreCreateMap(): Map<String, Any> {
  * Builds an action-scoped partial update payload matching `firestore.rules` update actions
  * while preserving immutable creation fields (`createdAt`, `loggedDate`, `activeMonth`, etc.).
  */
-fun buildFirestoreTaskUpdateMap(existing: Task, updated: Task): Map<String, Any>? {
+fun buildFirestoreTaskUpdateMap(
+    existing: Task,
+    updated: Task,
+): Map<String, Any>? {
     val statusChanged = updated.status != existing.status || updated.resolvedAt != existing.resolvedAt
-    val detailsChanged = updated.title != existing.title ||
-        updated.targetDate != existing.targetDate ||
-        updated.sortOrder != existing.sortOrder
+    val detailsChanged =
+        updated.title != existing.title ||
+            updated.targetDate != existing.targetDate ||
+            updated.sortOrder != existing.sortOrder
 
     if (statusChanged) {
-        val map = mutableMapOf<String, Any>(
-            "status" to updated.status.name,
-            "updatedAt" to FieldValue.serverTimestamp()
-        )
+        val map =
+            mutableMapOf<String, Any>(
+                "status" to updated.status.name,
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
         if (updated.resolvedAt != null) {
             map["resolvedAtEpochMillis"] = updated.resolvedAt.toEpochMilli().coerceAtLeast(0L)
         } else if (existing.resolvedAt != null) {
@@ -125,11 +134,12 @@ fun buildFirestoreTaskUpdateMap(existing: Task, updated: Task): Map<String, Any>
     if (detailsChanged) {
         val safeTitle = updated.title.trim().take(Task.MAX_TITLE_LENGTH)
         require(safeTitle.isNotEmpty()) { "Task title must not be blank" }
-        val map = mutableMapOf<String, Any>(
-            "title" to safeTitle,
-            "sortOrder" to updated.sortOrder.coerceIn(0, 1_000_000).toLong(),
-            "updatedAt" to FieldValue.serverTimestamp()
-        )
+        val map =
+            mutableMapOf<String, Any>(
+                "title" to safeTitle,
+                "sortOrder" to updated.sortOrder.coerceIn(0, 1_000_000).toLong(),
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
         if (updated.targetDate != null) {
             map["targetDate"] = updated.targetDate.toString()
         } else if (existing.targetDate != null) {
@@ -142,10 +152,11 @@ fun buildFirestoreTaskUpdateMap(existing: Task, updated: Task): Map<String, Any>
 }
 
 fun buildRolloverCloseUpdateMap(closingTask: Task): Map<String, Any> {
-    val map = mutableMapOf<String, Any>(
-        "status" to closingTask.status.name,
-        "updatedAt" to FieldValue.serverTimestamp()
-    )
+    val map =
+        mutableMapOf<String, Any>(
+            "status" to closingTask.status.name,
+            "updatedAt" to FieldValue.serverTimestamp(),
+        )
     val resolvedAt = closingTask.resolvedAt
     if (resolvedAt != null) {
         map["resolvedAtEpochMillis"] = resolvedAt.toEpochMilli().coerceAtLeast(0L)

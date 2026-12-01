@@ -10,10 +10,13 @@ data class ArchiveUiState(
     val selectedMonth: YearMonth? = null,
     val selectedMonthDetail: ArchivedMonthDetail? = null,
     val isLoadingList: Boolean = true,
-    val isLoadingDetail: Boolean = false
+    val isLoadingDetail: Boolean = false,
 )
 
 sealed interface ArchiveIntent {
-    data class SelectMonth(val yearMonth: YearMonth) : ArchiveIntent
+    data class SelectMonth(
+        val yearMonth: YearMonth,
+    ) : ArchiveIntent
+
     data object ClearSelectedMonth : ArchiveIntent
 }

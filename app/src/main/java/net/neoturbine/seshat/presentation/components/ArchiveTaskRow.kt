@@ -36,7 +36,7 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private val ArchiveTargetDateFormatter = DateTimeFormatter.ofPattern("MMM d", Locale.getDefault())
+private val ArchiveTargetDateFormatter = DateTimeFormatter.ofPattern("MMM d")
 
 /**
  * Strictly read-only task row used in the Past Months Archive.
@@ -50,85 +50,92 @@ private val ArchiveTargetDateFormatter = DateTimeFormatter.ofPattern("MMM d", Lo
 @Composable
 fun ArchiveTaskRow(
     task: Task,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val fadedColor = SeshatThemeTokens.extendedColors.resolvedInk
 
-    val textColor = when (task.status) {
-        TaskStatus.OPEN -> colorScheme.onSurface
-        TaskStatus.DONE, TaskStatus.CROSSED_OUT, TaskStatus.MIGRATED -> fadedColor
-    }
+    val textColor =
+        when (task.status) {
+            TaskStatus.OPEN -> colorScheme.onSurface
+            TaskStatus.DONE, TaskStatus.CROSSED_OUT, TaskStatus.MIGRATED -> fadedColor
+        }
 
-    val glyphChar = when (task.status) {
-        TaskStatus.DONE -> "x"
-        TaskStatus.MIGRATED -> ">"
-        TaskStatus.OPEN, TaskStatus.CROSSED_OUT -> "•"
-    }
+    val glyphChar =
+        when (task.status) {
+            TaskStatus.DONE -> "x"
+            TaskStatus.MIGRATED -> ">"
+            TaskStatus.OPEN, TaskStatus.CROSSED_OUT -> "•"
+        }
 
-    val textDecoration = when (task.status) {
-        TaskStatus.DONE, TaskStatus.CROSSED_OUT -> TextDecoration.LineThrough
-        TaskStatus.MIGRATED, TaskStatus.OPEN -> TextDecoration.None
-    }
+    val textDecoration =
+        when (task.status) {
+            TaskStatus.DONE, TaskStatus.CROSSED_OUT -> TextDecoration.LineThrough
+            TaskStatus.MIGRATED, TaskStatus.OPEN -> TextDecoration.None
+        }
 
-    val rowDescription = when (task.status) {
-        TaskStatus.DONE -> stringResource(R.string.archive_task_done_cd, task.title)
-        TaskStatus.CROSSED_OUT -> stringResource(R.string.archive_task_crossed_out_cd, task.title)
-        TaskStatus.MIGRATED -> stringResource(R.string.archive_task_migrated_cd, task.title)
-        TaskStatus.OPEN -> stringResource(R.string.archive_task_open_cd, task.title)
-    }
+    val rowDescription =
+        when (task.status) {
+            TaskStatus.DONE -> stringResource(R.string.archive_task_done_cd, task.title)
+            TaskStatus.CROSSED_OUT -> stringResource(R.string.archive_task_crossed_out_cd, task.title)
+            TaskStatus.MIGRATED -> stringResource(R.string.archive_task_migrated_cd, task.title)
+            TaskStatus.OPEN -> stringResource(R.string.archive_task_open_cd, task.title)
+        }
 
     val useMonoGlyph = task.status == TaskStatus.DONE || task.status == TaskStatus.MIGRATED
 
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .semantics(mergeDescendants = true) {
-                contentDescription = rowDescription
-            }
-            .padding(horizontal = 4.dp, vertical = 4.dp)
-            .testTag("archive_task_row_${task.id}"),
-        verticalAlignment = Alignment.Top
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .semantics(mergeDescendants = true) {
+                    contentDescription = rowDescription
+                }.padding(horizontal = 4.dp, vertical = 4.dp)
+                .testTag("archive_task_row_${task.id}"),
+        verticalAlignment = Alignment.Top,
     ) {
         Box(
             modifier = Modifier.size(width = 40.dp, height = 40.dp),
-            contentAlignment = Alignment.Center
+            contentAlignment = Alignment.Center,
         ) {
             Text(
                 text = glyphChar,
                 color = textColor,
-                fontFamily = if (useMonoGlyph) {
-                    JetBrainsMonoFontFamily
-                } else {
-                    MaterialTheme.typography.bodyLarge.fontFamily
-                },
+                fontFamily =
+                    if (useMonoGlyph) {
+                        JetBrainsMonoFontFamily
+                    } else {
+                        MaterialTheme.typography.bodyLarge.fontFamily
+                    },
                 fontSize = if (useMonoGlyph) 16.sp else 20.sp,
                 fontWeight = if (useMonoGlyph) FontWeight.Medium else FontWeight.SemiBold,
-                modifier = Modifier.testTag("archive_task_glyph_${task.id}")
+                modifier = Modifier.testTag("archive_task_glyph_${task.id}"),
             )
         }
 
         Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(top = 8.dp, bottom = 8.dp, end = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+            modifier =
+                Modifier
+                    .weight(1f)
+                    .padding(top = 8.dp, bottom = 8.dp, end = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Text(
                 text = task.title,
-                style = MaterialTheme.typography.bodyLarge.copy(
-                    fontWeight = if (task.isOpen) FontWeight.Medium else FontWeight.Normal,
-                    textDecoration = textDecoration
-                ),
+                style =
+                    MaterialTheme.typography.bodyLarge.copy(
+                        fontWeight = if (task.isOpen) FontWeight.Medium else FontWeight.Normal,
+                        textDecoration = textDecoration,
+                    ),
                 color = textColor,
-                modifier = Modifier.testTag("archive_task_title_${task.id}")
+                modifier = Modifier.testTag("archive_task_title_${task.id}"),
             )
 
             val hasMetadata = task.targetDate != null || task.carryoverCount >= 1
             if (hasMetadata) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     task.targetDate?.let { targetDate ->
                         ArchiveTargetDatePill(targetDate = targetDate)
@@ -145,18 +152,22 @@ fun ArchiveTaskRow(
 @Composable
 private fun ArchiveTargetDatePill(targetDate: LocalDate) {
     val extendedColors = SeshatThemeTokens.extendedColors
-    val formatted = remember(targetDate) { targetDate.format(ArchiveTargetDateFormatter) }
+    val locale = Locale.getDefault()
+    val formatted =
+        remember(targetDate, locale) {
+            targetDate.format(ArchiveTargetDateFormatter.withLocale(locale))
+        }
 
     Surface(
         shape = RoundedCornerShape(6.dp),
         color = Color.Transparent,
-        border = BorderStroke(1.dp, extendedColors.resolvedOutline)
+        border = BorderStroke(1.dp, extendedColors.resolvedOutline),
     ) {
         Text(
             text = stringResource(R.string.target_date_pill, formatted),
             style = MaterialTheme.typography.labelSmall,
             color = extendedColors.resolvedInk,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
         )
     }
 }
@@ -164,21 +175,22 @@ private fun ArchiveTargetDatePill(targetDate: LocalDate) {
 @Composable
 private fun ArchiveCarryoverPill(carryoverCount: Int) {
     val extendedColors = SeshatThemeTokens.extendedColors
-    val label = if (carryoverCount == 1) {
-        stringResource(R.string.carryover_badge_singular)
-    } else {
-        stringResource(R.string.carryover_badge_plural, carryoverCount)
-    }
+    val label =
+        if (carryoverCount == 1) {
+            stringResource(R.string.carryover_badge_singular)
+        } else {
+            stringResource(R.string.carryover_badge_plural, carryoverCount)
+        }
 
     Surface(
         shape = RoundedCornerShape(6.dp),
-        color = extendedColors.resolvedContainer
+        color = extendedColors.resolvedContainer,
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
             color = extendedColors.resolvedInk,
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp)
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
         )
     }
 }

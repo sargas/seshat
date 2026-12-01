@@ -10,7 +10,7 @@ data class ArchivedMonthSummary(
     val doneCount: Int,
     val migratedCount: Int,
     val crossedOutCount: Int,
-    val totalCount: Int
+    val totalCount: Int,
 )
 
 /**
@@ -20,7 +20,7 @@ data class ArchivedMonthSummary(
 data class ArchivedMonthDetail(
     val yearMonth: YearMonth,
     val monthlySpread: List<Task>,
-    val dailyLogs: List<DailyLogSection>
+    val dailyLogs: List<DailyLogSection>,
 ) {
     val isEmpty: Boolean
         get() = monthlySpread.isEmpty() && dailyLogs.isEmpty()

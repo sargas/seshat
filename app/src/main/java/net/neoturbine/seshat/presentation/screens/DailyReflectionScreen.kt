@@ -39,101 +39,107 @@ fun DailyReflectionScreen(
     onIntent: (JournalIntent) -> Unit,
     onOpenArchive: () -> Unit,
     onOpenSettings: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
-    val monthTitle = remember(uiState.activeYearMonth) {
-        formatMonthHeader(uiState.activeYearMonth)
-    }
+    val monthTitle =
+        remember(uiState.activeYearMonth) {
+            formatMonthHeader(uiState.activeYearMonth)
+        }
     val colorScheme = MaterialTheme.colorScheme
 
     Column(
-        modifier = modifier
-            .fillMaxSize()
-            .widthIn(max = 640.dp)
-            .testTag("reflection_screen")
+        modifier =
+            modifier
+                .fillMaxSize()
+                .widthIn(max = 640.dp)
+                .testTag("reflection_screen"),
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 10.dp),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
                     text = monthTitle,
                     style = MaterialTheme.typography.headlineMedium,
-                    color = colorScheme.onSurface
+                    color = colorScheme.onSurface,
                 )
                 Text(
                     text = stringResource(R.string.reflection_subtitle),
                     style = MaterialTheme.typography.labelMedium,
-                    color = colorScheme.onSurfaceVariant
+                    color = colorScheme.onSurfaceVariant,
                 )
             }
 
             JournalHeaderOverflowMenu(
                 onOpenArchive = onOpenArchive,
-                onOpenSettings = onOpenSettings
+                onOpenSettings = onOpenSettings,
             )
         }
 
         // Subtle offline-only indicator (never shown on routine online edits)
         OfflineIndicatorPill(
             isOffline = uiState.isOffline,
-            modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp)
+            modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp),
         )
 
         if (!uiState.isLoading && uiState.reflectionFeed.isEmpty) {
             EmptyJournalState(
                 title = stringResource(R.string.empty_reflection_title),
                 body = stringResource(R.string.empty_reflection_body),
-                modifier = Modifier.testTag("reflection_empty_state")
+                modifier = Modifier.testTag("reflection_empty_state"),
             )
         } else {
             LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .testTag("reflection_list"),
-                contentPadding = PaddingValues(
-                    start = 16.dp,
-                    end = 16.dp,
-                    top = 4.dp,
-                    bottom = 32.dp
-                )
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .testTag("reflection_list"),
+                contentPadding =
+                    PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = 4.dp,
+                        bottom = 32.dp,
+                    ),
             ) {
                 // Opens strictly at the top of Monthly Spread (carried-over items)
                 if (uiState.reflectionFeed.monthlySpread.isNotEmpty()) {
                     item(
                         key = "reflection_monthly_spread_header",
-                        contentType = "monthly_spread_header"
+                        contentType = "monthly_spread_header",
                     ) {
                         MonthlySpreadHeader(
                             itemCount = uiState.reflectionFeed.monthlySpread.size,
-                            modifier = Modifier
-                                .padding(horizontal = 4.dp)
-                                .testTag("reflection_monthly_spread_header")
-                                .animateItem()
+                            modifier =
+                                Modifier
+                                    .padding(horizontal = 4.dp)
+                                    .testTag("reflection_monthly_spread_header")
+                                    .animateItem(),
                         )
                     }
                     items(
                         items = uiState.reflectionFeed.monthlySpread,
                         key = { task -> "reflection_spread_${task.id}" },
-                        contentType = { "task_row" }
+                        contentType = { "task_row" },
                     ) { task ->
                         TaskRow(
                             task = task,
                             today = uiState.today,
-                            onToggleDone = { onIntent(JournalIntent.ToggleTaskDone(task.id)) },
+                            onToggleComplete = { onIntent(JournalIntent.ToggleTaskDone(task.id)) },
                             onEditClick = { onIntent(JournalIntent.OpenTaskEditor(task.id)) },
                             onToggleCrossOut = {
                                 onIntent(JournalIntent.ToggleTaskCrossedOut(task.id))
                             },
                             onDelete = { onIntent(JournalIntent.DeleteTask(task.id)) },
-                            modifier = Modifier.animateItem()
+                            modifier = Modifier.animateItem(),
                         )
                     }
                 }
@@ -142,31 +148,32 @@ fun DailyReflectionScreen(
                 uiState.reflectionFeed.dailyLogs.forEach { section ->
                     item(
                         key = "reflection_date_${section.date}",
-                        contentType = "date_header"
+                        contentType = "date_header",
                     ) {
                         DailyLogDateHeader(
                             date = section.date,
                             today = uiState.today,
-                            modifier = Modifier
-                                .padding(horizontal = 4.dp)
-                                .animateItem()
+                            modifier =
+                                Modifier
+                                    .padding(horizontal = 4.dp)
+                                    .animateItem(),
                         )
                     }
                     items(
                         items = section.tasks,
                         key = { task -> "reflection_task_${task.id}" },
-                        contentType = { "task_row" }
+                        contentType = { "task_row" },
                     ) { task ->
                         TaskRow(
                             task = task,
                             today = uiState.today,
-                            onToggleDone = { onIntent(JournalIntent.ToggleTaskDone(task.id)) },
+                            onToggleComplete = { onIntent(JournalIntent.ToggleTaskDone(task.id)) },
                             onEditClick = { onIntent(JournalIntent.OpenTaskEditor(task.id)) },
                             onToggleCrossOut = {
                                 onIntent(JournalIntent.ToggleTaskCrossedOut(task.id))
                             },
                             onDelete = { onIntent(JournalIntent.DeleteTask(task.id)) },
-                            modifier = Modifier.animateItem()
+                            modifier = Modifier.animateItem(),
                         )
                     }
                 }
@@ -174,22 +181,23 @@ fun DailyReflectionScreen(
                 if (uiState.isDailyReflectionPending) {
                     item(
                         key = "reflection_completion_footer",
-                        contentType = "reflection_completion_footer"
+                        contentType = "reflection_completion_footer",
                     ) {
                         DailyReflectionCompletionFooter(
                             onCompleteReflection = {
                                 onIntent(JournalIntent.CompleteDailyReflection)
                             },
-                            modifier = Modifier
-                                .padding(horizontal = 4.dp)
-                                .animateItem()
+                            modifier =
+                                Modifier
+                                    .padding(horizontal = 4.dp)
+                                    .animateItem(),
                         )
                     }
                 }
 
                 item(
                     key = "reflection_bottom_spacer",
-                    contentType = "bottom_spacer"
+                    contentType = "bottom_spacer",
                 ) {
                     Spacer(modifier = Modifier.height(12.dp))
                 }

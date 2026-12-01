@@ -11,5 +11,5 @@ import java.time.YearMonth
  */
 data class JournalMeta(
     val activeYearMonth: YearMonth,
-    val lastDailyReflectionDate: LocalDate? = null
+    val lastDailyReflectionDate: LocalDate? = null,
 )

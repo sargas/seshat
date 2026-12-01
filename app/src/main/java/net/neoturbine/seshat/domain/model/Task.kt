@@ -21,7 +21,7 @@ data class Task(
     val originTaskId: String? = null,
     val resolvedAt: Instant? = null,
     val createdAt: Instant,
-    val sortOrder: Int = 0
+    val sortOrder: Int = 0,
 ) {
     val isMonthlySpread: Boolean
         get() = carryoverCount >= 1

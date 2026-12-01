@@ -32,36 +32,36 @@ import net.neoturbine.seshat.R
 @Composable
 fun OfflineIndicatorPill(
     isOffline: Boolean,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     AnimatedVisibility(
         visible = isOffline,
         enter = expandVertically() + fadeIn(),
         exit = shrinkVertically() + fadeOut(),
-        modifier = modifier
+        modifier = modifier,
     ) {
         Surface(
             shape = RoundedCornerShape(10.dp),
             color = colorScheme.surfaceContainerLow,
             border = BorderStroke(1.dp, colorScheme.outlineVariant),
-            modifier = Modifier.testTag("offline_indicator_pill")
+            modifier = Modifier.testTag("offline_indicator_pill"),
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Icon(
                     imageVector = ImageVector.vectorResource(R.drawable.ic_cloud_off),
                     contentDescription = null,
                     tint = colorScheme.tertiary,
-                    modifier = Modifier.size(14.dp)
+                    modifier = Modifier.size(14.dp),
                 )
                 Text(
                     text = stringResource(R.string.sync_offline_pill),
                     style = MaterialTheme.typography.labelSmall,
-                    color = colorScheme.onSurfaceVariant
+                    color = colorScheme.onSurfaceVariant,
                 )
             }
         }

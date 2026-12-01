@@ -41,9 +41,8 @@ class JournalViewModel(
     private val clockProvider: ClockProvider,
     private val idGenerator: () -> String = { UUID.randomUUID().toString() },
     private val connectivityRepository: ConnectivityRepository? = null,
-    private val dispatcherProvider: DispatcherProvider = DefaultDispatcherProvider()
+    private val dispatcherProvider: DispatcherProvider = DefaultDispatcherProvider(),
 ) : ViewModel() {
-
     // Kept outside `uiState`'s combine pipeline so typing in Quick Capture never re-runs
     // BuildMonthFeedUseCase or recomposes the Feed/Reflection LazyColumn.
     private val _captureText = MutableStateFlow("")
@@ -58,20 +57,27 @@ class JournalViewModel(
     private val offlineFlow: Flow<Boolean> =
         connectivityRepository?.observeIsOffline() ?: flowOf(false)
 
-    private val activeMonthTasks = taskRepository.observeActiveYearMonth()
-        .flatMapLatest { activeMonth ->
-            taskRepository.observeActiveMonthTasks(activeMonth)
-                .map { tasks -> activeMonth to tasks }
-        }
+    private val activeMonthTasks =
+        taskRepository
+            .observeActiveYearMonth()
+            .flatMapLatest { activeMonth ->
+                taskRepository
+                    .observeActiveMonthTasks(activeMonth)
+                    .map { tasks -> activeMonth to tasks }
+            }
 
-    private fun initialUiState(isLoading: Boolean, hasLoadError: Boolean = false): JournalUiState {
+    private fun initialUiState(
+        isLoading: Boolean,
+        hasLoadError: Boolean = false,
+    ): JournalUiState {
         val initialMonth = clockProvider.currentYearMonth()
-        val emptyFeed = MonthFeed(
-            activeMonth = initialMonth,
-            dailyLogs = emptyList(),
-            monthlySpread = emptyList(),
-            openTaskCount = 0
-        )
+        val emptyFeed =
+            MonthFeed(
+                activeMonth = initialMonth,
+                dailyLogs = emptyList(),
+                monthlySpread = emptyList(),
+                openTaskCount = 0,
+            )
         return JournalUiState(
             activeYearMonth = initialMonth,
             today = clockProvider.today(),
@@ -81,80 +87,109 @@ class JournalViewModel(
             editingTask = null,
             isLoading = isLoading,
             isOffline = connectivityRepository?.isCurrentlyOffline() ?: false,
-            hasLoadError = hasLoadError
+            hasLoadError = hasLoadError,
         )
     }
 
-    val uiState: StateFlow<JournalUiState> = combine(
-        activeMonthTasks,
-        taskRepository.observeLastDailyReflectionDate(),
-        editingTaskId,
-        clockRefreshTick,
-        offlineFlow
-    ) { (activeMonth, tasks), lastDailyReflectionDate, selectedEditId, _, isOffline ->
-        val feed = buildMonthFeedUseCase(
-            activeMonth = activeMonth,
-            tasks = tasks,
-            ordering = FeedOrdering.NEWEST_FIRST
-        )
-        val reflectionFeed = buildMonthFeedUseCase(
-            activeMonth = activeMonth,
-            tasks = tasks,
-            ordering = FeedOrdering.OLDEST_FIRST
-        )
-        val editingTask = selectedEditId?.let { id -> tasks.firstOrNull { it.id == id } }
-        val currentMonth = clockProvider.currentYearMonth()
-        val pendingTarget = if (currentMonth.isAfter(activeMonth)) currentMonth else null
+    val uiState: StateFlow<JournalUiState> =
+        combine(
+            activeMonthTasks,
+            taskRepository.observeLastDailyReflectionDate(),
+            editingTaskId,
+            clockRefreshTick,
+            offlineFlow,
+        ) { (activeMonth, tasks), lastDailyReflectionDate, selectedEditId, _, isOffline ->
+            val feed =
+                buildMonthFeedUseCase(
+                    activeMonth = activeMonth,
+                    tasks = tasks,
+                    ordering = FeedOrdering.NEWEST_FIRST,
+                )
+            val reflectionFeed =
+                buildMonthFeedUseCase(
+                    activeMonth = activeMonth,
+                    tasks = tasks,
+                    ordering = FeedOrdering.OLDEST_FIRST,
+                )
+            val editingTask = selectedEditId?.let { id -> tasks.firstOrNull { it.id == id } }
+            val currentMonth = clockProvider.currentYearMonth()
+            val pendingTarget = if (currentMonth.isAfter(activeMonth)) currentMonth else null
 
-        JournalUiState(
-            activeYearMonth = activeMonth,
-            today = clockProvider.today(),
-            pendingRolloverTarget = pendingTarget,
-            lastDailyReflectionDate = lastDailyReflectionDate,
-            feed = feed,
-            reflectionFeed = reflectionFeed,
-            editingTask = editingTask,
-            isLoading = false,
-            isOffline = isOffline,
-            hasLoadError = false
-        )
-    }.flowOn(dispatcherProvider.default)
-        .catch { error ->
-        val nonCancellationCause = generateSequence(error) { it.cause }
-            .firstOrNull { it !is CancellationException }
-        if (nonCancellationCause == null && error is CancellationException) throw error
-        emit(initialUiState(isLoading = false, hasLoadError = true))
-    }.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = initialUiState(isLoading = true)
-    )
+            JournalUiState(
+                activeYearMonth = activeMonth,
+                today = clockProvider.today(),
+                pendingRolloverTarget = pendingTarget,
+                lastDailyReflectionDate = lastDailyReflectionDate,
+                feed = feed,
+                reflectionFeed = reflectionFeed,
+                editingTask = editingTask,
+                isLoading = false,
+                isOffline = isOffline,
+                hasLoadError = false,
+            )
+        }.flowOn(dispatcherProvider.default)
+            .catch { error ->
+                val nonCancellationCause =
+                    generateSequence(error) { it.cause }
+                        .firstOrNull { it !is CancellationException }
+                if (nonCancellationCause == null && error is CancellationException) throw error
+                emit(initialUiState(isLoading = false, hasLoadError = true))
+            }.stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5_000),
+                initialValue = initialUiState(isLoading = true),
+            )
 
     fun onIntent(intent: JournalIntent) {
         when (intent) {
             is JournalIntent.CaptureTextChanged -> {
                 _captureText.value = intent.value.take(Task.MAX_TITLE_LENGTH)
             }
-            JournalIntent.SubmitCapture -> submitCapture()
-            is JournalIntent.ToggleTaskDone -> toggleDone(intent.taskId)
-            is JournalIntent.ToggleTaskCrossedOut -> toggleCrossedOut(intent.taskId)
+
+            JournalIntent.SubmitCapture -> {
+                submitCapture()
+            }
+
+            is JournalIntent.ToggleTaskDone -> {
+                toggleDone(intent.taskId)
+            }
+
+            is JournalIntent.ToggleTaskCrossedOut -> {
+                toggleCrossedOut(intent.taskId)
+            }
+
             is JournalIntent.OpenTaskEditor -> {
                 editingTaskId.value = intent.taskId
             }
+
             JournalIntent.DismissTaskEditor -> {
                 editingTaskId.value = null
             }
-            is JournalIntent.SaveTaskEdits -> saveEdits(
-                taskId = intent.taskId,
-                newTitle = intent.newTitle,
-                targetDate = intent.targetDate
-            )
-            is JournalIntent.DeleteTask -> deleteTask(intent.taskId)
-            JournalIntent.CompleteDailyReflection -> completeDailyReflection()
-            is JournalIntent.PerformUndo -> performUndo(intent.action)
+
+            is JournalIntent.SaveTaskEdits -> {
+                saveEdits(
+                    taskId = intent.taskId,
+                    newTitle = intent.newTitle,
+                    targetDate = intent.targetDate,
+                )
+            }
+
+            is JournalIntent.DeleteTask -> {
+                deleteTask(intent.taskId)
+            }
+
+            JournalIntent.CompleteDailyReflection -> {
+                completeDailyReflection()
+            }
+
+            is JournalIntent.PerformUndo -> {
+                performUndo(intent.action)
+            }
+
             JournalIntent.RefreshClock -> {
                 clockRefreshTick.value = clockRefreshTick.value + 1
             }
+
             is JournalIntent.NotifyRolloverCompleted -> {
                 viewModelScope.launch {
                     _effects.emit(JournalEffect.ShowRolloverCompletedSnackbar(intent.targetMonth))
@@ -175,19 +210,20 @@ class JournalViewModel(
                 // Main views render `activeMonth >= activeYearMonth`, so pre-rollover captures on
                 // the 1st of a new month appear immediately on screen and stay out of prior-month triage.
                 val today = clockProvider.today()
-                val newTask = Task(
-                    id = idGenerator(),
-                    title = trimmed,
-                    status = TaskStatus.OPEN,
-                    loggedDate = today,
-                    activeMonth = YearMonth.from(today),
-                    targetDate = null,
-                    carryoverCount = 0,
-                    originTaskId = null,
-                    resolvedAt = null,
-                    createdAt = clockProvider.now(),
-                    sortOrder = 0
-                )
+                val newTask =
+                    Task(
+                        id = idGenerator(),
+                        title = trimmed,
+                        status = TaskStatus.OPEN,
+                        loggedDate = today,
+                        activeMonth = YearMonth.from(today),
+                        targetDate = null,
+                        carryoverCount = 0,
+                        originTaskId = null,
+                        resolvedAt = null,
+                        createdAt = clockProvider.now(),
+                        sortOrder = 0,
+                    )
                 taskRepository.upsertTask(newTask)
             }
         }
@@ -197,26 +233,35 @@ class JournalViewModel(
         viewModelScope.launch {
             runMutation {
                 val current = taskRepository.getTaskById(taskId) ?: return@runMutation
-                val (nextStatus, nextResolvedAt, snackbarKind) = when (current.status) {
-                    TaskStatus.DONE -> Triple(TaskStatus.OPEN, null, SnackbarKind.TASK_REOPENED)
-                    TaskStatus.OPEN, TaskStatus.CROSSED_OUT -> Triple(
-                        TaskStatus.DONE,
-                        clockProvider.now(),
-                        SnackbarKind.TASK_DONE
-                    )
-                    TaskStatus.MIGRATED -> return@runMutation
-                }
+                val (nextStatus, nextResolvedAt, snackbarKind) =
+                    when (current.status) {
+                        TaskStatus.DONE -> {
+                            Triple(TaskStatus.OPEN, null, SnackbarKind.TASK_REOPENED)
+                        }
+
+                        TaskStatus.OPEN, TaskStatus.CROSSED_OUT -> {
+                            Triple(
+                                TaskStatus.DONE,
+                                clockProvider.now(),
+                                SnackbarKind.TASK_DONE,
+                            )
+                        }
+
+                        TaskStatus.MIGRATED -> {
+                            return@runMutation
+                        }
+                    }
                 taskRepository.upsertTask(
                     current.copy(
                         status = nextStatus,
-                        resolvedAt = nextResolvedAt
-                    )
+                        resolvedAt = nextResolvedAt,
+                    ),
                 )
                 _effects.emit(
                     JournalEffect.ShowUndoSnackbar(
                         kind = snackbarKind,
-                        undoAction = UndoAction.RestoreTask(current)
-                    )
+                        undoAction = UndoAction.RestoreTask(current),
+                    ),
                 )
             }
         }
@@ -226,29 +271,38 @@ class JournalViewModel(
         viewModelScope.launch {
             runMutation {
                 val current = taskRepository.getTaskById(taskId) ?: return@runMutation
-                val (nextStatus, nextResolvedAt, snackbarKind) = when (current.status) {
-                    TaskStatus.CROSSED_OUT -> Triple(TaskStatus.OPEN, null, SnackbarKind.TASK_RESTORED)
-                    TaskStatus.OPEN, TaskStatus.DONE -> Triple(
-                        TaskStatus.CROSSED_OUT,
-                        clockProvider.now(),
-                        SnackbarKind.TASK_CROSSED_OUT
-                    )
-                    TaskStatus.MIGRATED -> return@runMutation
-                }
+                val (nextStatus, nextResolvedAt, snackbarKind) =
+                    when (current.status) {
+                        TaskStatus.CROSSED_OUT -> {
+                            Triple(TaskStatus.OPEN, null, SnackbarKind.TASK_RESTORED)
+                        }
+
+                        TaskStatus.OPEN, TaskStatus.DONE -> {
+                            Triple(
+                                TaskStatus.CROSSED_OUT,
+                                clockProvider.now(),
+                                SnackbarKind.TASK_CROSSED_OUT,
+                            )
+                        }
+
+                        TaskStatus.MIGRATED -> {
+                            return@runMutation
+                        }
+                    }
                 if (editingTaskId.value == taskId) {
                     editingTaskId.value = null
                 }
                 taskRepository.upsertTask(
                     current.copy(
                         status = nextStatus,
-                        resolvedAt = nextResolvedAt
-                    )
+                        resolvedAt = nextResolvedAt,
+                    ),
                 )
                 _effects.emit(
                     JournalEffect.ShowUndoSnackbar(
                         kind = snackbarKind,
-                        undoAction = UndoAction.RestoreTask(current)
-                    )
+                        undoAction = UndoAction.RestoreTask(current),
+                    ),
                 )
             }
         }
@@ -257,7 +311,7 @@ class JournalViewModel(
     private fun saveEdits(
         taskId: String,
         newTitle: String,
-        targetDate: java.time.LocalDate?
+        targetDate: java.time.LocalDate?,
     ) {
         val trimmed = newTitle.trim().take(Task.MAX_TITLE_LENGTH)
         if (trimmed.isEmpty()) return
@@ -269,8 +323,8 @@ class JournalViewModel(
                 taskRepository.upsertTask(
                     current.copy(
                         title = trimmed,
-                        targetDate = targetDate
-                    )
+                        targetDate = targetDate,
+                    ),
                 )
             }
         }
@@ -287,8 +341,8 @@ class JournalViewModel(
                 _effects.emit(
                     JournalEffect.ShowUndoSnackbar(
                         kind = SnackbarKind.TASK_DELETED,
-                        undoAction = UndoAction.RestoreTask(current)
-                    )
+                        undoAction = UndoAction.RestoreTask(current),
+                    ),
                 )
             }
         }
@@ -310,11 +364,12 @@ class JournalViewModel(
                 taskRepository.setLastDailyReflectionDate(today)
                 _effects.emit(
                     JournalEffect.DailyReflectionCompleted(
-                        undoAction = UndoAction.RestoreDailyReflection(
-                            markedDate = today,
-                            previousDate = previousDate
-                        )
-                    )
+                        undoAction =
+                            UndoAction.RestoreDailyReflection(
+                                markedDate = today,
+                                previousDate = previousDate,
+                            ),
+                    ),
                 )
             }
         }

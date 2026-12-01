@@ -6,6 +6,8 @@ import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.port.ClockProvider
 import net.neoturbine.seshat.domain.port.TaskRepository
+import java.time.Instant
+import java.time.LocalDate
 import java.time.YearMonth
 import java.util.UUID
 
@@ -26,13 +28,12 @@ class ExecuteMonthlyReflectionUseCase(
     private val taskRepository: TaskRepository,
     private val buildRolloverQueueUseCase: BuildRolloverQueueUseCase,
     private val clockProvider: ClockProvider,
-    private val idGenerator: () -> String = { UUID.randomUUID().toString() }
+    private val idGenerator: () -> String = { UUID.randomUUID().toString() },
 ) {
-
     suspend operator fun invoke(
         closingMonth: YearMonth,
         targetMonth: YearMonth,
-        decisions: Map<String, RolloverDecision>
+        decisions: Map<String, RolloverDecision>,
     ): RolloverOutcome {
         require(targetMonth.isAfter(closingMonth)) {
             "Cannot roll over from $closingMonth into $targetMonth; target month must be later."
@@ -50,77 +51,25 @@ class ExecuteMonthlyReflectionUseCase(
         var crossedOutCount = 0
 
         openQueue.forEach { task ->
-            val decision = requireNotNull(decisions[task.id]) {
-                "Missing rollover decision for open task ${task.id}."
-            }
-
-            when (decision) {
-                RolloverDecision.CarryOver -> {
-                    val carriedTargetDate = task.targetDate?.takeUnless { it.isBefore(today) }
-                    updatedClosing += task.copy(
-                        status = TaskStatus.MIGRATED,
-                        resolvedAt = now
-                    )
-                    insertedTarget += Task(
-                        id = idGenerator(),
-                        title = task.title,
-                        status = TaskStatus.OPEN,
-                        loggedDate = task.loggedDate,
-                        activeMonth = targetMonth,
-                        targetDate = carriedTargetDate,
-                        carryoverCount = task.carryoverCount + 1,
-                        originTaskId = task.id,
-                        resolvedAt = null,
-                        createdAt = now,
-                        sortOrder = task.sortOrder
-                    )
-                    carriedCount++
+            val decision =
+                requireNotNull(decisions[task.id]) {
+                    "Missing rollover decision for open task ${task.id}."
                 }
-
-                is RolloverDecision.EditAndCarryOver -> {
-                    val trimmedTitle = decision.newTitle.trim()
-                    require(trimmedTitle.isNotEmpty()) {
-                        "Edited title for task ${task.id} cannot be blank."
-                    }
-                    require(trimmedTitle.length <= Task.MAX_TITLE_LENGTH) {
-                        "Edited title for task ${task.id} exceeds maximum length of ${Task.MAX_TITLE_LENGTH}."
-                    }
-                    // Keep original wording and target date on the closing-month MIGRATED snapshot for archive fidelity.
-                    updatedClosing += task.copy(
-                        status = TaskStatus.MIGRATED,
-                        resolvedAt = now
-                    )
-                    insertedTarget += Task(
-                        id = idGenerator(),
-                        title = trimmedTitle,
-                        status = TaskStatus.OPEN,
-                        loggedDate = task.loggedDate,
-                        activeMonth = targetMonth,
-                        targetDate = decision.targetDate,
-                        carryoverCount = task.carryoverCount + 1,
-                        originTaskId = task.id,
-                        resolvedAt = null,
-                        createdAt = now,
-                        sortOrder = task.sortOrder
-                    )
-                    carriedCount++
-                }
-
-                RolloverDecision.MarkDone -> {
-                    updatedClosing += task.copy(
-                        status = TaskStatus.DONE,
-                        resolvedAt = now
-                    )
-                    doneCount++
-                }
-
-                RolloverDecision.CrossOut -> {
-                    updatedClosing += task.copy(
-                        status = TaskStatus.CROSSED_OUT,
-                        resolvedAt = now
-                    )
-                    crossedOutCount++
-                }
+            when (
+                applyDecision(
+                    task = task,
+                    decision = decision,
+                    targetMonth = targetMonth,
+                    today = today,
+                    now = now,
+                    updatedClosing = updatedClosing,
+                    insertedTarget = insertedTarget,
+                )
+            ) {
+                TaskStatus.MIGRATED -> carriedCount++
+                TaskStatus.DONE -> doneCount++
+                TaskStatus.CROSSED_OUT -> crossedOutCount++
+                TaskStatus.OPEN -> Unit
             }
         }
 
@@ -128,7 +77,7 @@ class ExecuteMonthlyReflectionUseCase(
             targetMonth = targetMonth,
             updatedClosingTasks = updatedClosing,
             insertedTargetTasks = insertedTarget,
-            dailyReflectionDate = today
+            dailyReflectionDate = today,
         )
 
         return RolloverOutcome(
@@ -136,7 +85,84 @@ class ExecuteMonthlyReflectionUseCase(
             targetMonth = targetMonth,
             carriedOverCount = carriedCount,
             markedDoneCount = doneCount,
-            crossedOutCount = crossedOutCount
+            crossedOutCount = crossedOutCount,
         )
     }
+
+    private fun applyDecision(
+        task: Task,
+        decision: RolloverDecision,
+        targetMonth: YearMonth,
+        today: LocalDate,
+        now: Instant,
+        updatedClosing: MutableList<Task>,
+        insertedTarget: MutableList<Task>,
+    ): TaskStatus =
+        when (decision) {
+            RolloverDecision.CarryOver -> {
+                val carriedTargetDate = task.targetDate?.takeUnless { it.isBefore(today) }
+                updatedClosing += task.copy(status = TaskStatus.MIGRATED, resolvedAt = now)
+                insertedTarget +=
+                    buildCarriedTask(
+                        parent = task,
+                        title = task.title,
+                        targetMonth = targetMonth,
+                        targetDate = carriedTargetDate,
+                        now = now,
+                    )
+                TaskStatus.MIGRATED
+            }
+
+            is RolloverDecision.EditAndCarryOver -> {
+                val trimmedTitle = decision.newTitle.trim()
+                require(trimmedTitle.isNotEmpty()) {
+                    "Edited title for task ${task.id} cannot be blank."
+                }
+                require(trimmedTitle.length <= Task.MAX_TITLE_LENGTH) {
+                    "Edited title for task ${task.id} exceeds maximum length of ${Task.MAX_TITLE_LENGTH}."
+                }
+                // Keep original wording and target date on the closing-month MIGRATED snapshot for archive fidelity.
+                updatedClosing += task.copy(status = TaskStatus.MIGRATED, resolvedAt = now)
+                insertedTarget +=
+                    buildCarriedTask(
+                        parent = task,
+                        title = trimmedTitle,
+                        targetMonth = targetMonth,
+                        targetDate = decision.targetDate,
+                        now = now,
+                    )
+                TaskStatus.MIGRATED
+            }
+
+            RolloverDecision.MarkDone -> {
+                updatedClosing += task.copy(status = TaskStatus.DONE, resolvedAt = now)
+                TaskStatus.DONE
+            }
+
+            RolloverDecision.CrossOut -> {
+                updatedClosing += task.copy(status = TaskStatus.CROSSED_OUT, resolvedAt = now)
+                TaskStatus.CROSSED_OUT
+            }
+        }
+
+    private fun buildCarriedTask(
+        parent: Task,
+        title: String,
+        targetMonth: YearMonth,
+        targetDate: LocalDate?,
+        now: Instant,
+    ): Task =
+        Task(
+            id = idGenerator(),
+            title = title,
+            status = TaskStatus.OPEN,
+            loggedDate = parent.loggedDate,
+            activeMonth = targetMonth,
+            targetDate = targetDate,
+            carryoverCount = parent.carryoverCount + 1,
+            originTaskId = parent.id,
+            resolvedAt = null,
+            createdAt = now,
+            sortOrder = parent.sortOrder,
+        )
 }

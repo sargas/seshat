@@ -26,48 +26,54 @@ import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private val MonthHeaderFormatter = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.getDefault())
-private val MonthNameFormatter = DateTimeFormatter.ofPattern("MMMM", Locale.getDefault())
-private val DayHeaderFormatter = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.getDefault())
+private val MonthHeaderFormatter = DateTimeFormatter.ofPattern("MMMM yyyy")
+private val MonthNameFormatter = DateTimeFormatter.ofPattern("MMMM")
+private val DayHeaderFormatter = DateTimeFormatter.ofPattern("EEE, MMM d")
 
 fun formatMonthHeader(yearMonth: YearMonth): String =
-    yearMonth.format(MonthHeaderFormatter)
+    yearMonth.format(MonthHeaderFormatter.withLocale(Locale.getDefault()))
 
-fun formatMonthName(yearMonth: YearMonth): String =
-    yearMonth.format(MonthNameFormatter)
+fun formatMonthName(yearMonth: YearMonth): String = yearMonth.format(MonthNameFormatter.withLocale(Locale.getDefault()))
 
 @Composable
 fun DailyLogDateHeader(
     date: LocalDate,
     today: LocalDate,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
-    val formattedDay = remember(date) { date.format(DayHeaderFormatter) }
-    val label = if (date == today) {
-        stringResource(R.string.section_today_prefix, formattedDay)
-    } else {
-        formattedDay
-    }
+    val locale = Locale.getDefault()
+    val formattedDay =
+        remember(date, locale) {
+            date.format(DayHeaderFormatter.withLocale(locale))
+        }
+    val label =
+        if (date == today) {
+            stringResource(R.string.section_today_prefix, formattedDay)
+        } else {
+            formattedDay
+        }
     val colorScheme = MaterialTheme.colorScheme
 
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(top = 20.dp, bottom = 6.dp)
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .padding(top = 20.dp, bottom = 6.dp),
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.titleMedium,
-            color = if (date == today) {
-                colorScheme.onSurface
-            } else {
-                colorScheme.onSurfaceVariant
-            }
+            color =
+                if (date == today) {
+                    colorScheme.onSurface
+                } else {
+                    colorScheme.onSurfaceVariant
+                },
         )
         Spacer(modifier = Modifier.height(6.dp))
         HorizontalDivider(
             thickness = 0.75.dp,
-            color = colorScheme.outlineVariant.copy(alpha = 0.7f)
+            color = colorScheme.outlineVariant.copy(alpha = 0.7f),
         )
     }
 }
@@ -75,35 +81,36 @@ fun DailyLogDateHeader(
 @Composable
 fun MonthlySpreadHeader(
     itemCount: Int,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
 
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(top = 24.dp, bottom = 6.dp)
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .padding(top = 24.dp, bottom = 6.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Bottom
+            verticalAlignment = Alignment.Bottom,
         ) {
             Text(
                 text = stringResource(R.string.section_monthly_spread),
                 style = MaterialTheme.typography.titleMedium,
-                color = colorScheme.primary
+                color = colorScheme.primary,
             )
             Text(
                 text = "${stringResource(R.string.section_monthly_spread_subtitle)} · $itemCount",
                 style = MaterialTheme.typography.labelSmall,
-                color = colorScheme.onSurfaceVariant
+                color = colorScheme.onSurfaceVariant,
             )
         }
         Spacer(modifier = Modifier.height(6.dp))
         HorizontalDivider(
             thickness = 1.dp,
-            color = colorScheme.primary.copy(alpha = 0.25f)
+            color = colorScheme.primary.copy(alpha = 0.25f),
         )
     }
 }
@@ -112,16 +119,17 @@ fun MonthlySpreadHeader(
 fun EmptyJournalState(
     title: String,
     body: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
 
     Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 32.dp, vertical = 56.dp),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .padding(horizontal = 32.dp, vertical = 56.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         // Minimal editorial dot-and-rule motif
         Canvas(modifier = Modifier.size(width = 64.dp, height = 24.dp)) {
@@ -129,13 +137,13 @@ fun EmptyJournalState(
             drawCircle(
                 color = colorScheme.primary.copy(alpha = 0.75f),
                 radius = 4.dp.toPx(),
-                center = Offset(10.dp.toPx(), cy)
+                center = Offset(10.dp.toPx(), cy),
             )
             drawLine(
                 color = colorScheme.outlineVariant,
                 start = Offset(22.dp.toPx(), cy),
                 end = Offset(size.width - 4.dp.toPx(), cy),
-                strokeWidth = 2.dp.toPx()
+                strokeWidth = 2.dp.toPx(),
             )
         }
 
@@ -143,14 +151,14 @@ fun EmptyJournalState(
             text = title,
             style = MaterialTheme.typography.titleLarge,
             color = colorScheme.onSurface,
-            textAlign = TextAlign.Center
+            textAlign = TextAlign.Center,
         )
 
         Text(
             text = body,
             style = MaterialTheme.typography.bodyMedium,
             color = colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center
+            textAlign = TextAlign.Center,
         )
     }
 }

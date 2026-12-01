@@ -7,7 +7,7 @@ import androidx.room.PrimaryKey
 
 @Entity(
     tableName = "tasks",
-    indices = [Index(value = ["active_month"])]
+    indices = [Index(value = ["active_month"])],
 )
 data class TaskEntity(
     @PrimaryKey
@@ -32,5 +32,5 @@ data class TaskEntity(
     @ColumnInfo(name = "created_at")
     val createdAt: Long,
     @ColumnInfo(name = "sort_order")
-    val sortOrder: Int = 0
+    val sortOrder: Int = 0,
 )

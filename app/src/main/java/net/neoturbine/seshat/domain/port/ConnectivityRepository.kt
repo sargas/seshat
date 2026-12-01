@@ -7,5 +7,6 @@ import kotlinx.coroutines.flow.Flow
  */
 interface ConnectivityRepository {
     fun observeIsOffline(): Flow<Boolean>
+
     fun isCurrentlyOffline(): Boolean
 }

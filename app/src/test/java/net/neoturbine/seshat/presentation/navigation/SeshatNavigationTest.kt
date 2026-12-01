@@ -7,7 +7,6 @@ import org.junit.Test
 import java.time.YearMonth
 
 class SeshatNavigationTest {
-
     @Test
     fun `archive month route round-trips valid YearMonth values`() {
         val month = YearMonth.of(2026, 11)

@@ -13,7 +13,7 @@ sealed interface RolloverDecision {
     /** Edit title and/or optional target date for the new month while keeping original history archived. */
     data class EditAndCarryOver(
         val newTitle: String,
-        val targetDate: LocalDate? = null
+        val targetDate: LocalDate? = null,
     ) : RolloverDecision
 
     /** Mark DONE in the closing month (does not move into the new month). */
@@ -31,5 +31,5 @@ data class RolloverOutcome(
     val targetMonth: YearMonth,
     val carriedOverCount: Int,
     val markedDoneCount: Int,
-    val crossedOutCount: Int
+    val crossedOutCount: Int,
 )

@@ -40,7 +40,6 @@ import java.time.LocalDate
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [36], qualifiers = "w411dp-h915dp-xxhdpi")
 class SeshatScreenshotFlowRobolectricTest {
-
     @get:Rule
     val composeTestRule = createAndroidComposeRule<ComponentActivity>()
 
@@ -57,7 +56,7 @@ class SeshatScreenshotFlowRobolectricTest {
             val galleryFile = ScreenshotRecorder.writeHtmlGallery()
             assertTrue(
                 "HTML screenshot gallery should exist at ${galleryFile.absolutePath}",
-                galleryFile.exists() && galleryFile.length() > 0L
+                galleryFile.exists() && galleryFile.length() > 0L,
             )
         }
     }
@@ -67,7 +66,7 @@ class SeshatScreenshotFlowRobolectricTest {
         runFullMultiMonthJourney(
             theme = ScreenshotThemeVariant.LIGHT,
             themePreference = ThemePreference.LIGHT,
-            defaultDarkTheme = false
+            defaultDarkTheme = false,
         )
     }
 
@@ -76,21 +75,22 @@ class SeshatScreenshotFlowRobolectricTest {
         runFullMultiMonthJourney(
             theme = ScreenshotThemeVariant.DARK,
             themePreference = ThemePreference.DARK,
-            defaultDarkTheme = true
+            defaultDarkTheme = true,
         )
     }
 
     private fun runFullMultiMonthJourney(
         theme: ScreenshotThemeVariant,
         themePreference: ThemePreference,
-        defaultDarkTheme: Boolean
+        defaultDarkTheme: Boolean,
     ) {
-        val harness = TimeTravelTestHarness(
-            initialDate = LocalDate.of(2026, 10, 12),
-            initialTheme = themePreference,
-            initialDynamicColor = false,
-            initialSignedIn = false
-        )
+        val harness =
+            TimeTravelTestHarness(
+                initialDate = LocalDate.of(2026, 10, 12),
+                initialTheme = themePreference,
+                initialDynamicColor = false,
+                initialSignedIn = false,
+            )
 
         composeTestRule.setContent {
             harness.AppContent(defaultDarkTheme = defaultDarkTheme)
@@ -98,12 +98,13 @@ class SeshatScreenshotFlowRobolectricTest {
         composeTestRule.waitForIdle()
 
         var sequenceCounter = 1
+
         fun snap(
             section: String,
             stepKey: String,
             title: String,
             description: String,
-            settleBeforeCapture: Boolean = true
+            settleBeforeCapture: Boolean = true,
         ) {
             ScreenshotRecorder.capture(
                 composeRule = composeTestRule,
@@ -114,7 +115,7 @@ class SeshatScreenshotFlowRobolectricTest {
                 title = title,
                 description = description,
                 simulatedDate = harness.clock.today(),
-                settleBeforeCapture = settleBeforeCapture
+                settleBeforeCapture = settleBeforeCapture,
             )
         }
 
@@ -129,7 +130,8 @@ class SeshatScreenshotFlowRobolectricTest {
             section = sectionAuth,
             stepKey = "auth_welcome",
             title = "Welcome — Google Sign-In for Cloud Sync",
-            description = "Editorial stationery welcome gate explaining private cross-device sync via one-tap Google Sign-In."
+            description =
+                "Editorial stationery welcome gate explaining private cross-device sync via one-tap Google Sign-In.",
         )
 
         // Show retryable inline error banner when sign-in fails or is unreachable
@@ -140,7 +142,9 @@ class SeshatScreenshotFlowRobolectricTest {
             section = sectionAuth,
             stepKey = "auth_error_banner",
             title = "Welcome — Retryable Sign-In Error Banner",
-            description = "Dismissible inline error notice if Google Sign-In cannot complete, keeping the primary CTA ready to retry."
+            description =
+                "Dismissible inline error notice if Google Sign-In cannot complete, " +
+                    "keeping the primary CTA ready to retry.",
         )
 
         // Sign in with Google to enter the fresh synced journal
@@ -161,7 +165,9 @@ class SeshatScreenshotFlowRobolectricTest {
             section = sectionEmpty,
             stepKey = "feed_empty",
             title = "Feed — Clean Empty Slate",
-            description = "Fresh October 2026 journal with zero tasks, quick-capture bar ready, and no sync noise while online."
+            description =
+                "Fresh October 2026 journal with zero tasks, quick-capture bar ready, " +
+                    "and no sync noise while online.",
         )
 
         composeTestRule.onNodeWithTag("nav_tab_reflection").performClick()
@@ -171,7 +177,7 @@ class SeshatScreenshotFlowRobolectricTest {
             section = sectionEmpty,
             stepKey = "reflection_empty",
             title = "Daily Reflection — Empty State",
-            description = "Chronological reflection view before any entries have been logged."
+            description = "Chronological reflection view before any entries have been logged.",
         )
 
         composeTestRule.onNodeWithTag("nav_tab_feed").performClick()
@@ -184,7 +190,7 @@ class SeshatScreenshotFlowRobolectricTest {
             section = sectionEmpty,
             stepKey = "overflow_menu_active_month",
             title = "Overflow Menu — Archive & Settings",
-            description = "Header menu stays calm and minimal, housing only Past Months Archive and Settings."
+            description = "Header menu stays calm and minimal, housing only Past Months Archive and Settings.",
         )
 
         composeTestRule.onNodeWithTag("menu_past_months_archive").performClick()
@@ -194,7 +200,7 @@ class SeshatScreenshotFlowRobolectricTest {
             section = sectionEmpty,
             stepKey = "archive_empty",
             title = "Past Months Archive — Empty State",
-            description = "Archive screen before any calendar month has been closed."
+            description = "Archive screen before any calendar month has been closed.",
         )
 
         composeTestRule.onNodeWithTag("archive_back_button").performClick()
@@ -224,7 +230,9 @@ class SeshatScreenshotFlowRobolectricTest {
             section = sectionActive,
             stepKey = "feed_undo_snackbar",
             title = "Feed — Completed Glyph & Undo Snackbar",
-            description = "Completing a task switches its glyph to lowercase 'x' with strikethrough and surfaces an Undo snackbar."
+            description =
+                "Completing a task switches its glyph to lowercase 'x' with strikethrough " +
+                    "and surfaces an Undo snackbar.",
         )
         dismissTransientSnackbars()
 
@@ -236,7 +244,9 @@ class SeshatScreenshotFlowRobolectricTest {
             section = sectionActive,
             stepKey = "task_editor_bottom_sheet",
             title = "Task Editor Bottom Sheet",
-            description = "Modal bottom sheet for editing title, assigning a target date, crossing out, or deleting a task."
+            description =
+                "Modal bottom sheet for editing title, assigning a target date, " +
+                    "crossing out, or deleting a task.",
         )
 
         // Open Target Date Picker dialog from the bottom sheet
@@ -247,7 +257,7 @@ class SeshatScreenshotFlowRobolectricTest {
             section = sectionActive,
             stepKey = "task_editor_date_picker",
             title = "Target Date Picker Dialog",
-            description = "Material 3 DatePickerDialog layered above the Task Editor bottom sheet."
+            description = "Material 3 DatePickerDialog layered above the Task Editor bottom sheet.",
         )
 
         // Dismiss Date Picker and save bottom sheet edits
@@ -261,15 +271,15 @@ class SeshatScreenshotFlowRobolectricTest {
             JournalIntent.SaveTaskEdits(
                 taskId = "task-4",
                 newTitle = "Book dentist cleaning",
-                targetDate = LocalDate.of(2026, 10, 20)
-            )
+                targetDate = LocalDate.of(2026, 10, 20),
+            ),
         )
         harness.journalViewModel.onIntent(
             JournalIntent.SaveTaskEdits(
                 taskId = "task-2",
                 newTitle = "Draft Q4 research summary",
-                targetDate = LocalDate.of(2026, 11, 18)
-            )
+                targetDate = LocalDate.of(2026, 11, 18),
+            ),
         )
         composeTestRule.waitForIdle()
 
@@ -281,7 +291,7 @@ class SeshatScreenshotFlowRobolectricTest {
             section = sectionActive,
             stepKey = "task_row_context_menu",
             title = "Task Row Context Menu",
-            description = "Per-task dropdown offering Edit, Cross Out, and Delete actions."
+            description = "Per-task dropdown offering Edit, Cross Out, and Delete actions.",
         )
 
         // Cross out task-3 and dismiss the transient undo snackbar for a clean task-state shot
@@ -293,7 +303,9 @@ class SeshatScreenshotFlowRobolectricTest {
             section = sectionActive,
             stepKey = "feed_rich_task_states",
             title = "Feed — All Active Task Treatments",
-            description = "Multi-day feed showing Today + Oct 12 headers, approaching & distant target-date pills, done 'x', and crossed-out '•' strikethrough."
+            description =
+                "Multi-day feed showing Today + Oct 12 headers, approaching & distant target-date pills, " +
+                    "done 'x', and crossed-out '•' strikethrough.",
         )
 
         // Simulate losing internet connectivity -> quiet offline indicator appears below header
@@ -304,7 +316,9 @@ class SeshatScreenshotFlowRobolectricTest {
             section = sectionActive,
             stepKey = "feed_offline_indicator",
             title = "Feed — Quiet Offline Indicator",
-            description = "When the phone loses connectivity, a subtle 'Offline · changes saved locally' pill appears without blocking capture or edits."
+            description =
+                "When the phone loses connectivity, a subtle 'Offline · changes saved locally' pill appears " +
+                    "without blocking capture or edits.",
         )
 
         // Daily Reflection tab also surfaces the quiet offline indicator when disconnected
@@ -316,14 +330,15 @@ class SeshatScreenshotFlowRobolectricTest {
             section = sectionActive,
             stepKey = "reflection_offline_indicator",
             title = "Daily Reflection — Offline Indicator",
-            description = "Chronological reflection view retains the same calm offline pill while disconnected."
+            description = "Chronological reflection view retains the same calm offline pill while disconnected.",
         )
 
         // Restore connectivity -> offline indicator disappears cleanly
         harness.isOffline.value = false
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("offline_indicator_pill").assertDoesNotExist()
-        composeTestRule.onNodeWithTag("reflection_list")
+        composeTestRule
+            .onNodeWithTag("reflection_list")
             .performScrollToKey("reflection_completion_footer")
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("daily_reflection_complete_button").assertIsDisplayed()
@@ -331,7 +346,9 @@ class SeshatScreenshotFlowRobolectricTest {
             section = sectionActive,
             stepKey = "reflection_active_month",
             title = "Daily Reflection — Chronological Active Month & Mark Read",
-            description = "Oldest-to-newest daily log sequence (Oct 12 followed by Today) ending with the calm 'Mark reflection read' completion card."
+            description =
+                "Oldest-to-newest daily log sequence (Oct 12 followed by Today) ending with the calm " +
+                    "'Mark reflection read' completion card.",
         )
 
         // Complete today's Daily Reflection -> switches back to Feed with Undo snackbar & hides banner
@@ -343,7 +360,9 @@ class SeshatScreenshotFlowRobolectricTest {
             section = sectionActive,
             stepKey = "feed_daily_reflection_completed",
             title = "Feed — Daily Reflection Marked Read",
-            description = "Returning to Feed hides the daily reflection banner for the rest of the day while offering an Undo snackbar."
+            description =
+                "Returning to Feed hides the daily reflection banner for the rest of the day " +
+                    "while offering an Undo snackbar.",
         )
         dismissTransientSnackbars()
 
@@ -358,13 +377,16 @@ class SeshatScreenshotFlowRobolectricTest {
 
         composeTestRule.onNodeWithTag("rollover_banner").assertIsDisplayed()
         composeTestRule.onNodeWithTag("daily_reflection_banner").assertDoesNotExist()
-        composeTestRule.onNodeWithTag("rollover_banner_title", useUnmergedTree = true)
+        composeTestRule
+            .onNodeWithTag("rollover_banner_title", useUnmergedTree = true)
             .assertTextContains("November is here")
         snap(
             section = sectionFirstRollover,
             stepKey = "feed_rollover_banner_nov",
             title = "Feed — Guilt-Free Rollover Banner (November)",
-            description = "Clock jumped to Nov 3, 2026: calm rollover banner replaces daily reflection without blocking quick capture or shaming overdue items."
+            description =
+                "Clock jumped to Nov 3, 2026: calm rollover banner replaces daily reflection " +
+                    "without blocking quick capture or shaming overdue items.",
         )
 
         // Enter Monthly Reflection directly via the gentle rollover banner (not in overflow menu)
@@ -377,48 +399,57 @@ class SeshatScreenshotFlowRobolectricTest {
             section = sectionFirstRollover,
             stepKey = "monthly_reflection_undecided",
             title = "Monthly Reflection — Undecided Queue",
-            description = "Target-month header ('November 2026'), universal nudge, and 3 open October tasks awaiting explicit decisions."
+            description =
+                "Target-month header ('November 2026'), universal nudge, " +
+                    "and 3 open October tasks awaiting explicit decisions.",
         )
 
         // Triage all 3 tasks: Edit & Carry (task-2 with upcoming Nov 18 date preserved),
         // Edit & Carry -> Carry Over (task-4 whose past Oct 20 date defaults to no target with no guilt),
         // Mark Done (task-1)
-        composeTestRule.onNodeWithTag("rollover_checklist")
+        composeTestRule
+            .onNodeWithTag("rollover_checklist")
             .performScrollToKey("rollover_item_task-2")
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("rollover_choice_edit_task-2").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("rollover_edit_input_task-2").performTextClearance()
-        composeTestRule.onNodeWithTag("rollover_edit_input_task-2")
+        composeTestRule
+            .onNodeWithTag("rollover_edit_input_task-2")
             .performTextInput("Outline 3 key Q4 findings")
-        composeTestRule.onNodeWithTag("rollover_edit_target_date_button_task-2")
+        composeTestRule
+            .onNodeWithTag("rollover_edit_target_date_button_task-2")
             .assertTextContains("by Nov 18, 2026")
 
         // Open Edit & Carry on task-4 to verify past Oct 20 date defaults to no target (no guilt)
-        composeTestRule.onNodeWithTag("rollover_checklist")
+        composeTestRule
+            .onNodeWithTag("rollover_checklist")
             .performScrollToKey("rollover_item_task-4")
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("rollover_choice_edit_task-4").performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("rollover_edit_target_date_button_task-4")
+        composeTestRule
+            .onNodeWithTag("rollover_edit_target_date_button_task-4")
             .assertTextContains("Set target date")
         composeTestRule.onNodeWithTag("rollover_edit_clear_date_button_task-4").assertDoesNotExist()
         snap(
             section = sectionFirstRollover,
             stepKey = "monthly_reflection_edit_past_date_cleared",
             title = "Monthly Reflection — Past Target Cleared Without Guilt",
-            description = "Editing a task whose previous target date passed defaults cleanly to no target date."
+            description = "Editing a task whose previous target date passed defaults cleanly to no target date.",
         )
         composeTestRule.onNodeWithTag("rollover_choice_carry_task-4").performClick()
 
-        composeTestRule.onNodeWithTag("rollover_checklist")
+        composeTestRule
+            .onNodeWithTag("rollover_checklist")
             .performScrollToKey("rollover_item_task-1")
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("rollover_choice_done_task-1").performClick()
         composeTestRule.waitForIdle()
 
         // Scroll back to show the expanded Edit & Carry card with preserved upcoming target date & enabled commit CTA
-        composeTestRule.onNodeWithTag("rollover_checklist")
+        composeTestRule
+            .onNodeWithTag("rollover_checklist")
             .performScrollToKey("rollover_item_task-2")
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("rollover_commit_button").assertIsEnabled()
@@ -426,7 +457,9 @@ class SeshatScreenshotFlowRobolectricTest {
             section = sectionFirstRollover,
             stepKey = "monthly_reflection_triaged",
             title = "Monthly Reflection — Edit & Carry Expanded",
-            description = "All 3 tasks decided with inline Edit & Carry title + upcoming target date ('by Nov 18, 2026') preserved, live tallies, and enabled commit button."
+            description =
+                "All 3 tasks decided with inline Edit & Carry title + upcoming target date ('by Nov 18, 2026') " +
+                    "preserved, live tallies, and enabled commit button.",
         )
 
         // Commit rollover -> wait for navigation back to November Feed with completion snackbar visible
@@ -438,7 +471,9 @@ class SeshatScreenshotFlowRobolectricTest {
             section = sectionFirstRollover,
             stepKey = "feed_november_post_rollover",
             title = "Feed — November 2026 Post-Rollover",
-            description = "Active month advances to November 2026 with carried-over Monthly Spread items and completion snackbar."
+            description =
+                "Active month advances to November 2026 with carried-over Monthly Spread items " +
+                    "and completion snackbar.",
         )
         dismissTransientSnackbars()
 
@@ -451,12 +486,14 @@ class SeshatScreenshotFlowRobolectricTest {
         composeTestRule.waitForIdle()
         quickCapture("Order winter coat") // task-6 (Nov 10)
         // Complete one of the carried-over tasks (Book dentist cleaning)
-        val dentistCarriedId = harness.store.value.values
-            .first { it.activeMonth == java.time.YearMonth.of(2026, 11) && it.title == "Book dentist cleaning" }
-            .id
-        val findingsCarriedId = harness.store.value.values
-            .first { it.activeMonth == java.time.YearMonth.of(2026, 11) && it.title == "Outline 3 key Q4 findings" }
-            .id
+        val dentistCarriedId =
+            harness.store.value.values
+                .first { it.activeMonth == java.time.YearMonth.of(2026, 11) && it.title == "Book dentist cleaning" }
+                .id
+        val findingsCarriedId =
+            harness.store.value.values
+                .first { it.activeMonth == java.time.YearMonth.of(2026, 11) && it.title == "Outline 3 key Q4 findings" }
+                .id
         composeTestRule.onNodeWithTag("task_glyph_$dentistCarriedId").performClick()
         composeTestRule.waitForIdle()
         dismissTransientSnackbars()
@@ -466,13 +503,16 @@ class SeshatScreenshotFlowRobolectricTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("rollover_banner").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("rollover_banner_title", useUnmergedTree = true)
+        composeTestRule
+            .onNodeWithTag("rollover_banner_title", useUnmergedTree = true)
             .assertTextContains("January is here")
         snap(
             section = sectionMultiMonth,
             stepKey = "feed_multi_month_jump_banner",
             title = "Feed — Multi-Month Jump Banner (January 2027)",
-            description = "Clock jumped from Nov 10 to Jan 5, 2027 (skipping December): banner names only January without guilt."
+            description =
+                "Clock jumped from Nov 10 to Jan 5, 2027 (skipping December): " +
+                    "banner names only January without guilt.",
         )
 
         // Open Monthly Reflection -> shows Carried over 1x badge on previously migrated task
@@ -484,16 +524,18 @@ class SeshatScreenshotFlowRobolectricTest {
             section = sectionMultiMonth,
             stepKey = "monthly_reflection_carryover_badge",
             title = "Monthly Reflection — Multi-Month Carryover History",
-            description = "Jumping directly into January 2027 surfaces 'Carried over 1x' badge on repeated items."
+            description = "Jumping directly into January 2027 surfaces 'Carried over 1x' badge on repeated items.",
         )
 
         // Carry over findings (becomes 2x) and Cross Out winter coat
-        composeTestRule.onNodeWithTag("rollover_checklist")
+        composeTestRule
+            .onNodeWithTag("rollover_checklist")
             .performScrollToKey("rollover_item_$findingsCarriedId")
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("rollover_choice_carry_$findingsCarriedId").performClick()
 
-        composeTestRule.onNodeWithTag("rollover_checklist")
+        composeTestRule
+            .onNodeWithTag("rollover_checklist")
             .performScrollToKey("rollover_item_task-6")
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("rollover_choice_cross_task-6").performClick()
@@ -510,7 +552,7 @@ class SeshatScreenshotFlowRobolectricTest {
             section = sectionMultiMonth,
             stepKey = "feed_january_monthly_spread",
             title = "Feed — January 2027 Daily Log + Monthly Spread",
-            description = "Today's fresh entry sits above the Monthly Spread carrying a '2x' badge."
+            description = "Today's fresh entry sits above the Monthly Spread carrying a '2x' badge.",
         )
 
         composeTestRule.onNodeWithTag("nav_tab_reflection").performClick()
@@ -520,7 +562,8 @@ class SeshatScreenshotFlowRobolectricTest {
             section = sectionMultiMonth,
             stepKey = "reflection_january_monthly_spread",
             title = "Daily Reflection — Monthly Spread First",
-            description = "Reflection tab opens with Monthly Spread pinned at the top followed by chronological Daily Logs."
+            description =
+                "Reflection tab opens with Monthly Spread pinned at the top followed by chronological Daily Logs.",
         )
 
         // =====================================================================
@@ -532,9 +575,10 @@ class SeshatScreenshotFlowRobolectricTest {
         composeTestRule.waitForIdle()
 
         // Complete all remaining open January tasks
-        val openJanIds = harness.store.value.values
-            .filter { it.activeMonth == java.time.YearMonth.of(2027, 1) && it.isOpen }
-            .map { it.id }
+        val openJanIds =
+            harness.store.value.values
+                .filter { it.activeMonth == java.time.YearMonth.of(2027, 1) && it.isOpen }
+                .map { it.id }
         openJanIds.forEach { taskId ->
             composeTestRule.onNodeWithTag("task_glyph_$taskId").performClick()
             composeTestRule.waitForIdle()
@@ -552,7 +596,8 @@ class SeshatScreenshotFlowRobolectricTest {
             section = sectionAllClear,
             stepKey = "monthly_reflection_all_clear",
             title = "Monthly Reflection — All Clear State",
-            description = "Entering February 2027 with zero open tasks shows a celebratory All Clear slate ready to start."
+            description =
+                "Entering February 2027 with zero open tasks shows a celebratory All Clear slate ready to start.",
         )
 
         composeTestRule.onNodeWithTag("rollover_commit_button").performClick()
@@ -571,7 +616,9 @@ class SeshatScreenshotFlowRobolectricTest {
             section = sectionAllClear,
             stepKey = "archive_list_multiple_months",
             title = "Past Months Archive — Multi-Month Index",
-            description = "Closed months (Jan 2027, Nov 2026, Oct 2026) with counts; skipped empty December is cleanly omitted."
+            description =
+                "Closed months (Jan 2027, Nov 2026, Oct 2026) with counts; " +
+                    "skipped empty December is cleanly omitted.",
         )
 
         // Inspect read-only October 2026 archive preserving original wording & '>' glyph
@@ -583,7 +630,9 @@ class SeshatScreenshotFlowRobolectricTest {
             section = sectionAllClear,
             stepKey = "archive_month_detail_october",
             title = "Read-Only Archive — October 2026 Detail",
-            description = "Immutable history displaying original unedited text with '>' migrated, 'x' done, and crossed-out glyphs."
+            description =
+                "Immutable history displaying original unedited text with '>' migrated, 'x' done, " +
+                    "and crossed-out glyphs.",
         )
 
         // Return to Feed -> Settings
@@ -606,7 +655,9 @@ class SeshatScreenshotFlowRobolectricTest {
             section = sectionSettings,
             stepKey = "settings_appearance_preview",
             title = "Settings — Appearance & Live Ink Preview",
-            description = "Per-device Theme segmented control, Dynamic Color toggle, and live editorial Warm Paper & Ink preview card."
+            description =
+                "Per-device Theme segmented control, Dynamic Color toggle, " +
+                    "and live editorial Warm Paper & Ink preview card.",
         )
 
         // Toggle Dynamic Color on and scroll to Google Account & Cloud Sync (Online)
@@ -620,7 +671,9 @@ class SeshatScreenshotFlowRobolectricTest {
             section = sectionSettings,
             stepKey = "settings_account_sync_online",
             title = "Settings — Google Account & Sync (Online)",
-            description = "Account card showing signed-in Google identity, active cloud sync status pill, per-device theme note, and Sign Out button."
+            description =
+                "Account card showing signed-in Google identity, active cloud sync status pill, " +
+                    "per-device theme note, and Sign Out button.",
         )
 
         // Flip device offline to capture Account & Sync offline pill state
@@ -631,7 +684,9 @@ class SeshatScreenshotFlowRobolectricTest {
             section = sectionSettings,
             stepKey = "settings_account_sync_offline",
             title = "Settings — Google Account & Sync (Offline)",
-            description = "When disconnected, the status pill updates to 'Offline · edits will sync automatically' with the cloud-off icon."
+            description =
+                "When disconnected, the status pill updates to 'Offline · edits will sync automatically' " +
+                    "with the cloud-off icon.",
         )
 
         // Restore online status and open Sign Out confirmation dialog
@@ -644,7 +699,9 @@ class SeshatScreenshotFlowRobolectricTest {
             section = sectionSettings,
             stepKey = "settings_sign_out_dialog",
             title = "Settings — Sign-Out Confirmation Dialog",
-            description = "Confirmation dialog reassuring the user that journal entries stay safely synced to their Google account."
+            description =
+                "Confirmation dialog reassuring the user that journal entries stay safely synced " +
+                    "to their Google account.",
         )
 
         // Confirm Sign Out -> cleanly returns to Welcome screen

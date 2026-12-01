@@ -1,4 +1,4 @@
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name">Seshat</string>
 
     <!-- Navigation -->
@@ -7,8 +7,10 @@
 
     <!-- Header & Open Count -->
     <string name="open_count_zero">0 open</string>
-    <string name="open_count_singular">%1$d open</string>
-    <string name="open_count_plural">%1$d open</string>
+    <plurals name="open_count">
+        <item quantity="one">%1$d open</item>
+        <item quantity="other">%1$d open</item>
+    </plurals>
     <string name="reflection_subtitle">Oldest to newest</string>
 
     <!-- Quick Capture -->
@@ -41,7 +43,6 @@
     <!-- Target Date -->
     <string name="target_date_pill">by %1$s</string>
     <string name="target_date_add">Set target date</string>
-    <string name="target_date_picker_title">Target date</string>
     <string name="target_date_picker_confirm">Set date</string>
 
     <!-- Editor Bottom Sheet -->
@@ -87,8 +88,10 @@
     <string name="rollover_back_cd">Navigate back</string>
     <string name="rollover_nudge">Carry forward as-is, edit into a smaller next step, or drop (cross out)?</string>
     <string name="rollover_logged_date">Logged %1$s</string>
-    <string name="rollover_carryover_history_singular">Carried over 1 month</string>
-    <string name="rollover_carryover_history_plural">Carried over %1$d months</string>
+    <plurals name="rollover_carryover_history">
+        <item quantity="one">Carried over %1$d month</item>
+        <item quantity="other">Carried over %1$d months</item>
+    </plurals>
     <string name="rollover_action_carry_over">Carry over</string>
     <string name="rollover_action_edit_carry">Edit &amp; carry</string>
     <string name="rollover_action_mark_done">Mark done</string>
@@ -98,8 +101,8 @@
     <string name="rollover_edit_helper">Original entry stays preserved in archive.</string>
     <string name="rollover_edit_error_blank">Enter a task title to carry forward</string>
     <string name="rollover_edit_target_date_label">Target date (optional)</string>
-    <string name="rollover_progress_count">%1$d of %2$d decided</string>
-    <string name="rollover_tally_summary">%1$d carry · %2$d done · %3$d cross out</string>
+    <string name="rollover_progress_count" tools:ignore="PluralsCandidate">%1$d of %2$d decided</string>
+    <string name="rollover_tally_summary" tools:ignore="PluralsCandidate">%1$d carry · %2$d done · %3$d cross out</string>
     <string name="rollover_commit_button">Complete %1$s Rollover</string>
     <string name="rollover_all_clear_title">All clear — ready for %1$s</string>
     <string name="rollover_all_clear_body">There are no open tasks to triage. Start your new month whenever you are ready.</string>
@@ -119,7 +122,7 @@
     <string name="archive_month_read_only_badge">Read-only</string>
     <string name="archive_month_empty_title">Quiet month</string>
     <string name="archive_month_empty_body">No entries were recorded for %1$s.</string>
-    <string name="archive_summary_counts">%1$d done · %2$d carried · %3$d dropped</string>
+    <string name="archive_summary_counts" tools:ignore="PluralsCandidate">%1$d done · %2$d carried · %3$d dropped</string>
     <string name="archive_task_done_cd">Completed: %1$s</string>
     <string name="archive_task_crossed_out_cd">Crossed out: %1$s</string>
     <string name="archive_task_migrated_cd">Carried over: %1$s</string>
@@ -154,14 +157,11 @@
     <string name="settings_sign_out_dialog_title">Sign out of Seshat?</string>
     <string name="settings_sign_out_dialog_body">Your journal entries stay safely stored in your Google-linked cloud space and will sync back whenever you sign in again.</string>
     <string name="settings_sign_out_confirm">Sign out</string>
-    <string name="settings_section_about">About</string>
     <string name="settings_about_version">Seshat v%1$s</string>
     <string name="settings_about_note">A calm rolling monthly bullet journal synced with your Google account.</string>
 
     <!-- Offline Indicator -->
     <string name="sync_offline_pill">Offline · changes saved locally</string>
-    <string name="sync_load_error_title">Could not reach your journal</string>
-    <string name="sync_load_error_body">Check your connection and try again.</string>
 
     <!-- Google Sign-In Welcome Screen -->
     <string name="auth_eyebrow">ROLLING BULLET JOURNAL</string>

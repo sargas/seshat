@@ -25,7 +25,6 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SettingsViewModelTest {
-
     private val testDispatcher = StandardTestDispatcher()
 
     @Before
@@ -39,56 +38,60 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun `observes display preferences account sync state and updates theme and dynamic color`() = runTest {
-        val prefs = FakeSettingsPrefsRepo()
-        val sampleAccount = UserAccount(
-            uid = "uid-123",
-            displayName = "Example User",
-            email = "example@example.com"
-        )
-        val authRepo = FakeAuthSessionRepo(sampleAccount)
-        val connectivityRepo = FakeConnectivityRepo(initialOffline = false)
+    fun `observes display preferences account sync state and updates theme and dynamic color`() =
+        runTest {
+            val prefs = FakeSettingsPrefsRepo()
+            val sampleAccount =
+                UserAccount(
+                    uid = "uid-123",
+                    displayName = "Example User",
+                    email = "example@example.com",
+                )
+            val authRepo = FakeAuthSessionRepo(sampleAccount)
+            val connectivityRepo = FakeConnectivityRepo(initialOffline = false)
 
-        val viewModel = SettingsViewModel(
-            preferencesRepository = prefs,
-            authSessionRepository = authRepo,
-            connectivityRepository = connectivityRepo
-        )
+            val viewModel =
+                SettingsViewModel(
+                    preferencesRepository = prefs,
+                    authSessionRepository = authRepo,
+                    connectivityRepository = connectivityRepo,
+                )
 
-        backgroundScope.launch { viewModel.uiState.collect {} }
-        advanceUntilIdle()
+            backgroundScope.launch { viewModel.uiState.collect {} }
+            advanceUntilIdle()
 
-        val initial = viewModel.uiState.value
-        assertFalse(initial.isLoading)
-        assertEquals(ThemePreference.SYSTEM, initial.displayPreferences.themePreference)
-        assertFalse(initial.displayPreferences.dynamicColor)
-        assertEquals(sampleAccount, initial.userAccount)
-        assertFalse(initial.isOffline)
+            val initial = viewModel.uiState.value
+            assertFalse(initial.isLoading)
+            assertEquals(ThemePreference.SYSTEM, initial.displayPreferences.themePreference)
+            assertFalse(initial.displayPreferences.dynamicColor)
+            assertEquals(sampleAccount, initial.userAccount)
+            assertFalse(initial.isOffline)
 
-        viewModel.onIntent(SettingsIntent.SelectThemePreference(ThemePreference.DARK))
-        viewModel.onIntent(SettingsIntent.SetDynamicColor(true))
-        connectivityRepo.setOffline(true)
-        advanceUntilIdle()
+            viewModel.onIntent(SettingsIntent.SelectThemePreference(ThemePreference.DARK))
+            viewModel.onIntent(SettingsIntent.SetDynamicColor(true))
+            connectivityRepo.setOffline(true)
+            advanceUntilIdle()
 
-        val updated = viewModel.uiState.value
-        assertEquals(ThemePreference.DARK, updated.displayPreferences.themePreference)
-        assertTrue(updated.displayPreferences.dynamicColor)
-        assertTrue(updated.isOffline)
+            val updated = viewModel.uiState.value
+            assertEquals(ThemePreference.DARK, updated.displayPreferences.themePreference)
+            assertTrue(updated.displayPreferences.dynamicColor)
+            assertTrue(updated.isOffline)
 
-        viewModel.onIntent(SettingsIntent.SelectThemePreference(ThemePreference.LIGHT))
-        viewModel.onIntent(SettingsIntent.SetDynamicColor(false))
-        connectivityRepo.setOffline(false)
-        advanceUntilIdle()
+            viewModel.onIntent(SettingsIntent.SelectThemePreference(ThemePreference.LIGHT))
+            viewModel.onIntent(SettingsIntent.SetDynamicColor(false))
+            connectivityRepo.setOffline(false)
+            advanceUntilIdle()
 
-        assertEquals(ThemePreference.LIGHT, viewModel.uiState.value.displayPreferences.themePreference)
-        assertFalse(viewModel.uiState.value.displayPreferences.dynamicColor)
-        assertFalse(viewModel.uiState.value.isOffline)
-    }
+            assertEquals(ThemePreference.LIGHT, viewModel.uiState.value.displayPreferences.themePreference)
+            assertFalse(viewModel.uiState.value.displayPreferences.dynamicColor)
+            assertFalse(viewModel.uiState.value.isOffline)
+        }
 
     private class FakeSettingsPrefsRepo : JournalPreferencesRepository {
         private val displayFlow = MutableStateFlow(DisplayPreferences())
 
         override fun observeDisplayPreferences(): Flow<DisplayPreferences> = displayFlow
+
         override suspend fun setThemePreference(preference: ThemePreference) {
             displayFlow.value = displayFlow.value.copy(themePreference = preference)
         }
@@ -98,17 +101,23 @@ class SettingsViewModelTest {
         }
     }
 
-    private class FakeAuthSessionRepo(initial: UserAccount?) : AuthSessionRepository {
+    private class FakeAuthSessionRepo(
+        initial: UserAccount?,
+    ) : AuthSessionRepository {
         private val accountFlow = MutableStateFlow(initial)
 
         override fun observeSignedInAccount(): Flow<UserAccount?> = accountFlow
+
         override fun currentAccount(): UserAccount? = accountFlow.value
     }
 
-    private class FakeConnectivityRepo(initialOffline: Boolean) : ConnectivityRepository {
+    private class FakeConnectivityRepo(
+        initialOffline: Boolean,
+    ) : ConnectivityRepository {
         private val offlineFlow = MutableStateFlow(initialOffline)
 
         override fun observeIsOffline(): Flow<Boolean> = offlineFlow
+
         override fun isCurrentlyOffline(): Boolean = offlineFlow.value
 
         fun setOffline(offline: Boolean) {

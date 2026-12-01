@@ -33,7 +33,9 @@ sealed interface SeshatRoute {
     data object Archive : SeshatRoute
 
     @Serializable
-    data class ArchiveMonth(val yearMonth: String) : SeshatRoute {
+    data class ArchiveMonth(
+        val yearMonth: String,
+    ) : SeshatRoute {
         companion object {
             fun from(yearMonth: YearMonth): ArchiveMonth = ArchiveMonth(yearMonth.toString())
         }
@@ -43,8 +45,7 @@ sealed interface SeshatRoute {
     data object Settings : SeshatRoute
 }
 
-internal fun parseArchiveYearMonthOrNull(raw: String): YearMonth? =
-    runCatching { YearMonth.parse(raw) }.getOrNull()
+internal fun parseArchiveYearMonthOrNull(raw: String): YearMonth? = runCatching { YearMonth.parse(raw) }.getOrNull()
 
 internal fun NavDestination?.isTopLevelTab(): Boolean {
     if (this == null) return false
@@ -68,99 +69,111 @@ internal object SeshatNavTransitions {
     private fun AnimatedContentTransitionScope<NavBackStackEntry>.isTabSwitch(): Boolean =
         initialState.destination.isTopLevelTab() && targetState.destination.isTopLevelTab()
 
-    fun enterTransition(
-        scope: AnimatedContentTransitionScope<NavBackStackEntry>
-    ): EnterTransition = if (scope.isTabSwitch()) {
-        fadeIn(
-            animationSpec = tween(
-                durationMillis = TAB_ENTER_DURATION_MS,
-                easing = FastOutSlowInEasing
+    fun enterTransition(scope: AnimatedContentTransitionScope<NavBackStackEntry>): EnterTransition =
+        if (scope.isTabSwitch()) {
+            fadeIn(
+                animationSpec =
+                    tween(
+                        durationMillis = TAB_ENTER_DURATION_MS,
+                        easing = FastOutSlowInEasing,
+                    ),
             )
-        )
-    } else {
-        slideInHorizontally(
-            animationSpec = tween(
-                durationMillis = DRILL_DOWN_ENTER_DURATION_MS,
-                easing = FastOutSlowInEasing
-            ),
-            initialOffsetX = { fullWidth -> fullWidth / 7 }
-        ) + fadeIn(
-            animationSpec = tween(
-                durationMillis = DRILL_DOWN_ENTER_DURATION_MS,
-                easing = FastOutSlowInEasing
-            )
-        )
-    }
+        } else {
+            slideInHorizontally(
+                animationSpec =
+                    tween(
+                        durationMillis = DRILL_DOWN_ENTER_DURATION_MS,
+                        easing = FastOutSlowInEasing,
+                    ),
+                initialOffsetX = { fullWidth -> fullWidth / 7 },
+            ) +
+                fadeIn(
+                    animationSpec =
+                        tween(
+                            durationMillis = DRILL_DOWN_ENTER_DURATION_MS,
+                            easing = FastOutSlowInEasing,
+                        ),
+                )
+        }
 
-    fun exitTransition(
-        scope: AnimatedContentTransitionScope<NavBackStackEntry>
-    ): ExitTransition = if (scope.isTabSwitch()) {
-        fadeOut(
-            animationSpec = tween(
-                durationMillis = TAB_EXIT_DURATION_MS,
-                easing = FastOutSlowInEasing
+    fun exitTransition(scope: AnimatedContentTransitionScope<NavBackStackEntry>): ExitTransition =
+        if (scope.isTabSwitch()) {
+            fadeOut(
+                animationSpec =
+                    tween(
+                        durationMillis = TAB_EXIT_DURATION_MS,
+                        easing = FastOutSlowInEasing,
+                    ),
             )
-        )
-    } else {
-        slideOutHorizontally(
-            animationSpec = tween(
-                durationMillis = DRILL_DOWN_EXIT_DURATION_MS,
-                easing = FastOutSlowInEasing
-            ),
-            targetOffsetX = { fullWidth -> -fullWidth / 10 }
-        ) + fadeOut(
-            animationSpec = tween(
-                durationMillis = DRILL_DOWN_EXIT_DURATION_MS,
-                easing = FastOutSlowInEasing
-            )
-        )
-    }
+        } else {
+            slideOutHorizontally(
+                animationSpec =
+                    tween(
+                        durationMillis = DRILL_DOWN_EXIT_DURATION_MS,
+                        easing = FastOutSlowInEasing,
+                    ),
+                targetOffsetX = { fullWidth -> -fullWidth / 10 },
+            ) +
+                fadeOut(
+                    animationSpec =
+                        tween(
+                            durationMillis = DRILL_DOWN_EXIT_DURATION_MS,
+                            easing = FastOutSlowInEasing,
+                        ),
+                )
+        }
 
-    fun popEnterTransition(
-        scope: AnimatedContentTransitionScope<NavBackStackEntry>
-    ): EnterTransition = if (scope.isTabSwitch()) {
-        fadeIn(
-            animationSpec = tween(
-                durationMillis = TAB_ENTER_DURATION_MS,
-                easing = FastOutSlowInEasing
+    fun popEnterTransition(scope: AnimatedContentTransitionScope<NavBackStackEntry>): EnterTransition =
+        if (scope.isTabSwitch()) {
+            fadeIn(
+                animationSpec =
+                    tween(
+                        durationMillis = TAB_ENTER_DURATION_MS,
+                        easing = FastOutSlowInEasing,
+                    ),
             )
-        )
-    } else {
-        slideInHorizontally(
-            animationSpec = tween(
-                durationMillis = DRILL_DOWN_POP_DURATION_MS,
-                easing = FastOutSlowInEasing
-            ),
-            initialOffsetX = { fullWidth -> -fullWidth / 10 }
-        ) + fadeIn(
-            animationSpec = tween(
-                durationMillis = DRILL_DOWN_POP_DURATION_MS,
-                easing = FastOutSlowInEasing
-            )
-        )
-    }
+        } else {
+            slideInHorizontally(
+                animationSpec =
+                    tween(
+                        durationMillis = DRILL_DOWN_POP_DURATION_MS,
+                        easing = FastOutSlowInEasing,
+                    ),
+                initialOffsetX = { fullWidth -> -fullWidth / 10 },
+            ) +
+                fadeIn(
+                    animationSpec =
+                        tween(
+                            durationMillis = DRILL_DOWN_POP_DURATION_MS,
+                            easing = FastOutSlowInEasing,
+                        ),
+                )
+        }
 
-    fun popExitTransition(
-        scope: AnimatedContentTransitionScope<NavBackStackEntry>
-    ): ExitTransition = if (scope.isTabSwitch()) {
-        fadeOut(
-            animationSpec = tween(
-                durationMillis = TAB_EXIT_DURATION_MS,
-                easing = FastOutSlowInEasing
+    fun popExitTransition(scope: AnimatedContentTransitionScope<NavBackStackEntry>): ExitTransition =
+        if (scope.isTabSwitch()) {
+            fadeOut(
+                animationSpec =
+                    tween(
+                        durationMillis = TAB_EXIT_DURATION_MS,
+                        easing = FastOutSlowInEasing,
+                    ),
             )
-        )
-    } else {
-        slideOutHorizontally(
-            animationSpec = tween(
-                durationMillis = DRILL_DOWN_POP_DURATION_MS,
-                easing = FastOutSlowInEasing
-            ),
-            targetOffsetX = { fullWidth -> fullWidth / 7 }
-        ) + fadeOut(
-            animationSpec = tween(
-                durationMillis = DRILL_DOWN_POP_DURATION_MS,
-                easing = FastOutSlowInEasing
-            )
-        )
-    }
+        } else {
+            slideOutHorizontally(
+                animationSpec =
+                    tween(
+                        durationMillis = DRILL_DOWN_POP_DURATION_MS,
+                        easing = FastOutSlowInEasing,
+                    ),
+                targetOffsetX = { fullWidth -> fullWidth / 7 },
+            ) +
+                fadeOut(
+                    animationSpec =
+                        tween(
+                            durationMillis = DRILL_DOWN_POP_DURATION_MS,
+                            easing = FastOutSlowInEasing,
+                        ),
+                )
+        }
 }

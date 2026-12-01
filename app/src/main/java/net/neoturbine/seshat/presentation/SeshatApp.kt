@@ -71,13 +71,19 @@ import net.neoturbine.seshat.presentation.settings.SettingsViewModel
 
 @Composable
 fun SeshatApp(
-    viewModel: JournalViewModel,
     monthlyReflectionViewModelFactory: ViewModelProvider.Factory,
     archiveViewModelFactory: ViewModelProvider.Factory,
     settingsViewModelFactory: ViewModelProvider.Factory,
+    modifier: Modifier = Modifier,
+    journalViewModelKey: String? = null,
+    journalViewModelFactory: ViewModelProvider.Factory? = null,
+    viewModel: JournalViewModel =
+        viewModel(
+            key = journalViewModelKey,
+            factory = journalViewModelFactory,
+        ),
     onSignOut: () -> Unit = {},
     navController: NavHostController = rememberNavController(),
-    modifier: Modifier = Modifier
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -86,11 +92,12 @@ fun SeshatApp(
 
     // Re-evaluate date and pending month rollover whenever returning to foreground
     DisposableEffect(lifecycleOwner, viewModel) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                viewModel.onIntent(JournalIntent.RefreshClock)
+        val observer =
+            LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    viewModel.onIntent(JournalIntent.RefreshClock)
+                }
             }
-        }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
@@ -135,57 +142,62 @@ fun SeshatApp(
         var activeSnackbarJob: Job? = null
         viewModel.effects.collect { effect ->
             activeSnackbarJob?.cancel()
-            activeSnackbarJob = launch {
-                snackbarHostState.currentSnackbarData?.dismiss()
-                when (effect) {
-                    is JournalEffect.ShowUndoSnackbar -> {
-                        val messageRes = when (effect.kind) {
-                            SnackbarKind.TASK_DONE -> R.string.snackbar_task_done
-                            SnackbarKind.TASK_REOPENED -> R.string.snackbar_task_reopened
-                            SnackbarKind.TASK_CROSSED_OUT -> R.string.snackbar_task_crossed_out
-                            SnackbarKind.TASK_RESTORED -> R.string.snackbar_task_restored
-                            SnackbarKind.TASK_DELETED -> R.string.snackbar_task_deleted
+            activeSnackbarJob =
+                launch {
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    when (effect) {
+                        is JournalEffect.ShowUndoSnackbar -> {
+                            val messageRes =
+                                when (effect.kind) {
+                                    SnackbarKind.TASK_DONE -> R.string.snackbar_task_done
+                                    SnackbarKind.TASK_REOPENED -> R.string.snackbar_task_reopened
+                                    SnackbarKind.TASK_CROSSED_OUT -> R.string.snackbar_task_crossed_out
+                                    SnackbarKind.TASK_RESTORED -> R.string.snackbar_task_restored
+                                    SnackbarKind.TASK_DELETED -> R.string.snackbar_task_deleted
+                                }
+                            val result =
+                                snackbarHostState.showSnackbar(
+                                    message = context.getString(messageRes),
+                                    actionLabel = context.getString(R.string.action_undo),
+                                    duration = SnackbarDuration.Short,
+                                )
+                            if (result == SnackbarResult.ActionPerformed) {
+                                viewModel.onIntent(JournalIntent.PerformUndo(effect.undoAction))
+                            }
                         }
-                        val result = snackbarHostState.showSnackbar(
-                            message = context.getString(messageRes),
-                            actionLabel = context.getString(R.string.action_undo),
-                            duration = SnackbarDuration.Short
-                        )
-                        if (result == SnackbarResult.ActionPerformed) {
-                            viewModel.onIntent(JournalIntent.PerformUndo(effect.undoAction))
+
+                        is JournalEffect.DailyReflectionCompleted -> {
+                            navigateToFeedTab()
+                            val result =
+                                snackbarHostState.showSnackbar(
+                                    message = context.getString(R.string.snackbar_daily_reflection_done),
+                                    actionLabel = context.getString(R.string.action_undo),
+                                    duration = SnackbarDuration.Short,
+                                )
+                            if (result == SnackbarResult.ActionPerformed) {
+                                viewModel.onIntent(JournalIntent.PerformUndo(effect.undoAction))
+                            }
                         }
-                    }
 
-                    is JournalEffect.DailyReflectionCompleted -> {
-                        navigateToFeedTab()
-                        val result = snackbarHostState.showSnackbar(
-                            message = context.getString(R.string.snackbar_daily_reflection_done),
-                            actionLabel = context.getString(R.string.action_undo),
-                            duration = SnackbarDuration.Short
-                        )
-                        if (result == SnackbarResult.ActionPerformed) {
-                            viewModel.onIntent(JournalIntent.PerformUndo(effect.undoAction))
+                        is JournalEffect.ShowRolloverCompletedSnackbar -> {
+                            snackbarHostState.showSnackbar(
+                                message =
+                                    context.getString(
+                                        R.string.snackbar_rollover_completed,
+                                        formatMonthHeader(effect.targetMonth),
+                                    ),
+                                duration = SnackbarDuration.Short,
+                            )
                         }
-                    }
 
-                    is JournalEffect.ShowRolloverCompletedSnackbar -> {
-                        snackbarHostState.showSnackbar(
-                            message = context.getString(
-                                R.string.snackbar_rollover_completed,
-                                formatMonthHeader(effect.targetMonth)
-                            ),
-                            duration = SnackbarDuration.Short
-                        )
-                    }
-
-                    JournalEffect.ShowStorageError -> {
-                        snackbarHostState.showSnackbar(
-                            message = context.getString(R.string.snackbar_storage_error),
-                            duration = SnackbarDuration.Short
-                        )
+                        JournalEffect.ShowStorageError -> {
+                            snackbarHostState.showSnackbar(
+                                message = context.getString(R.string.snackbar_storage_error),
+                                duration = SnackbarDuration.Short,
+                            )
+                        }
                     }
                 }
-            }
         }
     }
 
@@ -205,68 +217,74 @@ fun SeshatApp(
             if (showBottomBar) {
                 NavigationBar(
                     containerColor = colorScheme.surfaceContainerLow,
-                    tonalElevation = 0.dp
+                    tonalElevation = 0.dp,
                 ) {
-                    val feedSelected = currentDestination?.hierarchy?.any {
-                        it.hasRoute<SeshatRoute.Feed>()
-                    } == true
+                    val feedSelected =
+                        currentDestination?.hierarchy?.any {
+                            it.hasRoute<SeshatRoute.Feed>()
+                        } == true
                     NavigationBarItem(
                         selected = feedSelected,
                         onClick = navigateToFeedTab,
                         icon = {
                             Icon(
                                 imageVector = ImageVector.vectorResource(R.drawable.ic_format_list_bulleted),
-                                contentDescription = stringResource(R.string.nav_feed)
+                                contentDescription = stringResource(R.string.nav_feed),
                             )
                         },
                         label = { Text(stringResource(R.string.nav_feed)) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = colorScheme.onPrimaryContainer,
-                            selectedTextColor = colorScheme.onSurface,
-                            indicatorColor = colorScheme.primaryContainer,
-                            unselectedIconColor = colorScheme.onSurfaceVariant,
-                            unselectedTextColor = colorScheme.onSurfaceVariant
-                        ),
-                        modifier = Modifier.testTag("nav_tab_feed")
+                        colors =
+                            NavigationBarItemDefaults.colors(
+                                selectedIconColor = colorScheme.onPrimaryContainer,
+                                selectedTextColor = colorScheme.onSurface,
+                                indicatorColor = colorScheme.primaryContainer,
+                                unselectedIconColor = colorScheme.onSurfaceVariant,
+                                unselectedTextColor = colorScheme.onSurfaceVariant,
+                            ),
+                        modifier = Modifier.testTag("nav_tab_feed"),
                     )
 
-                    val reflectionSelected = currentDestination?.hierarchy?.any {
-                        it.hasRoute<SeshatRoute.DailyReflection>()
-                    } == true
+                    val reflectionSelected =
+                        currentDestination?.hierarchy?.any {
+                            it.hasRoute<SeshatRoute.DailyReflection>()
+                        } == true
                     NavigationBarItem(
                         selected = reflectionSelected,
                         onClick = navigateToDailyReflectionTab,
                         icon = {
                             Icon(
-                                imageVector = ImageVector.vectorResource(
-                                    if (reflectionSelected) {
-                                        R.drawable.ic_menu_book_filled
-                                    } else {
-                                        R.drawable.ic_menu_book_outlined
-                                    }
-                                ),
-                                contentDescription = stringResource(R.string.nav_reflection)
+                                imageVector =
+                                    ImageVector.vectorResource(
+                                        if (reflectionSelected) {
+                                            R.drawable.ic_menu_book_filled
+                                        } else {
+                                            R.drawable.ic_menu_book_outlined
+                                        },
+                                    ),
+                                contentDescription = stringResource(R.string.nav_reflection),
                             )
                         },
                         label = { Text(stringResource(R.string.nav_reflection)) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = colorScheme.onPrimaryContainer,
-                            selectedTextColor = colorScheme.onSurface,
-                            indicatorColor = colorScheme.primaryContainer,
-                            unselectedIconColor = colorScheme.onSurfaceVariant,
-                            unselectedTextColor = colorScheme.onSurfaceVariant
-                        ),
-                        modifier = Modifier.testTag("nav_tab_reflection")
+                        colors =
+                            NavigationBarItemDefaults.colors(
+                                selectedIconColor = colorScheme.onPrimaryContainer,
+                                selectedTextColor = colorScheme.onSurface,
+                                indicatorColor = colorScheme.primaryContainer,
+                                unselectedIconColor = colorScheme.onSurfaceVariant,
+                                unselectedTextColor = colorScheme.onSurfaceVariant,
+                            ),
+                        modifier = Modifier.testTag("nav_tab_reflection"),
                     )
                 }
             }
-        }
+        },
     ) { innerPadding ->
         Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-            contentAlignment = Alignment.TopCenter
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+            contentAlignment = Alignment.TopCenter,
         ) {
             NavHost(
                 navController = navController,
@@ -275,12 +293,12 @@ fun SeshatApp(
                 exitTransition = { SeshatNavTransitions.exitTransition(this) },
                 popEnterTransition = { SeshatNavTransitions.popEnterTransition(this) },
                 popExitTransition = { SeshatNavTransitions.popExitTransition(this) },
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize(),
             ) {
                 composable<SeshatRoute.Feed> {
                     Box(
                         modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.TopCenter
+                        contentAlignment = Alignment.TopCenter,
                     ) {
                         FeedScreen(
                             uiState = uiState,
@@ -289,7 +307,7 @@ fun SeshatApp(
                             onOpenRollover = navigateToRollover,
                             onOpenDailyReflection = navigateToDailyReflectionTab,
                             onOpenArchive = navigateToArchive,
-                            onOpenSettings = navigateToSettings
+                            onOpenSettings = navigateToSettings,
                         )
                     }
                 }
@@ -297,22 +315,23 @@ fun SeshatApp(
                 composable<SeshatRoute.DailyReflection> {
                     Box(
                         modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.TopCenter
+                        contentAlignment = Alignment.TopCenter,
                     ) {
                         DailyReflectionScreen(
                             uiState = uiState,
                             onIntent = viewModel::onIntent,
                             onOpenArchive = navigateToArchive,
-                            onOpenSettings = navigateToSettings
+                            onOpenSettings = navigateToSettings,
                         )
                     }
                 }
 
                 composable<SeshatRoute.MonthlyReflection> { backStackEntry ->
-                    val rolloverViewModel: MonthlyReflectionViewModel = viewModel(
-                        viewModelStoreOwner = backStackEntry,
-                        factory = monthlyReflectionViewModelFactory
-                    )
+                    val rolloverViewModel: MonthlyReflectionViewModel =
+                        viewModel(
+                            viewModelStoreOwner = backStackEntry,
+                            factory = monthlyReflectionViewModelFactory,
+                        )
                     val rolloverState by rolloverViewModel.uiState.collectAsStateWithLifecycle()
 
                     LaunchedEffect(rolloverViewModel) {
@@ -320,7 +339,7 @@ fun SeshatApp(
                             when (effect) {
                                 is MonthlyReflectionEffect.RolloverCompleted -> {
                                     viewModel.onIntent(
-                                        JournalIntent.NotifyRolloverCompleted(effect.targetMonth)
+                                        JournalIntent.NotifyRolloverCompleted(effect.targetMonth),
                                     )
                                     navController.popBackStack()
                                 }
@@ -330,42 +349,44 @@ fun SeshatApp(
 
                     Box(
                         modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.TopCenter
+                        contentAlignment = Alignment.TopCenter,
                     ) {
                         MonthlyReflectionScreen(
                             uiState = rolloverState,
                             onIntent = rolloverViewModel::onIntent,
-                            onNavigateBack = { navController.popBackStack() }
+                            onNavigateBack = { navController.popBackStack() },
                         )
                     }
                 }
 
                 composable<SeshatRoute.Archive> { backStackEntry ->
-                    val archiveViewModel: ArchiveViewModel = viewModel(
-                        viewModelStoreOwner = backStackEntry,
-                        factory = archiveViewModelFactory
-                    )
+                    val archiveViewModel: ArchiveViewModel =
+                        viewModel(
+                            viewModelStoreOwner = backStackEntry,
+                            factory = archiveViewModelFactory,
+                        )
                     val archiveState by archiveViewModel.uiState.collectAsStateWithLifecycle()
 
                     Box(
                         modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.TopCenter
+                        contentAlignment = Alignment.TopCenter,
                     ) {
                         ArchiveListScreen(
                             uiState = archiveState,
                             onSelectMonth = { selectedMonth ->
                                 navController.navigate(SeshatRoute.ArchiveMonth.from(selectedMonth))
                             },
-                            onNavigateBack = { navController.popBackStack() }
+                            onNavigateBack = { navController.popBackStack() },
                         )
                     }
                 }
 
                 composable<SeshatRoute.ArchiveMonth> { backStackEntry ->
                     val route = backStackEntry.toRoute<SeshatRoute.ArchiveMonth>()
-                    val parsedMonth = remember(route.yearMonth) {
-                        parseArchiveYearMonthOrNull(route.yearMonth)
-                    }
+                    val parsedMonth =
+                        remember(route.yearMonth) {
+                            parseArchiveYearMonthOrNull(route.yearMonth)
+                        }
 
                     // Safe invalid-route guard: pop malformed month parameters instead of showing a blank screen.
                     if (parsedMonth == null) {
@@ -380,14 +401,16 @@ fun SeshatApp(
                         return@composable
                     }
 
-                    val archiveEntry = remember(backStackEntry) {
-                        runCatching { navController.getBackStackEntry<SeshatRoute.Archive>() }
-                            .getOrDefault(backStackEntry)
-                    }
-                    val archiveViewModel: ArchiveViewModel = viewModel(
-                        viewModelStoreOwner = archiveEntry,
-                        factory = archiveViewModelFactory
-                    )
+                    val archiveEntry =
+                        remember(backStackEntry) {
+                            runCatching { navController.getBackStackEntry<SeshatRoute.Archive>() }
+                                .getOrDefault(backStackEntry)
+                        }
+                    val archiveViewModel: ArchiveViewModel =
+                        viewModel(
+                            viewModelStoreOwner = archiveEntry,
+                            factory = archiveViewModelFactory,
+                        )
                     val archiveState by archiveViewModel.uiState.collectAsStateWithLifecycle()
 
                     LaunchedEffect(parsedMonth) {
@@ -396,33 +419,34 @@ fun SeshatApp(
 
                     Box(
                         modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.TopCenter
+                        contentAlignment = Alignment.TopCenter,
                     ) {
                         ArchiveMonthScreen(
                             yearMonth = parsedMonth,
                             detail = archiveState.selectedMonthDetail,
                             isLoading = archiveState.isLoadingDetail,
-                            onNavigateBack = { navController.popBackStack() }
+                            onNavigateBack = { navController.popBackStack() },
                         )
                     }
                 }
 
                 composable<SeshatRoute.Settings> { backStackEntry ->
-                    val settingsViewModel: SettingsViewModel = viewModel(
-                        viewModelStoreOwner = backStackEntry,
-                        factory = settingsViewModelFactory
-                    )
+                    val settingsViewModel: SettingsViewModel =
+                        viewModel(
+                            viewModelStoreOwner = backStackEntry,
+                            factory = settingsViewModelFactory,
+                        )
                     val settingsState by settingsViewModel.uiState.collectAsStateWithLifecycle()
 
                     Box(
                         modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.TopCenter
+                        contentAlignment = Alignment.TopCenter,
                     ) {
                         SettingsScreen(
                             uiState = settingsState,
                             onIntent = settingsViewModel::onIntent,
                             onNavigateBack = { navController.popBackStack() },
-                            onSignOut = onSignOut
+                            onSignOut = onSignOut,
                         )
                     }
                 }
@@ -439,8 +463,8 @@ fun SeshatApp(
                     JournalIntent.SaveTaskEdits(
                         taskId = editingTask.id,
                         newTitle = newTitle,
-                        targetDate = targetDate
-                    )
+                        targetDate = targetDate,
+                    ),
                 )
             },
             onToggleCrossOut = {
@@ -448,7 +472,7 @@ fun SeshatApp(
             },
             onDelete = {
                 viewModel.onIntent(JournalIntent.DeleteTask(editingTask.id))
-            }
+            },
         )
     }
 }

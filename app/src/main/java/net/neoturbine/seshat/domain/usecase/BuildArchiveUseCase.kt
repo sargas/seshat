@@ -13,12 +13,11 @@ import java.time.YearMonth
  * Includes DONE, CROSSED_OUT, and MIGRATED records to preserve full paper-journal fidelity.
  */
 class BuildArchiveUseCase {
-
     fun buildClosedMonthSummaries(
         activeMonth: YearMonth,
-        closedTasks: List<Task>
-    ): List<ArchivedMonthSummary> {
-        return closedTasks
+        closedTasks: List<Task>,
+    ): List<ArchivedMonthSummary> =
+        closedTasks
             .filter { it.activeMonth.isBefore(activeMonth) }
             .groupBy { it.activeMonth }
             .entries
@@ -29,48 +28,51 @@ class BuildArchiveUseCase {
                     doneCount = tasks.count { it.status == TaskStatus.DONE },
                     migratedCount = tasks.count { it.status == TaskStatus.MIGRATED },
                     crossedOutCount = tasks.count { it.status == TaskStatus.CROSSED_OUT },
-                    totalCount = tasks.size
+                    totalCount = tasks.size,
                 )
             }
-    }
 
     fun buildArchivedMonthDetail(
         yearMonth: YearMonth,
-        tasks: List<Task>
+        tasks: List<Task>,
     ): ArchivedMonthDetail {
         val monthTasks = tasks.filter { it.activeMonth == yearMonth }
 
-        val monthlySpread = monthTasks
-            .filter { it.isMonthlySpread }
-            .sortedWith(
-                compareByDescending<Task> { it.carryoverCount }
-                    .thenBy { it.loggedDate }
-                    .thenBy { it.createdAt }
-                    .thenBy { it.sortOrder }
-                    .thenBy { it.id }
-            )
-
-        val dailyGroups = monthTasks
-            .filterNot { it.isMonthlySpread }
-            .groupBy { it.loggedDate }
-
-        val dailyLogs = dailyGroups.keys
-            .sorted()
-            .map { date ->
-                DailyLogSection(
-                    date = date,
-                    tasks = dailyGroups.getValue(date).sortedWith(
-                        compareBy<Task> { it.createdAt }
-                            .thenBy { it.sortOrder }
-                            .thenBy { it.id }
-                    )
+        val monthlySpread =
+            monthTasks
+                .filter { it.isMonthlySpread }
+                .sortedWith(
+                    compareByDescending<Task> { it.carryoverCount }
+                        .thenBy { it.loggedDate }
+                        .thenBy { it.createdAt }
+                        .thenBy { it.sortOrder }
+                        .thenBy { it.id },
                 )
-            }
+
+        val dailyGroups =
+            monthTasks
+                .filterNot { it.isMonthlySpread }
+                .groupBy { it.loggedDate }
+
+        val dailyLogs =
+            dailyGroups.keys
+                .sorted()
+                .map { date ->
+                    DailyLogSection(
+                        date = date,
+                        tasks =
+                            dailyGroups.getValue(date).sortedWith(
+                                compareBy<Task> { it.createdAt }
+                                    .thenBy { it.sortOrder }
+                                    .thenBy { it.id },
+                            ),
+                    )
+                }
 
         return ArchivedMonthDetail(
             yearMonth = yearMonth,
             monthlySpread = monthlySpread,
-            dailyLogs = dailyLogs
+            dailyLogs = dailyLogs,
         )
     }
 }

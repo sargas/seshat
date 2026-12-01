@@ -2,13 +2,16 @@ package net.neoturbine.seshat.data.repository
 
 import android.content.Context
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseException
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.Source
+import com.google.firebase.firestore.WriteBatch
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -50,21 +53,21 @@ class FirestoreTaskRepository(
     private val clockProvider: ClockProvider,
     private val connectivityRepository: ConnectivityRepository,
     private val scopedUserId: String? = null,
-    private val auth: FirebaseAuth = Firebase.auth
+    private val auth: FirebaseAuth = Firebase.auth,
 ) : TaskRepository {
-
     constructor(
         context: Context,
         clockProvider: ClockProvider,
         connectivityRepository: ConnectivityRepository,
-        scopedUserId: String? = null
+        scopedUserId: String? = null,
     ) : this(
-        db = FirebaseFirestore.getInstance(
-            context.applicationContext.getString(R.string.firestore_database_id)
-        ),
+        db =
+            FirebaseFirestore.getInstance(
+                context.applicationContext.getString(R.string.firestore_database_id),
+            ),
         clockProvider = clockProvider,
         connectivityRepository = connectivityRepository,
-        scopedUserId = scopedUserId
+        scopedUserId = scopedUserId,
     )
 
     private fun requireUserId(): String {
@@ -79,85 +82,108 @@ class FirestoreTaskRepository(
     }
 
     private fun metaDocRef(uid: String): DocumentReference =
-        db.collection(COLLECTION_USERS)
+        db
+            .collection(COLLECTION_USERS)
             .document(uid)
             .collection(COLLECTION_JOURNAL_META)
             .document(DOC_META_STATE)
 
     private fun tasksCollection(uid: String) =
-        db.collection(COLLECTION_USERS)
+        db
+            .collection(COLLECTION_USERS)
             .document(uid)
             .collection(COLLECTION_TASKS)
 
-    override fun observeActiveYearMonth(): Flow<YearMonth> = flow {
-        val uid = requireUserId()
-        val docRef = metaDocRef(uid)
-        emitAll(
-            docRef.snapshots()
-                .map { snapshot ->
-                    val dto = snapshot.toObject(
-                        FirestoreJournalMetaDto::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    )
-                    val parsed = dto?.activeYearMonth
-                        ?.takeIf { it.isNotBlank() }
-                        ?.let { runCatching { YearMonth.parse(it) }.getOrNull() }
-                    parsed ?: clockProvider.currentYearMonth()
-                }
-                .distinctUntilChanged()
-                .catch { error ->
-                    handleFlowError(error, OperationType.GET, docRef.path, uid)
-                    throw error
-                }
-        )
+    private fun fallbackMetaPath(): String {
+        val uid = auth.currentUser?.uid ?: "unauthenticated"
+        return "$COLLECTION_USERS/$uid/$COLLECTION_JOURNAL_META/$DOC_META_STATE"
     }
 
-    override fun observeLastDailyReflectionDate(): Flow<LocalDate?> = flow {
-        val uid = requireUserId()
-        val docRef = metaDocRef(uid)
-        emitAll(
-            docRef.snapshots()
-                .map { snapshot ->
-                    val dto = snapshot.toObject(
-                        FirestoreJournalMetaDto::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    )
-                    dto?.lastDailyReflectionDate
-                        ?.takeIf { it.isNotBlank() }
-                        ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-                }
-                .distinctUntilChanged()
-                .catch { error ->
-                    handleFlowError(error, OperationType.GET, docRef.path, uid)
-                    throw error
-                }
-        )
+    private fun fallbackTaskPath(taskId: String): String {
+        val uid = auth.currentUser?.uid ?: "unauthenticated"
+        return "$COLLECTION_USERS/$uid/$COLLECTION_TASKS/$taskId"
     }
+
+    override fun observeActiveYearMonth(): Flow<YearMonth> =
+        flow {
+            val uid = requireUserId()
+            val docRef = metaDocRef(uid)
+            emitAll(
+                docRef
+                    .snapshots()
+                    .map { snapshot ->
+                        val dto =
+                            snapshot.toObject(
+                                FirestoreJournalMetaDto::class.java,
+                                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+                            )
+                        val parsed =
+                            dto
+                                ?.activeYearMonth
+                                ?.takeIf { it.isNotBlank() }
+                                ?.let { runCatching { YearMonth.parse(it) }.getOrNull() }
+                        parsed ?: clockProvider.currentYearMonth()
+                    }.distinctUntilChanged()
+                    .catch { error ->
+                        handleFlowError(error, OperationType.GET, docRef.path, uid)
+                        throw error
+                    },
+            )
+        }
+
+    override fun observeLastDailyReflectionDate(): Flow<LocalDate?> =
+        flow {
+            val uid = requireUserId()
+            val docRef = metaDocRef(uid)
+            emitAll(
+                docRef
+                    .snapshots()
+                    .map { snapshot ->
+                        val dto =
+                            snapshot.toObject(
+                                FirestoreJournalMetaDto::class.java,
+                                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+                            )
+                        dto
+                            ?.lastDailyReflectionDate
+                            ?.takeIf { it.isNotBlank() }
+                            ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                    }.distinctUntilChanged()
+                    .catch { error ->
+                        handleFlowError(error, OperationType.GET, docRef.path, uid)
+                        throw error
+                    },
+            )
+        }
 
     override suspend fun setLastDailyReflectionDate(date: LocalDate?) {
         setLastDailyReflectionDateResult(date).getOrThrow()
     }
 
-    suspend fun setLastDailyReflectionDateResult(date: LocalDate?): Result<Unit> {
-        var docPath = "$COLLECTION_USERS/${auth.currentUser?.uid ?: "unauthenticated"}/$COLLECTION_JOURNAL_META/$DOC_META_STATE"
-        return try {
+    suspend fun setLastDailyReflectionDateResult(date: LocalDate?): Result<Unit> =
+        runFirestoreWrite(
+            operationType = OperationType.WRITE,
+            initialPath = fallbackMetaPath(),
+        ) { setPath ->
             val uid = requireUserId()
             val metaRef = metaDocRef(uid)
-            docPath = metaRef.path
+            val docPath = metaRef.path
+            setPath(docPath)
             val existingSnapshot = getDocumentSnapshot(metaRef)
 
             if (existingSnapshot.exists()) {
-                val updateMap = if (date != null) {
-                    mapOf(
-                        FIELD_LAST_DAILY_REFLECTION_DATE to date.toString(),
-                        FIELD_UPDATED_AT to FieldValue.serverTimestamp()
-                    )
-                } else {
-                    mapOf(
-                        FIELD_LAST_DAILY_REFLECTION_DATE to FieldValue.delete(),
-                        FIELD_UPDATED_AT to FieldValue.serverTimestamp()
-                    )
-                }
+                val updateMap =
+                    if (date != null) {
+                        mapOf(
+                            FIELD_LAST_DAILY_REFLECTION_DATE to date.toString(),
+                            FIELD_UPDATED_AT to FieldValue.serverTimestamp(),
+                        )
+                    } else {
+                        mapOf(
+                            FIELD_LAST_DAILY_REFLECTION_DATE to FieldValue.delete(),
+                            FIELD_UPDATED_AT to FieldValue.serverTimestamp(),
+                        )
+                    }
                 commitWrite(metaRef.update(updateMap), OperationType.UPDATE, docPath)
             } else if (date != null) {
                 commitWrite(
@@ -166,83 +192,70 @@ class FirestoreTaskRepository(
                             FIELD_ACTIVE_YEAR_MONTH to clockProvider.currentYearMonth().toString(),
                             FIELD_LAST_DAILY_REFLECTION_DATE to date.toString(),
                             FIELD_CREATED_AT to FieldValue.serverTimestamp(),
-                            FIELD_UPDATED_AT to FieldValue.serverTimestamp()
-                        )
+                            FIELD_UPDATED_AT to FieldValue.serverTimestamp(),
+                        ),
                     ),
                     OperationType.CREATE,
-                    docPath
+                    docPath,
                 )
             }
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, docPath)
-            Result.failure(e)
         }
-    }
 
-    override fun observeActiveMonthTasks(activeMonth: YearMonth): Flow<List<Task>> = flow {
-        val uid = requireUserId()
-        val path = "$COLLECTION_USERS/$uid/$COLLECTION_TASKS"
-        val query = tasksCollection(uid)
-            .whereGreaterThanOrEqualTo(FIELD_ACTIVE_MONTH, activeMonth.toString())
-        emitAll(
-            query.snapshots()
-                .map { snapshot ->
-                    snapshot.toObjects(
-                        FirestoreTaskDto::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    )
-                        .mapNotNull { it.toDomainOrNull() }
-                        .filter { it.status != TaskStatus.MIGRATED }
-                }
-                .catch { error ->
-                    handleFlowError(error, OperationType.LIST, path, uid)
-                    throw error
-                }
-        )
-    }
+    override fun observeActiveMonthTasks(activeMonth: YearMonth): Flow<List<Task>> =
+        flow {
+            val uid = requireUserId()
+            val path = "$COLLECTION_USERS/$uid/$COLLECTION_TASKS"
+            val query =
+                tasksCollection(uid)
+                    .whereGreaterThanOrEqualTo(FIELD_ACTIVE_MONTH, activeMonth.toString())
+            emitAll(
+                query
+                    .snapshots()
+                    .map { snapshot ->
+                        snapshot
+                            .toObjects(
+                                FirestoreTaskDto::class.java,
+                                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+                            ).mapNotNull { it.toDomainOrNull() }
+                            .filter { it.status != TaskStatus.MIGRATED }
+                    }.catch { error ->
+                        handleFlowError(error, OperationType.LIST, path, uid)
+                        throw error
+                    },
+            )
+        }
 
     override suspend fun getActiveMonthTasks(activeMonth: YearMonth): List<Task> {
         val uid = requireUserId()
         val path = "$COLLECTION_USERS/$uid/$COLLECTION_TASKS"
-        return try {
-            val query = tasksCollection(uid)
-                .whereGreaterThanOrEqualTo(FIELD_ACTIVE_MONTH, activeMonth.toString())
+        return runFirestoreRead(OperationType.LIST, path) {
+            val query =
+                tasksCollection(uid)
+                    .whereGreaterThanOrEqualTo(FIELD_ACTIVE_MONTH, activeMonth.toString())
             val snapshot = getQuerySnapshot(query)
-            snapshot.toObjects(
-                FirestoreTaskDto::class.java,
-                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-            )
-                .mapNotNull { it.toDomainOrNull() }
+            snapshot
+                .toObjects(
+                    FirestoreTaskDto::class.java,
+                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+                ).mapNotNull { it.toDomainOrNull() }
                 .filter { it.status != TaskStatus.MIGRATED }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.LIST, path)
-            throw e
         }
     }
 
     override suspend fun getOpenTasksBeforeMonth(beforeMonth: YearMonth): List<Task> {
         val uid = requireUserId()
         val path = "$COLLECTION_USERS/$uid/$COLLECTION_TASKS"
-        return try {
-            val query = tasksCollection(uid)
-                .whereLessThan(FIELD_ACTIVE_MONTH, beforeMonth.toString())
+        return runFirestoreRead(OperationType.LIST, path) {
+            val query =
+                tasksCollection(uid)
+                    .whereLessThan(FIELD_ACTIVE_MONTH, beforeMonth.toString())
             val snapshot = getQuerySnapshot(query)
-            snapshot.toObjects(
-                FirestoreTaskDto::class.java,
-                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-            )
-                .mapNotNull { it.toDomainOrNull() }
+            snapshot
+                .toObjects(
+                    FirestoreTaskDto::class.java,
+                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+                ).mapNotNull { it.toDomainOrNull() }
                 .filter { it.status == TaskStatus.OPEN }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.LIST, path)
-            throw e
         }
     }
 
@@ -250,18 +263,14 @@ class FirestoreTaskRepository(
         require(id.isNotBlank()) { "Task ID must not be blank" }
         val uid = requireUserId()
         val docRef = tasksCollection(uid).document(id)
-        return try {
+        return runFirestoreRead(OperationType.GET, docRef.path) {
             val snapshot = getDocumentSnapshot(docRef)
-            if (!snapshot.exists()) return null
-            snapshot.toObject(
-                FirestoreTaskDto::class.java,
-                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-            )?.toDomainOrNull()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.GET, docRef.path)
-            throw e
+            if (!snapshot.exists()) return@runFirestoreRead null
+            snapshot
+                .toObject(
+                    FirestoreTaskDto::class.java,
+                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+                )?.toDomainOrNull()
         }
     }
 
@@ -269,9 +278,11 @@ class FirestoreTaskRepository(
         upsertTaskResult(task).getOrThrow()
     }
 
-    suspend fun upsertTaskResult(task: Task): Result<Unit> {
-        var docPath = "$COLLECTION_USERS/${auth.currentUser?.uid ?: "unauthenticated"}/$COLLECTION_TASKS/${task.id}"
-        return try {
+    suspend fun upsertTaskResult(task: Task): Result<Unit> =
+        runFirestoreWrite(
+            operationType = OperationType.WRITE,
+            initialPath = fallbackTaskPath(task.id),
+        ) { setPath ->
             require(task.id.isNotBlank()) { "Task ID must not be blank" }
             val safeTitle = task.title.trim()
             require(safeTitle.isNotEmpty() && safeTitle.length <= Task.MAX_TITLE_LENGTH) {
@@ -280,17 +291,20 @@ class FirestoreTaskRepository(
 
             val uid = requireUserId()
             val docRef = tasksCollection(uid).document(task.id)
-            docPath = docRef.path
+            val docPath = docRef.path
+            setPath(docPath)
 
             val existingSnapshot = getDocumentSnapshot(docRef)
-            val existingTask = if (existingSnapshot.exists()) {
-                existingSnapshot.toObject(
-                    FirestoreTaskDto::class.java,
-                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                )?.toDomainOrNull()
-            } else {
-                null
-            }
+            val existingTask =
+                if (existingSnapshot.exists()) {
+                    existingSnapshot
+                        .toObject(
+                            FirestoreTaskDto::class.java,
+                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+                        )?.toDomainOrNull()
+                } else {
+                    null
+                }
 
             if (existingTask == null) {
                 val metaRef = metaDocRef(uid)
@@ -304,8 +318,8 @@ class FirestoreTaskRepository(
                         mapOf(
                             FIELD_ACTIVE_YEAR_MONTH to task.activeMonth.toString(),
                             FIELD_CREATED_AT to FieldValue.serverTimestamp(),
-                            FIELD_UPDATED_AT to FieldValue.serverTimestamp()
-                        )
+                            FIELD_UPDATED_AT to FieldValue.serverTimestamp(),
+                        ),
                     )
                     commitWrite(batch.commit(), OperationType.CREATE, docPath)
                 } else {
@@ -317,47 +331,35 @@ class FirestoreTaskRepository(
                     commitWrite(docRef.update(updatePayload), OperationType.UPDATE, docPath)
                 }
             }
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, docPath)
-            Result.failure(e)
         }
-    }
 
     override suspend fun deleteTask(id: String) {
         deleteTaskResult(id).getOrThrow()
     }
 
-    suspend fun deleteTaskResult(id: String): Result<Unit> {
-        var docPath = "$COLLECTION_USERS/${auth.currentUser?.uid ?: "unauthenticated"}/$COLLECTION_TASKS/$id"
-        return try {
+    suspend fun deleteTaskResult(id: String): Result<Unit> =
+        runFirestoreWrite(
+            operationType = OperationType.DELETE,
+            initialPath = fallbackTaskPath(id),
+        ) { setPath ->
             require(id.isNotBlank()) { "Task ID must not be blank for delete" }
             val uid = requireUserId()
             val docRef = tasksCollection(uid).document(id)
-            docPath = docRef.path
-            commitWrite(docRef.delete(), OperationType.DELETE, docPath)
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.DELETE, docPath)
-            Result.failure(e)
+            setPath(docRef.path)
+            commitWrite(docRef.delete(), OperationType.DELETE, docRef.path)
         }
-    }
 
     override suspend fun applyRollover(
         targetMonth: YearMonth,
         updatedClosingTasks: List<Task>,
         insertedTargetTasks: List<Task>,
-        dailyReflectionDate: LocalDate
+        dailyReflectionDate: LocalDate,
     ) {
         applyRolloverResult(
             targetMonth = targetMonth,
             updatedClosingTasks = updatedClosingTasks,
             insertedTargetTasks = insertedTargetTasks,
-            dailyReflectionDate = dailyReflectionDate
+            dailyReflectionDate = dailyReflectionDate,
         ).getOrThrow()
     }
 
@@ -365,17 +367,20 @@ class FirestoreTaskRepository(
         targetMonth: YearMonth,
         updatedClosingTasks: List<Task>,
         insertedTargetTasks: List<Task>,
-        dailyReflectionDate: LocalDate
-    ): Result<Unit> {
-        var path = "$COLLECTION_USERS/${auth.currentUser?.uid ?: "unauthenticated"}/$COLLECTION_JOURNAL_META/$DOC_META_STATE"
-        return try {
+        dailyReflectionDate: LocalDate,
+    ): Result<Unit> =
+        runFirestoreWrite(
+            operationType = OperationType.WRITE,
+            initialPath = fallbackMetaPath(),
+        ) { setPath ->
             val uid = requireUserId()
             val tasksCol = tasksCollection(uid)
             val metaRef = metaDocRef(uid)
-            path = metaRef.path
+            val path = metaRef.path
+            setPath(path)
             val metaExists = runCatching { getDocumentSnapshot(metaRef).exists() }.getOrDefault(false)
 
-            val operations = mutableListOf<(com.google.firebase.firestore.WriteBatch) -> Unit>()
+            val operations = mutableListOf<(WriteBatch) -> Unit>()
             updatedClosingTasks.forEach { closingTask ->
                 val ref = tasksCol.document(closingTask.id)
                 val updateMap = buildRolloverCloseUpdateMap(closingTask)
@@ -393,8 +398,8 @@ class FirestoreTaskRepository(
                         mapOf(
                             FIELD_ACTIVE_YEAR_MONTH to targetMonth.toString(),
                             FIELD_LAST_DAILY_REFLECTION_DATE to dailyReflectionDate.toString(),
-                            FIELD_UPDATED_AT to FieldValue.serverTimestamp()
-                        )
+                            FIELD_UPDATED_AT to FieldValue.serverTimestamp(),
+                        ),
                     )
                 } else {
                     batch.set(
@@ -403,8 +408,8 @@ class FirestoreTaskRepository(
                             FIELD_ACTIVE_YEAR_MONTH to targetMonth.toString(),
                             FIELD_LAST_DAILY_REFLECTION_DATE to dailyReflectionDate.toString(),
                             FIELD_CREATED_AT to FieldValue.serverTimestamp(),
-                            FIELD_UPDATED_AT to FieldValue.serverTimestamp()
-                        )
+                            FIELD_UPDATED_AT to FieldValue.serverTimestamp(),
+                        ),
                     )
                 }
             }
@@ -416,73 +421,114 @@ class FirestoreTaskRepository(
                 chunk.forEach { applyOp -> applyOp(batch) }
                 commitWrite(batch.commit(), OperationType.WRITE, path)
             }
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, path)
-            Result.failure(e)
         }
-    }
 
-    override fun observeClosedMonthsTasks(beforeMonth: YearMonth): Flow<List<Task>> = flow {
-        val uid = requireUserId()
-        val path = "$COLLECTION_USERS/$uid/$COLLECTION_TASKS"
-        val query = tasksCollection(uid)
-            .whereLessThan(FIELD_ACTIVE_MONTH, beforeMonth.toString())
-        emitAll(
-            query.snapshots()
-                .map { snapshot ->
-                    snapshot.toObjects(
-                        FirestoreTaskDto::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    ).mapNotNull { it.toDomainOrNull() }
-                }
-                .catch { error ->
-                    handleFlowError(error, OperationType.LIST, path, uid)
-                    throw error
-                }
-        )
-    }
+    override fun observeClosedMonthsTasks(beforeMonth: YearMonth): Flow<List<Task>> =
+        flow {
+            val uid = requireUserId()
+            val path = "$COLLECTION_USERS/$uid/$COLLECTION_TASKS"
+            val query =
+                tasksCollection(uid)
+                    .whereLessThan(FIELD_ACTIVE_MONTH, beforeMonth.toString())
+            emitAll(
+                query
+                    .snapshots()
+                    .map { snapshot ->
+                        snapshot
+                            .toObjects(
+                                FirestoreTaskDto::class.java,
+                                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+                            ).mapNotNull { it.toDomainOrNull() }
+                    }.catch { error ->
+                        handleFlowError(error, OperationType.LIST, path, uid)
+                        throw error
+                    },
+            )
+        }
 
-    override fun observeAllTasksForMonth(yearMonth: YearMonth): Flow<List<Task>> = flow {
-        val uid = requireUserId()
-        val path = "$COLLECTION_USERS/$uid/$COLLECTION_TASKS"
-        val query = tasksCollection(uid)
-            .whereEqualTo(FIELD_ACTIVE_MONTH, yearMonth.toString())
-        emitAll(
-            query.snapshots()
-                .map { snapshot ->
-                    snapshot.toObjects(
-                        FirestoreTaskDto::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    ).mapNotNull { it.toDomainOrNull() }
-                }
-                .catch { error ->
-                    handleFlowError(error, OperationType.LIST, path, uid)
-                    throw error
-                }
-        )
-    }
+    override fun observeAllTasksForMonth(yearMonth: YearMonth): Flow<List<Task>> =
+        flow {
+            val uid = requireUserId()
+            val path = "$COLLECTION_USERS/$uid/$COLLECTION_TASKS"
+            val query =
+                tasksCollection(uid)
+                    .whereEqualTo(FIELD_ACTIVE_MONTH, yearMonth.toString())
+            emitAll(
+                query
+                    .snapshots()
+                    .map { snapshot ->
+                        snapshot
+                            .toObjects(
+                                FirestoreTaskDto::class.java,
+                                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+                            ).mapNotNull { it.toDomainOrNull() }
+                    }.catch { error ->
+                        handleFlowError(error, OperationType.LIST, path, uid)
+                        throw error
+                    },
+            )
+        }
 
-    override fun observeTotalTaskCount(): Flow<Int> = flow {
-        val uid = requireUserId()
-        val path = "$COLLECTION_USERS/$uid/$COLLECTION_TASKS"
-        emitAll(
-            tasksCollection(uid).snapshots()
-                .map { it.size() }
-                .distinctUntilChanged()
-                .catch { error ->
-                    handleFlowError(error, OperationType.LIST, path, uid)
-                    throw error
-                }
-        )
-    }
+    override fun observeTotalTaskCount(): Flow<Int> =
+        flow {
+            val uid = requireUserId()
+            val path = "$COLLECTION_USERS/$uid/$COLLECTION_TASKS"
+            emitAll(
+                tasksCollection(uid)
+                    .snapshots()
+                    .map { it.size() }
+                    .distinctUntilChanged()
+                    .catch { error ->
+                        handleFlowError(error, OperationType.LIST, path, uid)
+                        throw error
+                    },
+            )
+        }
 
     override fun observeArchivedMonthCount(beforeMonth: YearMonth): Flow<Int> =
         observeClosedMonthsTasks(beforeMonth)
             .map { tasks -> tasks.map { it.activeMonth }.distinct().size }
             .distinctUntilChanged()
+
+    private suspend fun <T> runFirestoreRead(
+        operationType: OperationType,
+        path: String,
+        block: suspend () -> T,
+    ): T =
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: FirebaseException) {
+            handleFirestoreError(e, operationType, path)
+            throw e
+        } catch (e: IllegalStateException) {
+            handleFirestoreError(e, operationType, path)
+            throw e
+        }
+
+    private suspend fun runFirestoreWrite(
+        operationType: OperationType,
+        initialPath: String,
+        block: suspend (updatePath: (String) -> Unit) -> Unit,
+    ): Result<Unit> {
+        var docPath = initialPath
+        return try {
+            block { docPath = it }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: FirebaseException) {
+            handleFirestoreError(e, operationType, docPath)
+            Result.failure(e)
+        } catch (e: IllegalArgumentException) {
+            handleFirestoreError(e, operationType, docPath)
+            Result.failure(e)
+        } catch (e: IllegalStateException) {
+            handleFirestoreError(e, operationType, docPath)
+            Result.failure(e)
+        }
+    }
 
     private suspend fun getDocumentSnapshot(docRef: DocumentReference): DocumentSnapshot {
         if (connectivityRepository.isCurrentlyOffline()) {
@@ -495,7 +541,7 @@ class FirestoreTaskRepository(
             ?: docRef.get().await()
     }
 
-    private suspend fun getQuerySnapshot(query: com.google.firebase.firestore.Query) =
+    private suspend fun getQuerySnapshot(query: Query) =
         if (connectivityRepository.isCurrentlyOffline()) {
             runCatching { query.get(Source.CACHE).await() }
                 .getOrElse { query.get().await() }
@@ -506,7 +552,7 @@ class FirestoreTaskRepository(
     private suspend fun commitWrite(
         task: com.google.android.gms.tasks.Task<Void>,
         operationType: OperationType,
-        path: String
+        path: String,
     ) {
         if (connectivityRepository.isCurrentlyOffline()) {
             // Firestore persists the mutation locally immediately and syncs automatically on reconnect.
@@ -522,7 +568,7 @@ class FirestoreTaskRepository(
         error: Throwable,
         operationType: OperationType,
         path: String,
-        uid: String
+        uid: String,
     ) {
         val firestoreError = findFirestoreException(error)
         if (firestoreError == null && error is CancellationException) {

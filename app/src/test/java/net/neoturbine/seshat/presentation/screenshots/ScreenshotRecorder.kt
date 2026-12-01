@@ -22,9 +22,12 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-enum class ScreenshotThemeVariant(val dirName: String, val label: String) {
+enum class ScreenshotThemeVariant(
+    val dirName: String,
+    val label: String,
+) {
     LIGHT("light", "Light — Warm Paper & Ink"),
-    DARK("dark", "Dark — Obsidian & Parchment")
+    DARK("dark", "Dark — Obsidian & Parchment"),
 }
 
 data class ScreenshotEntry(
@@ -37,7 +40,7 @@ data class ScreenshotEntry(
     val theme: ScreenshotThemeVariant,
     val relativePath: String,
     val widthPx: Int,
-    val heightPx: Int
+    val heightPx: Int,
 )
 
 /**
@@ -51,11 +54,12 @@ object ScreenshotRecorder {
 
     fun outputRootDir(): File {
         val configured = System.getProperty("seshat.screenshotDir")
-        val dir = if (!configured.isNullOrBlank()) {
-            File(configured)
-        } else {
-            File("build/reports/ui-screenshots")
-        }
+        val dir =
+            if (!configured.isNullOrBlank()) {
+                File(configured)
+            } else {
+                File("build/reports/ui-screenshots")
+            }
         dir.mkdirs()
         return dir
     }
@@ -75,7 +79,7 @@ object ScreenshotRecorder {
         title: String,
         description: String,
         simulatedDate: LocalDate,
-        settleBeforeCapture: Boolean = true
+        settleBeforeCapture: Boolean = true,
     ): File {
         if (settleBeforeCapture) {
             composeRule.waitForIdle()
@@ -84,8 +88,9 @@ object ScreenshotRecorder {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
         }
 
-        val bitmap = renderAllVisibleWindows(composeRule)
-            ?: composeRule.onRoot().captureToImage().asAndroidBitmap()
+        val bitmap =
+            renderAllVisibleWindows(composeRule)
+                ?: composeRule.onRoot().captureToImage().asAndroidBitmap()
 
         val rootDir = outputRootDir()
         val themeDir = File(rootDir, theme.dirName).apply { mkdirs() }
@@ -98,7 +103,7 @@ object ScreenshotRecorder {
         }
         assertTrue(
             "Screenshot file should be non-empty: ${outFile.absolutePath}",
-            outFile.exists() && outFile.length() > 0L
+            outFile.exists() && outFile.length() > 0L,
         )
 
         synchronized(entries) {
@@ -114,8 +119,8 @@ object ScreenshotRecorder {
                     theme = theme,
                     relativePath = "${theme.dirName}/$fileName",
                     widthPx = bitmap.width,
-                    heightPx = bitmap.height
-                )
+                    heightPx = bitmap.height,
+                ),
             )
         }
 
@@ -123,7 +128,7 @@ object ScreenshotRecorder {
     }
 
     private fun renderAllVisibleWindows(
-        composeRule: AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, ComponentActivity>
+        composeRule: AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, ComponentActivity>,
     ): Bitmap? {
         var result: Bitmap? = null
         composeRule.runOnUiThread {
@@ -132,9 +137,10 @@ object ScreenshotRecorder {
             val height = decorView.height
             if (width <= 0 || height <= 0) return@runOnUiThread
 
-            val globalViews = runCatching { WindowInspector.getGlobalWindowViews() }
-                .getOrDefault(emptyList())
-                .filter { it.visibility == View.VISIBLE && it.width > 0 && it.height > 0 }
+            val globalViews =
+                runCatching { WindowInspector.getGlobalWindowViews() }
+                    .getOrDefault(emptyList())
+                    .filter { it.visibility == View.VISIBLE && it.width > 0 && it.height > 0 }
 
             val viewsToDraw = if (globalViews.isEmpty()) listOf(decorView) else globalViews
 
@@ -148,11 +154,12 @@ object ScreenshotRecorder {
                 val lp = windowView.layoutParams as? WindowManager.LayoutParams
                 if (index > 0 && lp != null) {
                     val hasDimFlag = (lp.flags and WindowManager.LayoutParams.FLAG_DIM_BEHIND) != 0
-                    val dimAmount = when {
-                        hasDimFlag && lp.dimAmount > 0f -> lp.dimAmount
-                        hasDimFlag -> 0.32f
-                        else -> 0f
-                    }
+                    val dimAmount =
+                        when {
+                            hasDimFlag && lp.dimAmount > 0f -> lp.dimAmount
+                            hasDimFlag -> 0.32f
+                            else -> 0f
+                        }
                     if (dimAmount > 0f) {
                         val alpha = (dimAmount.coerceIn(0f, 1f) * 255f).toInt()
                         canvas.drawColor(Color.argb(alpha, 0, 0, 0))
@@ -195,9 +202,10 @@ object ScreenshotRecorder {
     }
 
     fun writeHtmlGallery(): File {
-        val snapshot = synchronized(entries) {
-            entries.sortedWith(compareBy<ScreenshotEntry> { it.sequence }.thenBy { it.theme.ordinal })
-        }
+        val snapshot =
+            synchronized(entries) {
+                entries.sortedWith(compareBy<ScreenshotEntry> { it.sequence }.thenBy { it.theme.ordinal })
+            }
         val rootDir = outputRootDir()
         val indexFile = File(rootDir, "index.html")
         val manifestFile = File(rootDir, "manifest.json")
@@ -208,8 +216,9 @@ object ScreenshotRecorder {
     }
 
     private fun buildManifestJson(items: List<ScreenshotEntry>): String {
-        val rows = items.joinToString(",\n") { entry ->
-            """  {
+        val rows =
+            items.joinToString(",\n") { entry ->
+                """  {
     "sequence": ${entry.sequence},
     "section": "${escapeJson(entry.section)}",
     "stepKey": "${escapeJson(entry.stepKey)}",
@@ -221,7 +230,7 @@ object ScreenshotRecorder {
     "widthPx": ${entry.widthPx},
     "heightPx": ${entry.heightPx}
   }"""
-        }
+            }
         return "[\n$rows\n]\n"
     }
 
@@ -237,55 +246,70 @@ object ScreenshotRecorder {
             sections.getOrPut(primary.section) { mutableListOf() }.add(stepKey to variants)
         }
 
-        val sectionAnchors = sections.keys.mapIndexed { idx, sectionName ->
-            val anchorId = "section-${idx + 1}"
-            val shortLabel = sectionName.substringBefore("&").trim()
-            Triple(anchorId, sectionName, shortLabel)
-        }
-
-        val jumpPillsHtml = buildString {
-            sectionAnchors.forEach { (anchorId, _, shortLabel) ->
-                appendLine("""        <a class="jump-pill" href="#$anchorId">${escapeHtml(shortLabel)}</a>""")
+        val sectionAnchors =
+            sections.keys.mapIndexed { idx, sectionName ->
+                val anchorId = "section-${idx + 1}"
+                val shortLabel = sectionName.substringBefore("&").trim()
+                Triple(anchorId, sectionName, shortLabel)
             }
-        }
 
-        val sectionsHtml = buildString {
-            sectionAnchors.forEach { (anchorId, sectionName, _) ->
-                val steps = sections[sectionName].orEmpty()
-                appendLine("""    <section id="$anchorId" class="journey-section">""")
-                appendLine("""      <h2 class="section-heading">${escapeHtml(sectionName)}</h2>""")
-                steps.forEach { (_, variants) ->
-                    val primary = variants[ScreenshotThemeVariant.LIGHT] ?: variants.values.first()
-                    val formattedDate = primary.simulatedDate.format(dateFormatter)
-                    val seqLabel = "%02d".format(Locale.US, primary.sequence)
-                    appendLine("""      <article class="step-card">""")
-                    appendLine("""        <header class="step-header">""")
-                    appendLine("""          <div class="step-title-row">""")
-                    appendLine("""            <span class="step-seq">$seqLabel</span>""")
-                    appendLine("""            <h3>${escapeHtml(primary.title)}</h3>""")
-                    appendLine("""            <span class="date-pill">${escapeHtml(formattedDate)}</span>""")
-                    appendLine("""          </div>""")
-                    appendLine("""          <p class="step-desc">${escapeHtml(primary.description)}</p>""")
-                    appendLine("""        </header>""")
-                    appendLine("""        <div class="pair-grid">""")
-                    listOf(ScreenshotThemeVariant.LIGHT, ScreenshotThemeVariant.DARK).forEach { theme ->
-                        val shot = variants[theme]
-                        if (shot != null) {
-                            val caption = "$seqLabel · ${shot.title} — ${theme.label} ($formattedDate)"
-                            appendLine("""          <figure class="shot-frame ${theme.dirName}" data-theme="${theme.dirName}">""")
-                            appendLine("""            <figcaption>${escapeHtml(theme.label)} <span>${shot.widthPx}×${shot.heightPx}</span></figcaption>""")
-                            appendLine(
-                                """            <img class="shot-img" src="${escapeHtml(shot.relativePath)}" alt="${escapeHtml("${shot.title} (${theme.dirName})")}" data-caption="${escapeHtml(caption)}" loading="lazy" onclick="openLightboxFor(this)" />"""
-                            )
-                            appendLine("""          </figure>""")
-                        }
-                    }
-                    appendLine("""        </div>""")
-                    appendLine("""      </article>""")
+        val jumpPillsHtml =
+            buildString {
+                sectionAnchors.forEach { (anchorId, _, shortLabel) ->
+                    appendLine("""        <a class="jump-pill" href="#$anchorId">${escapeHtml(shortLabel)}</a>""")
                 }
-                appendLine("""    </section>""")
             }
-        }
+
+        val sectionsHtml =
+            buildString {
+                sectionAnchors.forEach { (anchorId, sectionName, _) ->
+                    val steps = sections[sectionName].orEmpty()
+                    appendLine("""    <section id="$anchorId" class="journey-section">""")
+                    appendLine("""      <h2 class="section-heading">${escapeHtml(sectionName)}</h2>""")
+                    steps.forEach { (_, variants) ->
+                        val primary = variants[ScreenshotThemeVariant.LIGHT] ?: variants.values.first()
+                        val formattedDate = primary.simulatedDate.format(dateFormatter)
+                        val seqLabel = "%02d".format(Locale.US, primary.sequence)
+                        appendLine("""      <article class="step-card">""")
+                        appendLine("""        <header class="step-header">""")
+                        appendLine("""          <div class="step-title-row">""")
+                        appendLine("""            <span class="step-seq">$seqLabel</span>""")
+                        appendLine("""            <h3>${escapeHtml(primary.title)}</h3>""")
+                        appendLine("""            <span class="date-pill">${escapeHtml(formattedDate)}</span>""")
+                        appendLine("""          </div>""")
+                        appendLine("""          <p class="step-desc">${escapeHtml(primary.description)}</p>""")
+                        appendLine("""        </header>""")
+                        appendLine("""        <div class="pair-grid">""")
+                        listOf(ScreenshotThemeVariant.LIGHT, ScreenshotThemeVariant.DARK).forEach { theme ->
+                            val shot = variants[theme]
+                            if (shot != null) {
+                                val caption = "$seqLabel · ${shot.title} — ${theme.label} ($formattedDate)"
+                                appendLine(
+                                    """          <figure class="shot-frame ${theme.dirName}" data-theme="${theme.dirName}">""",
+                                )
+                                appendLine(
+                                    """            <figcaption>${escapeHtml(
+                                        theme.label,
+                                    )} <span>${shot.widthPx}×${shot.heightPx}</span></figcaption>""",
+                                )
+                                appendLine(
+                                    """            <img class="shot-img" src="${escapeHtml(
+                                        shot.relativePath,
+                                    )}" alt="${escapeHtml(
+                                        "${shot.title} (${theme.dirName})",
+                                    )}" data-caption="${escapeHtml(
+                                        caption,
+                                    )}" loading="lazy" onclick="openLightboxFor(this)" />""",
+                                )
+                                appendLine("""          </figure>""")
+                            }
+                        }
+                        appendLine("""        </div>""")
+                        appendLine("""      </article>""")
+                    }
+                    appendLine("""    </section>""")
+                }
+            }
 
         return """<!DOCTYPE html>
 <html lang="en">
@@ -726,14 +750,16 @@ $sectionsHtml  </main>
     }
 
     private fun escapeHtml(text: String): String =
-        text.replace("&", "&amp;")
+        text
+            .replace("&", "&amp;")
             .replace("<", "&lt;")
             .replace(">", "&gt;")
             .replace("\"", "&quot;")
             .replace("'", "&#39;")
 
     private fun escapeJson(text: String): String =
-        text.replace("\\", "\\\\")
+        text
+            .replace("\\", "\\\\")
             .replace("\"", "\\\"")
             .replace("\n", "\\n")
 }
