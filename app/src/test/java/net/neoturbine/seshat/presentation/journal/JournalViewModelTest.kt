@@ -24,6 +24,7 @@ import net.neoturbine.seshat.domain.usecase.BuildMonthFeedUseCase
 import kotlin.coroutines.CoroutineContext
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -322,6 +323,119 @@ class JournalViewModelTest {
         )
     }
 
+    @Test
+    fun `daily reflection stays hidden on empty journal and appears once any entry exists including completed ones`() = runTest {
+        collectUiState()
+        advanceUntilIdle()
+
+        // Empty journal skips daily reflection prompt
+        assertFalse(viewModel.uiState.value.isDailyReflectionPending)
+
+        // Adding a task makes daily reflection pending
+        viewModel.onIntent(JournalIntent.CaptureTextChanged("Check tire pressure"))
+        viewModel.onIntent(JournalIntent.SubmitCapture)
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.isDailyReflectionPending)
+
+        // Even when all entries are completed, reviewing the month's state still prompts daily reflection
+        viewModel.onIntent(JournalIntent.ToggleTaskDone("task-1"))
+        advanceUntilIdle()
+        assertEquals(0, viewModel.uiState.value.feed.openTaskCount)
+        assertTrue(viewModel.uiState.value.isDailyReflectionPending)
+    }
+
+    @Test
+    fun `completing daily reflection marks today read emits undo effect and undo restores pending state`() = runTest {
+        collectUiState()
+        val effects = mutableListOf<JournalEffect>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.effects.collect { effects += it }
+        }
+        advanceUntilIdle()
+
+        viewModel.onIntent(JournalIntent.CaptureTextChanged("Plan weekend hike"))
+        viewModel.onIntent(JournalIntent.SubmitCapture)
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.isDailyReflectionPending)
+
+        viewModel.onIntent(JournalIntent.CompleteDailyReflection)
+        advanceUntilIdle()
+
+        assertEquals(LocalDate.of(2026, 11, 27), viewModel.uiState.value.lastDailyReflectionDate)
+        assertFalse(viewModel.uiState.value.isDailyReflectionPending)
+
+        val completedEffect = effects.last() as JournalEffect.DailyReflectionCompleted
+        assertEquals(LocalDate.of(2026, 11, 27), completedEffect.undoAction.markedDate)
+        assertNull(completedEffect.undoAction.previousDate)
+
+        // Pressing Undo restores previous null date and brings prompt back for today
+        viewModel.onIntent(JournalIntent.PerformUndo(completedEffect.undoAction))
+        advanceUntilIdle()
+
+        assertNull(viewModel.uiState.value.lastDailyReflectionDate)
+        assertTrue(viewModel.uiState.value.isDailyReflectionPending)
+    }
+
+    @Test
+    fun `daily reflection returns next day and stale undo from a prior day is safely ignored`() = runTest {
+        collectUiState()
+        val effects = mutableListOf<JournalEffect>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.effects.collect { effects += it }
+        }
+        advanceUntilIdle()
+
+        viewModel.onIntent(JournalIntent.CaptureTextChanged("Review reading list"))
+        viewModel.onIntent(JournalIntent.SubmitCapture)
+        advanceUntilIdle()
+
+        // Complete on Nov 27
+        viewModel.onIntent(JournalIntent.CompleteDailyReflection)
+        advanceUntilIdle()
+        val nov27Undo = (effects.last() as JournalEffect.DailyReflectionCompleted).undoAction
+        assertFalse(viewModel.uiState.value.isDailyReflectionPending)
+
+        // Advance to Nov 28 -> prompt reappears cleanly
+        fakeClock.today = LocalDate.of(2026, 11, 28)
+        viewModel.onIntent(JournalIntent.RefreshClock)
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.isDailyReflectionPending)
+
+        // Stale Undo from Nov 27 must NOT erase Nov 27 record on Nov 28
+        viewModel.onIntent(JournalIntent.PerformUndo(nov27Undo))
+        advanceUntilIdle()
+        assertEquals(LocalDate.of(2026, 11, 27), viewModel.uiState.value.lastDailyReflectionDate)
+    }
+
+    @Test
+    fun `pending monthly rollover suppresses daily reflection prompt and ignores complete intent`() = runTest {
+        collectUiState()
+        val effects = mutableListOf<JournalEffect>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.effects.collect { effects += it }
+        }
+        advanceUntilIdle()
+
+        viewModel.onIntent(JournalIntent.CaptureTextChanged("November entry"))
+        viewModel.onIntent(JournalIntent.SubmitCapture)
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.isDailyReflectionPending)
+
+        // Clock crosses into December -> Monthly Reflection takes precedence
+        fakeClock.today = LocalDate.of(2026, 12, 1)
+        viewModel.onIntent(JournalIntent.RefreshClock)
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.hasPendingRollover)
+        assertFalse(viewModel.uiState.value.isDailyReflectionPending)
+
+        // Attempting CompleteDailyReflection while monthly rollover is pending is a no-op
+        viewModel.onIntent(JournalIntent.CompleteDailyReflection)
+        advanceUntilIdle()
+        assertNull(viewModel.uiState.value.lastDailyReflectionDate)
+        assertTrue(effects.none { it is JournalEffect.DailyReflectionCompleted })
+    }
+
     private class TestDispatcherProvider(
         private val dispatcher: CoroutineDispatcher
     ) : DispatcherProvider {
@@ -352,6 +466,7 @@ class JournalViewModelTest {
 
     private class FakeTaskRepository(initialMonth: YearMonth) : TaskRepository {
         private val activeMonthFlow = MutableStateFlow(initialMonth)
+        private val lastDailyReflectionDateFlow = MutableStateFlow<LocalDate?>(null)
         private val store = MutableStateFlow<Map<String, Task>>(emptyMap())
         var failNextWrite: Boolean = false
 
@@ -360,6 +475,16 @@ class JournalViewModelTest {
         }
 
         override fun observeActiveYearMonth(): Flow<YearMonth> = activeMonthFlow
+
+        override fun observeLastDailyReflectionDate(): Flow<LocalDate?> = lastDailyReflectionDateFlow
+
+        override suspend fun setLastDailyReflectionDate(date: LocalDate?) {
+            if (failNextWrite) {
+                failNextWrite = false
+                throw IllegalStateException("Simulated disk failure")
+            }
+            lastDailyReflectionDateFlow.value = date
+        }
 
         override fun observeActiveMonthTasks(activeMonth: YearMonth): Flow<List<Task>> =
             store.map { map ->
@@ -393,13 +518,15 @@ class JournalViewModelTest {
         override suspend fun applyRollover(
             targetMonth: YearMonth,
             updatedClosingTasks: List<Task>,
-            insertedTargetTasks: List<Task>
+            insertedTargetTasks: List<Task>,
+            dailyReflectionDate: LocalDate
         ) {
             val next = store.value.toMutableMap()
             updatedClosingTasks.forEach { next[it.id] = it }
             insertedTargetTasks.forEach { next[it.id] = it }
             store.value = next
             activeMonthFlow.value = targetMonth
+            lastDailyReflectionDateFlow.value = dailyReflectionDate
         }
 
         override fun observeClosedMonthsTasks(beforeMonth: YearMonth): Flow<List<Task>> =

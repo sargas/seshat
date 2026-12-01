@@ -97,6 +97,40 @@ fun SeshatApp(
         }
     }
 
+    val navigateToFeedTab = {
+        navController.navigate(SeshatRoute.Feed) {
+            popUpTo(navController.graph.findStartDestination().id) {
+                saveState = true
+            }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+    val navigateToDailyReflectionTab = {
+        navController.navigate(SeshatRoute.DailyReflection) {
+            popUpTo(navController.graph.findStartDestination().id) {
+                saveState = true
+            }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+    val navigateToRollover = {
+        navController.navigate(SeshatRoute.MonthlyReflection) {
+            launchSingleTop = true
+        }
+    }
+    val navigateToArchive = {
+        navController.navigate(SeshatRoute.Archive) {
+            launchSingleTop = true
+        }
+    }
+    val navigateToSettings = {
+        navController.navigate(SeshatRoute.Settings) {
+            launchSingleTop = true
+        }
+    }
+
     LaunchedEffect(viewModel) {
         var activeSnackbarJob: Job? = null
         viewModel.effects.collect { effect ->
@@ -114,6 +148,18 @@ fun SeshatApp(
                         }
                         val result = snackbarHostState.showSnackbar(
                             message = context.getString(messageRes),
+                            actionLabel = context.getString(R.string.action_undo),
+                            duration = SnackbarDuration.Short
+                        )
+                        if (result == SnackbarResult.ActionPerformed) {
+                            viewModel.onIntent(JournalIntent.PerformUndo(effect.undoAction))
+                        }
+                    }
+
+                    is JournalEffect.DailyReflectionCompleted -> {
+                        navigateToFeedTab()
+                        val result = snackbarHostState.showSnackbar(
+                            message = context.getString(R.string.snackbar_daily_reflection_done),
                             actionLabel = context.getString(R.string.action_undo),
                             duration = SnackbarDuration.Short
                         )
@@ -148,22 +194,6 @@ fun SeshatApp(
     val showBottomBar = currentDestination == null || currentDestination.isTopLevelTab()
     val colorScheme = MaterialTheme.colorScheme
 
-    val navigateToRollover = {
-        navController.navigate(SeshatRoute.MonthlyReflection) {
-            launchSingleTop = true
-        }
-    }
-    val navigateToArchive = {
-        navController.navigate(SeshatRoute.Archive) {
-            launchSingleTop = true
-        }
-    }
-    val navigateToSettings = {
-        navController.navigate(SeshatRoute.Settings) {
-            launchSingleTop = true
-        }
-    }
-
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = colorScheme.background,
@@ -182,15 +212,7 @@ fun SeshatApp(
                     } == true
                     NavigationBarItem(
                         selected = feedSelected,
-                        onClick = {
-                            navController.navigate(SeshatRoute.Feed) {
-                                popUpTo(navController.graph.findStartDestination().id) {
-                                    saveState = true
-                                }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
+                        onClick = navigateToFeedTab,
                         icon = {
                             Icon(
                                 imageVector = ImageVector.vectorResource(R.drawable.ic_format_list_bulleted),
@@ -213,15 +235,7 @@ fun SeshatApp(
                     } == true
                     NavigationBarItem(
                         selected = reflectionSelected,
-                        onClick = {
-                            navController.navigate(SeshatRoute.DailyReflection) {
-                                popUpTo(navController.graph.findStartDestination().id) {
-                                    saveState = true
-                                }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
+                        onClick = navigateToDailyReflectionTab,
                         icon = {
                             Icon(
                                 imageVector = ImageVector.vectorResource(
@@ -273,6 +287,7 @@ fun SeshatApp(
                             captureTextFlow = viewModel.captureText,
                             onIntent = viewModel::onIntent,
                             onOpenRollover = navigateToRollover,
+                            onOpenDailyReflection = navigateToDailyReflectionTab,
                             onOpenArchive = navigateToArchive,
                             onOpenSettings = navigateToSettings
                         )

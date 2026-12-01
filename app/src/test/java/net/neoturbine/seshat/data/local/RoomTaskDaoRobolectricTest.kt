@@ -153,17 +153,33 @@ class RoomTaskDaoRobolectricTest {
         repository.applyRollover(
             targetMonth = jan2027,
             updatedClosingTasks = listOf(migratedParent),
-            insertedTargetTasks = listOf(carriedChild)
+            insertedTargetTasks = listOf(carriedChild),
+            dailyReflectionDate = LocalDate.of(2027, 1, 2)
         )
 
-        // Active month in journal_meta advanced atomically
+        // Active month and daily reflection date in journal_meta advanced atomically
         assertEquals(jan2027, repository.observeActiveYearMonth().first())
+        assertEquals(LocalDate.of(2027, 1, 2), repository.observeLastDailyReflectionDate().first())
         // Active query for Jan 2027 sees carriedChild only
         assertEquals(listOf(carriedChild), repository.observeActiveMonthTasks(jan2027).first())
         // Closed-months query strictly before Jan 2027 includes Dec 2026 MIGRATED row
         assertEquals(listOf(migratedParent), repository.observeClosedMonthsTasks(jan2027).first())
         // Full archive query for Dec 2026 preserves original MIGRATED wording
         assertEquals(listOf(migratedParent), repository.observeAllTasksForMonth(dec2026).first())
+    }
+
+    @Test
+    fun `persists and clears lastDailyReflectionDate in journal_meta without altering activeYearMonth`() = runTest {
+        assertNull(repository.observeLastDailyReflectionDate().first())
+
+        val reflectedDay = LocalDate.of(2026, 11, 27)
+        repository.setLastDailyReflectionDate(reflectedDay)
+        assertEquals(reflectedDay, repository.observeLastDailyReflectionDate().first())
+        assertEquals(YearMonth.of(2026, 11), repository.observeActiveYearMonth().first())
+
+        repository.setLastDailyReflectionDate(null)
+        assertNull(repository.observeLastDailyReflectionDate().first())
+        assertEquals(YearMonth.of(2026, 11), repository.observeActiveYearMonth().first())
     }
 
     @Test
@@ -242,7 +258,7 @@ class RoomTaskDaoRobolectricTest {
         }
 
         val migratedDb = Room.databaseBuilder(context, SeshatDatabase::class.java, dbName)
-            .addMigrations(SeshatDatabase.MIGRATION_1_2)
+            .addMigrations(SeshatDatabase.MIGRATION_1_2, SeshatDatabase.MIGRATION_2_3)
             .allowMainThreadQueries()
             .build()
         try {
@@ -254,6 +270,7 @@ class RoomTaskDaoRobolectricTest {
             assertEquals("Preserved task", preserved?.title)
             // Earliest open task fallback picks 2026-10 and persists it into journal_meta
             assertEquals(YearMonth.of(2026, 10), migratedRepo.observeActiveYearMonth().first())
+            assertNull(migratedRepo.observeLastDailyReflectionDate().first())
         } finally {
             migratedDb.close()
             dbFile.delete()

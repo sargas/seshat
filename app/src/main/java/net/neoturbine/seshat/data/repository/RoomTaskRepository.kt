@@ -10,6 +10,7 @@ import net.neoturbine.seshat.data.local.toEntity
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.port.ClockProvider
 import net.neoturbine.seshat.domain.port.TaskRepository
+import java.time.LocalDate
 import java.time.YearMonth
 
 class RoomTaskRepository(
@@ -53,6 +54,28 @@ class RoomTaskRepository(
             throw IllegalStateException("Corrupted journal_meta row: invalid 'active_year_month' column value", e)
         }
 
+    override fun observeLastDailyReflectionDate(): Flow<LocalDate?> =
+        taskDao.observeLastDailyReflectionDate()
+            .map { raw -> raw?.let { parseLastDailyReflectionDate(it) } }
+            .distinctUntilChanged()
+
+    override suspend fun setLastDailyReflectionDate(date: LocalDate?) {
+        taskDao.setLastDailyReflectionDate(
+            date = date?.toString(),
+            fallbackActiveMonth = clockProvider.currentYearMonth().toString()
+        )
+    }
+
+    private fun parseLastDailyReflectionDate(raw: String): LocalDate =
+        try {
+            LocalDate.parse(raw)
+        } catch (e: RuntimeException) {
+            throw IllegalStateException(
+                "Corrupted journal_meta row: invalid 'last_daily_reflection_date' column value",
+                e
+            )
+        }
+
     override fun observeActiveMonthTasks(activeMonth: YearMonth): Flow<List<Task>> =
         taskDao.observeActiveMonthTasks(activeMonth.toString())
             .map { entities -> entities.map { it.toDomain() } }
@@ -79,12 +102,14 @@ class RoomTaskRepository(
     override suspend fun applyRollover(
         targetMonth: YearMonth,
         updatedClosingTasks: List<Task>,
-        insertedTargetTasks: List<Task>
+        insertedTargetTasks: List<Task>,
+        dailyReflectionDate: LocalDate
     ) {
         taskDao.applyRollover(
             targetMonth = targetMonth.toString(),
             updatedClosingTasks = updatedClosingTasks.map { it.toEntity() },
-            insertedTargetTasks = insertedTargetTasks.map { it.toEntity() }
+            insertedTargetTasks = insertedTargetTasks.map { it.toEntity() },
+            dailyReflectionDate = dailyReflectionDate.toString()
         )
     }
 

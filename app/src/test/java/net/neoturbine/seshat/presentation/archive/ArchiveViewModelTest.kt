@@ -167,9 +167,14 @@ class ArchiveViewModelTest {
         initial: List<Task>
     ) : TaskRepository {
         private val activeMonthFlow = MutableStateFlow(initialMonth)
+        private val lastDailyReflectionDateFlow = MutableStateFlow<LocalDate?>(null)
         private val store = MutableStateFlow(initial.associateBy { it.id })
 
         override fun observeActiveYearMonth(): Flow<YearMonth> = activeMonthFlow
+        override fun observeLastDailyReflectionDate(): Flow<LocalDate?> = lastDailyReflectionDateFlow
+        override suspend fun setLastDailyReflectionDate(date: LocalDate?) {
+            lastDailyReflectionDateFlow.value = date
+        }
         override fun observeActiveMonthTasks(activeMonth: YearMonth): Flow<List<Task>> =
             store.map { it.values.filter { t -> !t.activeMonth.isBefore(activeMonth) && t.status != TaskStatus.MIGRATED } }
         override suspend fun getActiveMonthTasks(activeMonth: YearMonth): List<Task> =
@@ -182,9 +187,11 @@ class ArchiveViewModelTest {
         override suspend fun applyRollover(
             targetMonth: YearMonth,
             updatedClosingTasks: List<Task>,
-            insertedTargetTasks: List<Task>
+            insertedTargetTasks: List<Task>,
+            dailyReflectionDate: LocalDate
         ) {
             activeMonthFlow.value = targetMonth
+            lastDailyReflectionDateFlow.value = dailyReflectionDate
         }
         override fun observeClosedMonthsTasks(beforeMonth: YearMonth): Flow<List<Task>> =
             store.map { it.values.filter { t -> t.activeMonth.isBefore(beforeMonth) } }

@@ -2,12 +2,16 @@
   "entities": {
     "JournalMeta": {
       "title": "JournalMeta",
-      "description": "Per-user rolling bullet-journal metadata storing the current active month.",
+      "description": "Per-user rolling bullet-journal metadata storing the current active month and the latest daily reflection date.",
       "type": "object",
       "properties": {
         "activeYearMonth": {
           "type": "string",
           "description": "Current active rolling month formatted as YYYY-MM."
+        },
+        "lastDailyReflectionDate": {
+          "type": "string",
+          "description": "Optional ISO local date (YYYY-MM-DD) when the user last completed a Daily or Monthly Reflection (omitted when unset)."
         },
         "createdAt": {
           "type": "string",

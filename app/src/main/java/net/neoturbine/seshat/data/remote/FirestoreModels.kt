@@ -17,6 +17,7 @@ import java.time.YearMonth
 data class FirestoreJournalMetaDto(
     @DocumentId val id: String = "",
     val activeYearMonth: String = "",
+    val lastDailyReflectionDate: String? = null,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )

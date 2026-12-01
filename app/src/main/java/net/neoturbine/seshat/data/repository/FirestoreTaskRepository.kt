@@ -33,6 +33,7 @@ import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.port.ClockProvider
 import net.neoturbine.seshat.domain.port.ConnectivityRepository
 import net.neoturbine.seshat.domain.port.TaskRepository
+import java.time.LocalDate
 import java.time.YearMonth
 
 /**
@@ -109,6 +110,76 @@ class FirestoreTaskRepository(
                     throw error
                 }
         )
+    }
+
+    override fun observeLastDailyReflectionDate(): Flow<LocalDate?> = flow {
+        val uid = requireUserId()
+        val docRef = metaDocRef(uid)
+        emitAll(
+            docRef.snapshots()
+                .map { snapshot ->
+                    val dto = snapshot.toObject(
+                        FirestoreJournalMetaDto::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                    )
+                    dto?.lastDailyReflectionDate
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                }
+                .distinctUntilChanged()
+                .catch { error ->
+                    handleFlowError(error, OperationType.GET, docRef.path, uid)
+                    throw error
+                }
+        )
+    }
+
+    override suspend fun setLastDailyReflectionDate(date: LocalDate?) {
+        setLastDailyReflectionDateResult(date).getOrThrow()
+    }
+
+    suspend fun setLastDailyReflectionDateResult(date: LocalDate?): Result<Unit> {
+        var docPath = "$COLLECTION_USERS/${auth.currentUser?.uid ?: "unauthenticated"}/$COLLECTION_JOURNAL_META/$DOC_META_STATE"
+        return try {
+            val uid = requireUserId()
+            val metaRef = metaDocRef(uid)
+            docPath = metaRef.path
+            val existingSnapshot = getDocumentSnapshot(metaRef)
+
+            if (existingSnapshot.exists()) {
+                val updateMap = if (date != null) {
+                    mapOf(
+                        FIELD_LAST_DAILY_REFLECTION_DATE to date.toString(),
+                        FIELD_UPDATED_AT to FieldValue.serverTimestamp()
+                    )
+                } else {
+                    mapOf(
+                        FIELD_LAST_DAILY_REFLECTION_DATE to FieldValue.delete(),
+                        FIELD_UPDATED_AT to FieldValue.serverTimestamp()
+                    )
+                }
+                commitWrite(metaRef.update(updateMap), OperationType.UPDATE, docPath)
+            } else if (date != null) {
+                commitWrite(
+                    metaRef.set(
+                        mapOf(
+                            FIELD_ACTIVE_YEAR_MONTH to clockProvider.currentYearMonth().toString(),
+                            FIELD_LAST_DAILY_REFLECTION_DATE to date.toString(),
+                            FIELD_CREATED_AT to FieldValue.serverTimestamp(),
+                            FIELD_UPDATED_AT to FieldValue.serverTimestamp()
+                        )
+                    ),
+                    OperationType.CREATE,
+                    docPath
+                )
+            }
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docPath)
+            Result.failure(e)
+        }
     }
 
     override fun observeActiveMonthTasks(activeMonth: YearMonth): Flow<List<Task>> = flow {
@@ -279,15 +350,22 @@ class FirestoreTaskRepository(
     override suspend fun applyRollover(
         targetMonth: YearMonth,
         updatedClosingTasks: List<Task>,
-        insertedTargetTasks: List<Task>
+        insertedTargetTasks: List<Task>,
+        dailyReflectionDate: LocalDate
     ) {
-        applyRolloverResult(targetMonth, updatedClosingTasks, insertedTargetTasks).getOrThrow()
+        applyRolloverResult(
+            targetMonth = targetMonth,
+            updatedClosingTasks = updatedClosingTasks,
+            insertedTargetTasks = insertedTargetTasks,
+            dailyReflectionDate = dailyReflectionDate
+        ).getOrThrow()
     }
 
     suspend fun applyRolloverResult(
         targetMonth: YearMonth,
         updatedClosingTasks: List<Task>,
-        insertedTargetTasks: List<Task>
+        insertedTargetTasks: List<Task>,
+        dailyReflectionDate: LocalDate
     ): Result<Unit> {
         var path = "$COLLECTION_USERS/${auth.currentUser?.uid ?: "unauthenticated"}/$COLLECTION_JOURNAL_META/$DOC_META_STATE"
         return try {
@@ -314,6 +392,7 @@ class FirestoreTaskRepository(
                         metaRef,
                         mapOf(
                             FIELD_ACTIVE_YEAR_MONTH to targetMonth.toString(),
+                            FIELD_LAST_DAILY_REFLECTION_DATE to dailyReflectionDate.toString(),
                             FIELD_UPDATED_AT to FieldValue.serverTimestamp()
                         )
                     )
@@ -322,6 +401,7 @@ class FirestoreTaskRepository(
                         metaRef,
                         mapOf(
                             FIELD_ACTIVE_YEAR_MONTH to targetMonth.toString(),
+                            FIELD_LAST_DAILY_REFLECTION_DATE to dailyReflectionDate.toString(),
                             FIELD_CREATED_AT to FieldValue.serverTimestamp(),
                             FIELD_UPDATED_AT to FieldValue.serverTimestamp()
                         )
@@ -462,6 +542,7 @@ class FirestoreTaskRepository(
 
         const val FIELD_ACTIVE_MONTH = "activeMonth"
         const val FIELD_ACTIVE_YEAR_MONTH = "activeYearMonth"
+        const val FIELD_LAST_DAILY_REFLECTION_DATE = "lastDailyReflectionDate"
         const val FIELD_CREATED_AT = "createdAt"
         const val FIELD_UPDATED_AT = "updatedAt"
 

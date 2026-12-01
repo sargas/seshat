@@ -7,7 +7,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [TaskEntity::class, JournalMetaEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class SeshatDatabase : RoomDatabase() {
@@ -30,6 +30,17 @@ abstract class SeshatDatabase : RoomDatabase() {
                         PRIMARY KEY(`id`)
                     )
                     """.trimIndent()
+                )
+            }
+        }
+
+        /**
+         * Non-destructive migration adding nullable `last_daily_reflection_date` to `journal_meta`.
+         */
+        val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `journal_meta` ADD COLUMN `last_daily_reflection_date` TEXT"
                 )
             }
         }

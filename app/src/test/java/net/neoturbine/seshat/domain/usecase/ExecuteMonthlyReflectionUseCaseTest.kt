@@ -94,6 +94,7 @@ class ExecuteMonthlyReflectionUseCaseTest {
         assertEquals(1, outcome.markedDoneCount)
         assertEquals(1, outcome.crossedOutCount)
         assertEquals(dec, repo.currentMonth)
+        assertEquals(LocalDate.of(2026, 12, 1), repo.lastDailyReflectionDate)
         assertEquals(1, repo.rolloverCalls)
 
         // Closing month snapshots preserved faithfully
@@ -450,14 +451,22 @@ class ExecuteMonthlyReflectionUseCaseTest {
         initial: List<Task>
     ) : TaskRepository {
         private val activeMonthFlow = MutableStateFlow(initialMonth)
+        private val lastDailyReflectionDateFlow = MutableStateFlow<LocalDate?>(null)
         private val store = MutableStateFlow(initial.associateBy { it.id })
         var rolloverCalls: Int = 0
         val currentMonth: YearMonth get() = activeMonthFlow.value
+        val lastDailyReflectionDate: LocalDate? get() = lastDailyReflectionDateFlow.value
 
         fun allTasksFor(month: YearMonth): List<Task> =
             store.value.values.filter { it.activeMonth == month }
 
         override fun observeActiveYearMonth(): Flow<YearMonth> = activeMonthFlow
+
+        override fun observeLastDailyReflectionDate(): Flow<LocalDate?> = lastDailyReflectionDateFlow
+
+        override suspend fun setLastDailyReflectionDate(date: LocalDate?) {
+            lastDailyReflectionDateFlow.value = date
+        }
 
         override fun observeActiveMonthTasks(activeMonth: YearMonth): Flow<List<Task>> =
             store.map { map ->
@@ -483,7 +492,8 @@ class ExecuteMonthlyReflectionUseCaseTest {
         override suspend fun applyRollover(
             targetMonth: YearMonth,
             updatedClosingTasks: List<Task>,
-            insertedTargetTasks: List<Task>
+            insertedTargetTasks: List<Task>,
+            dailyReflectionDate: LocalDate
         ) {
             rolloverCalls++
             val updated = store.value.toMutableMap()
@@ -491,6 +501,7 @@ class ExecuteMonthlyReflectionUseCaseTest {
             insertedTargetTasks.forEach { updated[it.id] = it }
             store.value = updated
             activeMonthFlow.value = targetMonth
+            lastDailyReflectionDateFlow.value = dailyReflectionDate
         }
 
         override fun observeClosedMonthsTasks(beforeMonth: YearMonth): Flow<List<Task>> =

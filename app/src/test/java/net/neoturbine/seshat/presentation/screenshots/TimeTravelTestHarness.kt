@@ -103,6 +103,7 @@ class TimeTravelTestHarness(
     val clock = MutableTestClock(initialDate)
     val store = MutableStateFlow(initialTasks.associateBy { it.id })
     val activeMonth = MutableStateFlow(YearMonth.from(initialDate))
+    val lastDailyReflectionDate = MutableStateFlow<LocalDate?>(null)
     val displayPrefs = MutableStateFlow(
         DisplayPreferences(
             themePreference = initialTheme,
@@ -120,6 +121,12 @@ class TimeTravelTestHarness(
 
     val taskRepository: TaskRepository = object : TaskRepository {
         override fun observeActiveYearMonth(): Flow<YearMonth> = activeMonth
+
+        override fun observeLastDailyReflectionDate(): Flow<LocalDate?> = lastDailyReflectionDate
+
+        override suspend fun setLastDailyReflectionDate(date: LocalDate?) {
+            lastDailyReflectionDate.value = date
+        }
 
         override fun observeActiveMonthTasks(activeMonth: YearMonth): Flow<List<Task>> =
             store.map { map ->
@@ -145,13 +152,15 @@ class TimeTravelTestHarness(
         override suspend fun applyRollover(
             targetMonth: YearMonth,
             updatedClosingTasks: List<Task>,
-            insertedTargetTasks: List<Task>
+            insertedTargetTasks: List<Task>,
+            dailyReflectionDate: LocalDate
         ) {
             val next = store.value.toMutableMap()
             updatedClosingTasks.forEach { next[it.id] = it }
             insertedTargetTasks.forEach { next[it.id] = it }
             store.value = next
             activeMonth.value = targetMonth
+            lastDailyReflectionDate.value = dailyReflectionDate
         }
 
         override fun observeClosedMonthsTasks(beforeMonth: YearMonth): Flow<List<Task>> =

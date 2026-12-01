@@ -15,7 +15,9 @@ data class JournalMetaEntity(
     @ColumnInfo(name = "id")
     val id: Int = SINGLETON_ID,
     @ColumnInfo(name = "active_year_month")
-    val activeYearMonth: String
+    val activeYearMonth: String,
+    @ColumnInfo(name = "last_daily_reflection_date")
+    val lastDailyReflectionDate: String? = null
 ) {
     companion object {
         const val SINGLETON_ID: Int = 1

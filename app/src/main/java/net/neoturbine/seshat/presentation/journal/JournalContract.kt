@@ -15,6 +15,7 @@ data class JournalUiState(
     val activeYearMonth: YearMonth,
     val today: LocalDate,
     val pendingRolloverTarget: YearMonth? = null,
+    val lastDailyReflectionDate: LocalDate? = null,
     val feed: MonthFeed,
     val reflectionFeed: MonthFeed,
     val editingTask: Task? = null,
@@ -24,6 +25,19 @@ data class JournalUiState(
 ) {
     val hasPendingRollover: Boolean
         get() = pendingRolloverTarget != null
+
+    /**
+     * True when today's Daily Reflection can be prompted and marked read:
+     * - Suppressed while loading or when a Monthly Reflection rollover is pending
+     *   (Monthly Reflection takes precedence and covers that day's reflection).
+     * - Suppressed on an empty journal (nothing in the current month to review yet).
+     * - Identical whether 1 day or many days have elapsed since [lastDailyReflectionDate].
+     */
+    val isDailyReflectionPending: Boolean
+        get() = !isLoading &&
+            !hasPendingRollover &&
+            !reflectionFeed.isEmpty &&
+            (lastDailyReflectionDate == null || lastDailyReflectionDate.isBefore(today))
 }
 
 sealed interface JournalIntent {
@@ -39,6 +53,7 @@ sealed interface JournalIntent {
         val targetDate: LocalDate?
     ) : JournalIntent
     data class DeleteTask(val taskId: String) : JournalIntent
+    data object CompleteDailyReflection : JournalIntent
     data class PerformUndo(val action: UndoAction) : JournalIntent
     data object RefreshClock : JournalIntent
     data class NotifyRolloverCompleted(val targetMonth: YearMonth) : JournalIntent
@@ -54,12 +69,20 @@ enum class SnackbarKind {
 
 sealed interface UndoAction {
     data class RestoreTask(val snapshot: Task) : UndoAction
+    data class RestoreDailyReflection(
+        val markedDate: LocalDate,
+        val previousDate: LocalDate?
+    ) : UndoAction
 }
 
 sealed interface JournalEffect {
     data class ShowUndoSnackbar(
         val kind: SnackbarKind,
         val undoAction: UndoAction
+    ) : JournalEffect
+
+    data class DailyReflectionCompleted(
+        val undoAction: UndoAction.RestoreDailyReflection
     ) : JournalEffect
 
     data class ShowRolloverCompletedSnackbar(

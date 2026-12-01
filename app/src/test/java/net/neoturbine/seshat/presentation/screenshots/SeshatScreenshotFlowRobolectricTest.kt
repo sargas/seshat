@@ -155,6 +155,7 @@ class SeshatScreenshotFlowRobolectricTest {
         composeTestRule.onNodeWithTag("feed_empty_state").assertIsDisplayed()
         composeTestRule.onNodeWithTag("feed_open_count").assertTextContains("0 open")
         composeTestRule.onNodeWithTag("rollover_banner").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("daily_reflection_banner").assertDoesNotExist()
         composeTestRule.onNodeWithTag("offline_indicator_pill").assertDoesNotExist()
         snap(
             section = sectionEmpty,
@@ -322,33 +323,48 @@ class SeshatScreenshotFlowRobolectricTest {
         harness.isOffline.value = false
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("offline_indicator_pill").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("reflection_list")
+            .performScrollToKey("reflection_completion_footer")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("daily_reflection_complete_button").assertIsDisplayed()
         snap(
             section = sectionActive,
             stepKey = "reflection_active_month",
-            title = "Daily Reflection — Chronological Active Month",
-            description = "Oldest-to-newest daily log sequence (Oct 12 followed by Today) once back online."
+            title = "Daily Reflection — Chronological Active Month & Mark Read",
+            description = "Oldest-to-newest daily log sequence (Oct 12 followed by Today) ending with the calm 'Mark reflection read' completion card."
         )
+
+        // Complete today's Daily Reflection -> switches back to Feed with Undo snackbar & hides banner
+        composeTestRule.onNodeWithTag("daily_reflection_complete_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("feed_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("daily_reflection_banner").assertDoesNotExist()
+        snap(
+            section = sectionActive,
+            stepKey = "feed_daily_reflection_completed",
+            title = "Feed — Daily Reflection Marked Read",
+            description = "Returning to Feed hides the daily reflection banner for the rest of the day while offering an Undo snackbar."
+        )
+        dismissTransientSnackbars()
 
         // =====================================================================
         // Journey 4: First Month Boundary & Rollover Ritual (Oct 16 -> Nov 3, 2026)
         // =====================================================================
         val sectionFirstRollover = "4. First Month Boundary & Rollover Ritual"
 
-        composeTestRule.onNodeWithTag("nav_tab_feed").performClick()
-        composeTestRule.waitForIdle()
-
         // Jump clock forward into November 2026 mid-flow
         harness.jumpTo(LocalDate.of(2026, 11, 3))
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("rollover_banner").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("daily_reflection_banner").assertDoesNotExist()
         composeTestRule.onNodeWithTag("rollover_banner_title", useUnmergedTree = true)
             .assertTextContains("November is here")
         snap(
             section = sectionFirstRollover,
             stepKey = "feed_rollover_banner_nov",
             title = "Feed — Guilt-Free Rollover Banner (November)",
-            description = "Clock jumped to Nov 3, 2026: calm banner appears without blocking quick capture or shaming overdue items."
+            description = "Clock jumped to Nov 3, 2026: calm rollover banner replaces daily reflection without blocking quick capture or shaming overdue items."
         )
 
         // Enter Monthly Reflection directly via the gentle rollover banner (not in overflow menu)

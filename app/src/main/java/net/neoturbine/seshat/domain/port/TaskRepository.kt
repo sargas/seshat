@@ -2,13 +2,25 @@ package net.neoturbine.seshat.domain.port
 
 import kotlinx.coroutines.flow.Flow
 import net.neoturbine.seshat.domain.model.Task
+import java.time.LocalDate
 import java.time.YearMonth
 
 /**
- * Outbound port for persisting and observing bullet-journal tasks and active-month state.
+ * Outbound port for persisting and observing bullet-journal tasks and synced metadata.
  */
 interface TaskRepository {
     fun observeActiveYearMonth(): Flow<YearMonth>
+
+    /**
+     * Observes the most recent calendar day marked reflected (via Daily Reflection or Monthly
+     * Reflection), or `null` if no reflection has been recorded yet.
+     */
+    fun observeLastDailyReflectionDate(): Flow<LocalDate?>
+
+    /**
+     * Records (or clears, for Undo) the most recent calendar day marked reflected.
+     */
+    suspend fun setLastDailyReflectionDate(date: LocalDate?)
 
     /**
      * Observes all non-migrated tasks belonging to [activeMonth] or any newer calendar month
@@ -31,13 +43,15 @@ interface TaskRepository {
     suspend fun deleteTask(id: String)
 
     /**
-     * Atomically applies Monthly Reflection closing updates, carried-over target tasks, and
-     * advances the persisted active rolling month to [targetMonth] in a single transaction.
+     * Atomically applies Monthly Reflection closing updates, carried-over target tasks, advances
+     * the persisted active rolling month to [targetMonth], and records [dailyReflectionDate] as
+     * covered in a single transaction.
      */
     suspend fun applyRollover(
         targetMonth: YearMonth,
         updatedClosingTasks: List<Task>,
-        insertedTargetTasks: List<Task>
+        insertedTargetTasks: List<Task>,
+        dailyReflectionDate: LocalDate
     )
 
     fun observeClosedMonthsTasks(beforeMonth: YearMonth): Flow<List<Task>>

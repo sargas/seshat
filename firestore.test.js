@@ -169,7 +169,7 @@ test("Cross-user isolation: Alice cannot read, list, create, update, or delete B
 
 // --- JOURNAL META RULES ---
 
-test("Owner can create and update journal_meta/state, but cannot delete or write invalid data", async () => {
+test("Owner can create and update journal_meta/state including lastDailyReflectionDate, but cannot delete or write invalid data", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const metaRef = aliceDb
     .collection("users")
@@ -177,14 +177,40 @@ test("Owner can create and update journal_meta/state, but cannot delete or write
     .collection("journal_meta")
     .doc("state");
 
-  await assertSucceeds(metaRef.set(validMetaPayload()));
+  const initialCreatedAt = new Date(Date.now() - 5000);
+  await assertSucceeds(
+    metaRef.set(
+      validMetaPayload({
+        createdAt: initialCreatedAt,
+        updatedAt: initialCreatedAt,
+      })
+    )
+  );
   await assertSucceeds(metaRef.get());
 
-  // Valid month rollover update
+  // Valid daily reflection date update
+  await assertSucceeds(
+    metaRef.update({
+      lastDailyReflectionDate: "2026-11-29",
+      updatedAt: new Date(Date.now() - 2000),
+    })
+  );
+
+  // Valid atomic monthly rollover update advancing activeYearMonth & lastDailyReflectionDate
   await assertSucceeds(
     metaRef.update({
       activeYearMonth: "2026-12",
-      updatedAt: new Date(Date.now() - 500),
+      lastDailyReflectionDate: "2026-12-01",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Valid undo clearing optional lastDailyReflectionDate while preserving createdAt
+  await assertSucceeds(
+    metaRef.set({
+      activeYearMonth: "2026-12",
+      createdAt: initialCreatedAt,
+      updatedAt: new Date(Date.now() - 800),
     })
   );
 
@@ -192,6 +218,34 @@ test("Owner can create and update journal_meta/state, but cannot delete or write
   await assertFails(
     metaRef.update({
       activeYearMonth: "2026-13",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Reject invalid lastDailyReflectionDate formats & null
+  await assertFails(
+    metaRef.update({
+      lastDailyReflectionDate: "2026-13-40",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(
+    metaRef.update({
+      lastDailyReflectionDate: "2026-12",
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(
+    metaRef.update({
+      lastDailyReflectionDate: null,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Reject ghost field on journal_meta
+  await assertFails(
+    metaRef.update({
+      reflectionStreak: 5,
       updatedAt: new Date(Date.now() - 500),
     })
   );

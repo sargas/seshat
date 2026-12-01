@@ -15,8 +15,29 @@ interface TaskDao {
     @Query("SELECT active_year_month FROM journal_meta WHERE id = ${JournalMetaEntity.SINGLETON_ID} LIMIT 1")
     suspend fun getActiveYearMonth(): String?
 
+    @Query("SELECT last_daily_reflection_date FROM journal_meta WHERE id = ${JournalMetaEntity.SINGLETON_ID} LIMIT 1")
+    fun observeLastDailyReflectionDate(): Flow<String?>
+
+    @Query("SELECT * FROM journal_meta WHERE id = ${JournalMetaEntity.SINGLETON_ID} LIMIT 1")
+    suspend fun getJournalMeta(): JournalMetaEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertJournalMeta(meta: JournalMetaEntity)
+
+    @Transaction
+    suspend fun setLastDailyReflectionDate(date: String?, fallbackActiveMonth: String) {
+        val existing = getJournalMeta()
+        if (existing != null) {
+            upsertJournalMeta(existing.copy(lastDailyReflectionDate = date))
+        } else if (date != null) {
+            upsertJournalMeta(
+                JournalMetaEntity(
+                    activeYearMonth = fallbackActiveMonth,
+                    lastDailyReflectionDate = date
+                )
+            )
+        }
+    }
 
     @Query("SELECT MIN(active_month) FROM tasks WHERE status = 'OPEN'")
     suspend fun getEarliestOpenTaskMonth(): String?
@@ -69,7 +90,8 @@ interface TaskDao {
     suspend fun applyRollover(
         targetMonth: String,
         updatedClosingTasks: List<TaskEntity>,
-        insertedTargetTasks: List<TaskEntity>
+        insertedTargetTasks: List<TaskEntity>,
+        dailyReflectionDate: String
     ) {
         if (updatedClosingTasks.isNotEmpty()) {
             upsertTasks(updatedClosingTasks)
@@ -77,7 +99,12 @@ interface TaskDao {
         if (insertedTargetTasks.isNotEmpty()) {
             upsertTasks(insertedTargetTasks)
         }
-        upsertJournalMeta(JournalMetaEntity(activeYearMonth = targetMonth))
+        upsertJournalMeta(
+            JournalMetaEntity(
+                activeYearMonth = targetMonth,
+                lastDailyReflectionDate = dailyReflectionDate
+            )
+        )
     }
 
     @Query(

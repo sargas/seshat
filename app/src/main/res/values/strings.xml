@@ -56,6 +56,7 @@
     <string name="snackbar_task_crossed_out">Task crossed out</string>
     <string name="snackbar_task_restored">Task restored</string>
     <string name="snackbar_task_deleted">Task deleted</string>
+    <string name="snackbar_daily_reflection_done">Daily reflection complete</string>
     <string name="snackbar_storage_error">Could not save change. Please try again.</string>
 
     <!-- Empty States -->
@@ -72,6 +73,14 @@
     <string name="rollover_banner_title">%1$s is here</string>
     <string name="rollover_banner_action">Start Rollover</string>
     <string name="rollover_banner_cd">%1$s is here. Start Rollover.</string>
+
+    <!-- Daily Reflection Prompt & Completion (Guilt-Free: identical across any gap of days) -->
+    <string name="daily_reflection_banner_title">Time for your daily reflection</string>
+    <string name="daily_reflection_banner_action">Reflect</string>
+    <string name="daily_reflection_banner_cd">Time for your daily reflection. Open Daily Reflection.</string>
+    <string name="daily_reflection_footer_title">All caught up for today</string>
+    <string name="daily_reflection_footer_body">Mark today\'s reflection as read and return to your feed.</string>
+    <string name="daily_reflection_complete_action">Mark reflection read</string>
 
     <!-- Monthly Reflection (Rollover Gate) -->
     <string name="rollover_subtitle">Monthly Reflection</string>

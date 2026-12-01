@@ -87,10 +87,11 @@ class JournalViewModel(
 
     val uiState: StateFlow<JournalUiState> = combine(
         activeMonthTasks,
+        taskRepository.observeLastDailyReflectionDate(),
         editingTaskId,
         clockRefreshTick,
         offlineFlow
-    ) { (activeMonth, tasks), selectedEditId, _, isOffline ->
+    ) { (activeMonth, tasks), lastDailyReflectionDate, selectedEditId, _, isOffline ->
         val feed = buildMonthFeedUseCase(
             activeMonth = activeMonth,
             tasks = tasks,
@@ -109,6 +110,7 @@ class JournalViewModel(
             activeYearMonth = activeMonth,
             today = clockProvider.today(),
             pendingRolloverTarget = pendingTarget,
+            lastDailyReflectionDate = lastDailyReflectionDate,
             feed = feed,
             reflectionFeed = reflectionFeed,
             editingTask = editingTask,
@@ -148,6 +150,7 @@ class JournalViewModel(
                 targetDate = intent.targetDate
             )
             is JournalIntent.DeleteTask -> deleteTask(intent.taskId)
+            JournalIntent.CompleteDailyReflection -> completeDailyReflection()
             is JournalIntent.PerformUndo -> performUndo(intent.action)
             JournalIntent.RefreshClock -> {
                 clockRefreshTick.value = clockRefreshTick.value + 1
@@ -291,6 +294,32 @@ class JournalViewModel(
         }
     }
 
+    private fun completeDailyReflection() {
+        viewModelScope.launch {
+            runMutation {
+                val today = clockProvider.today()
+                val activeMonth = taskRepository.observeActiveYearMonth().first()
+                // Monthly Reflection takes precedence and covers that day's reflection.
+                if (clockProvider.currentYearMonth().isAfter(activeMonth)) {
+                    return@runMutation
+                }
+                val previousDate = taskRepository.observeLastDailyReflectionDate().first()
+                if (previousDate != null && !previousDate.isBefore(today)) {
+                    return@runMutation
+                }
+                taskRepository.setLastDailyReflectionDate(today)
+                _effects.emit(
+                    JournalEffect.DailyReflectionCompleted(
+                        undoAction = UndoAction.RestoreDailyReflection(
+                            markedDate = today,
+                            previousDate = previousDate
+                        )
+                    )
+                )
+            }
+        }
+    }
+
     private fun performUndo(action: UndoAction) {
         viewModelScope.launch {
             runMutation {
@@ -300,6 +329,19 @@ class JournalViewModel(
                         val currentActiveMonth = taskRepository.observeActiveYearMonth().first()
                         if (!action.snapshot.activeMonth.isBefore(currentActiveMonth)) {
                             taskRepository.upsertTask(action.snapshot)
+                        }
+                    }
+
+                    is UndoAction.RestoreDailyReflection -> {
+                        val today = clockProvider.today()
+                        val currentActiveMonth = taskRepository.observeActiveYearMonth().first()
+                        val hasPendingRollover = clockProvider.currentYearMonth().isAfter(currentActiveMonth)
+                        val currentReflectionDate = taskRepository.observeLastDailyReflectionDate().first()
+                        if (!hasPendingRollover &&
+                            today == action.markedDate &&
+                            currentReflectionDate == action.markedDate
+                        ) {
+                            taskRepository.setLastDailyReflectionDate(action.previousDate)
                         }
                     }
                 }

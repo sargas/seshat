@@ -23,6 +23,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import net.neoturbine.seshat.R
 import net.neoturbine.seshat.presentation.components.DailyLogDateHeader
+import net.neoturbine.seshat.presentation.components.DailyReflectionCompletionFooter
 import net.neoturbine.seshat.presentation.components.EmptyJournalState
 import net.neoturbine.seshat.presentation.components.JournalHeaderOverflowMenu
 import net.neoturbine.seshat.presentation.components.MonthlySpreadHeader
@@ -166,6 +167,22 @@ fun DailyReflectionScreen(
                             },
                             onDelete = { onIntent(JournalIntent.DeleteTask(task.id)) },
                             modifier = Modifier.animateItem()
+                        )
+                    }
+                }
+
+                if (uiState.isDailyReflectionPending) {
+                    item(
+                        key = "reflection_completion_footer",
+                        contentType = "reflection_completion_footer"
+                    ) {
+                        DailyReflectionCompletionFooter(
+                            onCompleteReflection = {
+                                onIntent(JournalIntent.CompleteDailyReflection)
+                            },
+                            modifier = Modifier
+                                .padding(horizontal = 4.dp)
+                                .animateItem()
                         )
                     }
                 }

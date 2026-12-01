@@ -127,7 +127,8 @@ class ExecuteMonthlyReflectionUseCase(
         taskRepository.applyRollover(
             targetMonth = targetMonth,
             updatedClosingTasks = updatedClosing,
-            insertedTargetTasks = insertedTarget
+            insertedTargetTasks = insertedTarget,
+            dailyReflectionDate = today
         )
 
         return RolloverOutcome(

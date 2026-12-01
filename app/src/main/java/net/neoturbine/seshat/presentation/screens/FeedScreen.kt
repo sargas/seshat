@@ -34,6 +34,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.StateFlow
 import net.neoturbine.seshat.R
 import net.neoturbine.seshat.presentation.components.DailyLogDateHeader
+import net.neoturbine.seshat.presentation.components.DailyReflectionBanner
 import net.neoturbine.seshat.presentation.components.EmptyJournalState
 import net.neoturbine.seshat.presentation.components.JournalHeaderOverflowMenu
 import net.neoturbine.seshat.presentation.components.MonthlySpreadHeader
@@ -51,6 +52,7 @@ fun FeedScreen(
     captureTextFlow: StateFlow<String>,
     onIntent: (JournalIntent) -> Unit,
     onOpenRollover: () -> Unit,
+    onOpenDailyReflection: () -> Unit,
     onOpenArchive: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
@@ -131,6 +133,18 @@ fun FeedScreen(
                     modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp)
                 )
             }
+        }
+
+        // Guilt-free Daily Reflection Banner (hidden during pending monthly rollover, empty journal, or once read today)
+        AnimatedVisibility(
+            visible = uiState.isDailyReflectionPending,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut()
+        ) {
+            DailyReflectionBanner(
+                onStartDailyReflection = onOpenDailyReflection,
+                modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp)
+            )
         }
 
         // Persistent Quick-Capture Bar isolated in its own recomposition scope so typing

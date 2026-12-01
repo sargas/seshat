@@ -67,6 +67,7 @@ class SeshatUiRobolectricTest {
     ) {
         val store = MutableStateFlow(initialTasks.associateBy { it.id })
         val month = MutableStateFlow(initialActiveMonth)
+        val lastDailyReflectionDate = MutableStateFlow<LocalDate?>(null)
         val displayPrefs = MutableStateFlow(DisplayPreferences())
         val isOffline = MutableStateFlow(false)
         val signedInAccount = MutableStateFlow<UserAccount?>(
@@ -80,6 +81,12 @@ class SeshatUiRobolectricTest {
 
         val taskRepo: TaskRepository = object : TaskRepository {
             override fun observeActiveYearMonth(): Flow<YearMonth> = month
+
+            override fun observeLastDailyReflectionDate(): Flow<LocalDate?> = lastDailyReflectionDate
+
+            override suspend fun setLastDailyReflectionDate(date: LocalDate?) {
+                lastDailyReflectionDate.value = date
+            }
 
             override fun observeActiveMonthTasks(activeMonth: YearMonth): Flow<List<Task>> =
                 store.map { it.values.filter { t -> !t.activeMonth.isBefore(activeMonth) && t.status != TaskStatus.MIGRATED } }
@@ -103,13 +110,15 @@ class SeshatUiRobolectricTest {
             override suspend fun applyRollover(
                 targetMonth: YearMonth,
                 updatedClosingTasks: List<Task>,
-                insertedTargetTasks: List<Task>
+                insertedTargetTasks: List<Task>,
+                dailyReflectionDate: LocalDate
             ) {
                 val next = store.value.toMutableMap()
                 updatedClosingTasks.forEach { next[it.id] = it }
                 insertedTargetTasks.forEach { next[it.id] = it }
                 store.value = next
                 month.value = targetMonth
+                lastDailyReflectionDate.value = dailyReflectionDate
             }
 
             override fun observeClosedMonthsTasks(beforeMonth: YearMonth): Flow<List<Task>> =
@@ -229,10 +238,11 @@ class SeshatUiRobolectricTest {
         }
         composeTestRule.waitForIdle()
 
-        // 1. Clean empty state on launch & no rollover banner during active month
+        // 1. Clean empty state on launch & no rollover or daily reflection banner on empty journal
         composeTestRule.onNodeWithTag("feed_empty_state").assertIsDisplayed()
         composeTestRule.onNodeWithTag("feed_open_count").assertTextContains("0 open")
         composeTestRule.onNodeWithTag("rollover_banner").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("daily_reflection_banner").assertDoesNotExist()
 
         // 2. Quick capture plain text
         composeTestRule.onNodeWithTag("quick_capture_input").performTextInput("Buy espresso beans")
@@ -412,10 +422,12 @@ class SeshatUiRobolectricTest {
         composeTestRule.onNodeWithTag("rollover_commit_button").performClick()
         composeTestRule.waitForIdle()
 
-        // 4. Feed advances to December 2026 seeded with carried-over Monthly Spread item
+        // 4. Feed advances to December 2026 seeded with carried-over Monthly Spread item;
+        //    Monthly Reflection also covered today's Daily Reflection so no daily banner pops up.
         composeTestRule.onNodeWithTag("feed_screen").assertIsDisplayed()
         composeTestRule.onNodeWithTag("feed_month_header").assertTextContains("December 2026")
         composeTestRule.onNodeWithTag("rollover_banner").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("daily_reflection_banner").assertDoesNotExist()
         composeTestRule.onNodeWithTag("feed_monthly_spread_header").assertIsDisplayed()
         composeTestRule.onNodeWithText("Draft 3 bullet points for current role").assertIsDisplayed()
 
@@ -563,5 +575,121 @@ class SeshatUiRobolectricTest {
         // Invalid-route guard pops malformed destination cleanly back to ArchiveListScreen
         composeTestRule.onNodeWithTag("archive_list_screen").assertIsDisplayed()
         composeTestRule.onNodeWithTag("archive_month_screen").assertDoesNotExist()
+    }
+
+    @Test
+    fun `daily reflection banner opens reflection tab marks read returns to feed and supports undo`() {
+        val nov = YearMonth.of(2026, 11)
+        val harness = TestHarness(
+            initialActiveMonth = nov,
+            today = LocalDate.of(2026, 11, 27),
+            initialTasks = listOf(
+                Task(
+                    id = "nov-1",
+                    title = "Review quarterly budget",
+                    status = TaskStatus.OPEN,
+                    loggedDate = LocalDate.of(2026, 11, 20),
+                    activeMonth = nov,
+                    createdAt = Instant.ofEpochMilli(100L)
+                )
+            )
+        )
+
+        composeTestRule.setContent {
+            SeshatTheme {
+                SeshatApp(
+                    viewModel = harness.journalViewModel,
+                    monthlyReflectionViewModelFactory = harness.rolloverFactory,
+                    archiveViewModelFactory = harness.archiveFactory,
+                    settingsViewModelFactory = harness.settingsFactory
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // 1. Guilt-free banner appears without blocking quick capture or toggling done
+        composeTestRule.onNodeWithTag("daily_reflection_banner").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("daily_reflection_banner_title", useUnmergedTree = true)
+            .assertTextContains("Time for your daily reflection")
+        composeTestRule.onNodeWithTag("quick_capture_input").performTextInput("Water indoor plants")
+        composeTestRule.onNodeWithTag("quick_capture_submit_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Water indoor plants").assertIsDisplayed()
+
+        // 2. Tapping banner switches to Daily Reflection and exposes end-of-list completion button
+        composeTestRule.onNodeWithTag("daily_reflection_banner").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("reflection_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("reflection_list")
+            .performScrollToKey("reflection_completion_footer")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("daily_reflection_complete_button").assertIsDisplayed()
+
+        // 3. Marking reflection read returns to Feed, hides banner, and shows Undo snackbar
+        composeTestRule.onNodeWithTag("daily_reflection_complete_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("feed_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("daily_reflection_banner").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Daily reflection complete").assertIsDisplayed()
+
+        // 4. Pressing Undo restores both the banner on Feed and the completion footer on Reflection
+        composeTestRule.onNodeWithText("Undo").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("daily_reflection_banner").assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("daily_reflection_banner").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("reflection_list")
+            .performScrollToKey("reflection_completion_footer")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("daily_reflection_complete_button").assertIsDisplayed()
+
+        // 5. Completing again without Undo removes footer when returning to Daily Reflection
+        composeTestRule.onNodeWithTag("daily_reflection_complete_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("nav_tab_reflection").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("daily_reflection_complete_button").assertDoesNotExist()
+    }
+
+    @Test
+    fun `pending monthly rollover hides both daily reflection banner and completion footer`() {
+        val nov = YearMonth.of(2026, 11)
+        val harness = TestHarness(
+            initialActiveMonth = nov,
+            today = LocalDate.of(2026, 12, 2),
+            initialTasks = listOf(
+                Task(
+                    id = "nov-1",
+                    title = "Finish November report",
+                    status = TaskStatus.OPEN,
+                    loggedDate = LocalDate.of(2026, 11, 15),
+                    activeMonth = nov,
+                    createdAt = Instant.ofEpochMilli(100L)
+                )
+            )
+        )
+
+        composeTestRule.setContent {
+            SeshatTheme {
+                SeshatApp(
+                    viewModel = harness.journalViewModel,
+                    monthlyReflectionViewModelFactory = harness.rolloverFactory,
+                    archiveViewModelFactory = harness.archiveFactory,
+                    settingsViewModelFactory = harness.settingsFactory
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Feed shows Monthly Rollover banner only, never Daily Reflection banner
+        composeTestRule.onNodeWithTag("rollover_banner").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("daily_reflection_banner").assertDoesNotExist()
+
+        // Daily Reflection screen also omits the mark-as-read completion footer
+        composeTestRule.onNodeWithTag("nav_tab_reflection").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("reflection_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("daily_reflection_complete_button").assertDoesNotExist()
     }
 }

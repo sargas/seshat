@@ -44,8 +44,9 @@ service cloud.firestore {
 
     function isValidJournalMeta(data) {
       return data.keys().hasAll(['activeYearMonth', 'createdAt', 'updatedAt']) &&
-             data.keys().hasOnly(['activeYearMonth', 'createdAt', 'updatedAt']) &&
+             data.keys().hasOnly(['activeYearMonth', 'lastDailyReflectionDate', 'createdAt', 'updatedAt']) &&
              isValidYearMonth(data.activeYearMonth) &&
+             (!('lastDailyReflectionDate' in data) || isValidLocalDate(data.lastDailyReflectionDate)) &&
              data.createdAt is timestamp &&
              data.createdAt <= request.time &&
              data.updatedAt is timestamp &&
@@ -130,7 +131,7 @@ service cloud.firestore {
                        metaId == 'state' &&
                        isValidJournalMeta(incoming()) &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['activeYearMonth', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['activeYearMonth', 'lastDailyReflectionDate', 'updatedAt']);
 
       allow delete: if false;
     }
