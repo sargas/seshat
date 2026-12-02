@@ -536,6 +536,59 @@ class JournalViewModelTest {
             assertEquals(1, fakeTaskRepo.metaSubscriptionCount)
         }
 
+    @Test
+    fun `opening editor toggling offline state and clock refresh do not re-sort feeds`() =
+        runTest {
+            val offlineState = kotlinx.coroutines.flow.MutableStateFlow(false)
+            val trackingDispatcher = TrackingDispatcher(testDispatcher)
+            val connectivityRepo =
+                object : net.neoturbine.seshat.domain.port.ConnectivityRepository {
+                    override fun observeIsOffline() = offlineState
+
+                    override fun isCurrentlyOffline() = offlineState.value
+                }
+            val vm =
+                JournalViewModel(
+                    taskRepository = fakeTaskRepo,
+                    buildMonthFeedUseCase = BuildMonthFeedUseCase(),
+                    clockProvider = fakeClock,
+                    idGenerator = { "task-upstream-1" },
+                    connectivityRepository = connectivityRepo,
+                    dispatcherProvider = TestDispatcherProvider(trackingDispatcher),
+                )
+            backgroundScope.launch { vm.uiState.collect {} }
+            advanceUntilIdle()
+
+            vm.onIntent(JournalIntent.CaptureTextChanged("Check upstream feed caching"))
+            vm.onIntent(JournalIntent.SubmitCapture)
+            advanceUntilIdle()
+
+            val initialFeed = vm.uiState.value.feed
+            val initialReflectionFeed = vm.uiState.value.reflectionFeed
+            val dispatchesAfterCapture = trackingDispatcher.dispatchCount
+
+            // Open & dismiss task editor, toggle connectivity, and fire ON_RESUME clock refresh
+            vm.onIntent(JournalIntent.OpenTaskEditor("task-upstream-1"))
+            advanceUntilIdle()
+            assertEquals(
+                "task-upstream-1",
+                vm.uiState.value.editingTask
+                    ?.id,
+            )
+            assertTrue(vm.uiState.value.feed === initialFeed)
+            assertTrue(vm.uiState.value.reflectionFeed === initialReflectionFeed)
+
+            vm.onIntent(JournalIntent.DismissTaskEditor)
+            offlineState.value = true
+            vm.onIntent(JournalIntent.RefreshClock)
+            advanceUntilIdle()
+
+            assertTrue(vm.uiState.value.isOffline)
+            assertTrue(vm.uiState.value.feed === initialFeed)
+            assertTrue(vm.uiState.value.reflectionFeed === initialReflectionFeed)
+            assertEquals(dispatchesAfterCapture, trackingDispatcher.dispatchCount)
+        }
+
     private class TestDispatcherProvider(
         private val dispatcher: CoroutineDispatcher,
     ) : DispatcherProvider {

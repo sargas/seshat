@@ -82,7 +82,6 @@ fun SeshatApp(
     onSignOut: () -> Unit = {},
     navController: NavHostController = rememberNavController(),
 ) {
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -101,39 +100,61 @@ fun SeshatApp(
         }
     }
 
-    val navigateToFeedTab = {
-        navController.navigate(SeshatRoute.Feed) {
-            popUpTo(navController.graph.findStartDestination().id) {
-                saveState = true
+    val navigateToFeedTab =
+        remember(navController) {
+            {
+                navController.navigate(SeshatRoute.Feed) {
+                    popUpTo(navController.graph.findStartDestination().id) {
+                        saveState = true
+                    }
+                    launchSingleTop = true
+                    restoreState = true
+                }
             }
-            launchSingleTop = true
-            restoreState = true
         }
-    }
-    val navigateToDailyReflectionTab = {
-        navController.navigate(SeshatRoute.DailyReflection) {
-            popUpTo(navController.graph.findStartDestination().id) {
-                saveState = true
+    val navigateToDailyReflectionTab =
+        remember(navController) {
+            {
+                navController.navigate(SeshatRoute.DailyReflection) {
+                    popUpTo(navController.graph.findStartDestination().id) {
+                        saveState = true
+                    }
+                    launchSingleTop = true
+                    restoreState = true
+                }
             }
-            launchSingleTop = true
-            restoreState = true
         }
-    }
-    val navigateToRollover = {
-        navController.navigate(SeshatRoute.MonthlyReflection) {
-            launchSingleTop = true
+    val navigateToRollover =
+        remember(navController) {
+            {
+                navController.navigate(SeshatRoute.MonthlyReflection) {
+                    launchSingleTop = true
+                }
+            }
         }
-    }
-    val navigateToArchive = {
-        navController.navigate(SeshatRoute.Archive) {
-            launchSingleTop = true
+    val navigateToArchive =
+        remember(navController) {
+            {
+                navController.navigate(SeshatRoute.Archive) {
+                    launchSingleTop = true
+                }
+            }
         }
-    }
-    val navigateToSettings = {
-        navController.navigate(SeshatRoute.Settings) {
-            launchSingleTop = true
+    val navigateToSettings =
+        remember(navController) {
+            {
+                navController.navigate(SeshatRoute.Settings) {
+                    launchSingleTop = true
+                }
+            }
         }
-    }
+    val navigateBack =
+        remember(navController) {
+            {
+                navController.popBackStack()
+                Unit
+            }
+        }
 
     LaunchedEffect(viewModel) {
         var activeSnackbarJob: Job? = null
@@ -293,12 +314,13 @@ fun SeshatApp(
                 modifier = Modifier.fillMaxSize(),
             ) {
                 composable<SeshatRoute.Feed> {
+                    val feedUiState by viewModel.uiState.collectAsStateWithLifecycle()
                     Box(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.TopCenter,
                     ) {
                         FeedScreen(
-                            uiState = uiState,
+                            uiState = feedUiState,
                             captureTextFlow = viewModel.captureText,
                             onIntent = viewModel::onIntent,
                             onOpenRollover = navigateToRollover,
@@ -310,12 +332,13 @@ fun SeshatApp(
                 }
 
                 composable<SeshatRoute.DailyReflection> {
+                    val reflectionUiState by viewModel.uiState.collectAsStateWithLifecycle()
                     Box(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.TopCenter,
                     ) {
                         DailyReflectionScreen(
-                            uiState = uiState,
+                            uiState = reflectionUiState,
                             onIntent = viewModel::onIntent,
                             onOpenArchive = navigateToArchive,
                             onOpenSettings = navigateToSettings,
@@ -351,7 +374,7 @@ fun SeshatApp(
                         MonthlyReflectionScreen(
                             uiState = rolloverState,
                             onIntent = rolloverViewModel::onIntent,
-                            onNavigateBack = { navController.popBackStack() },
+                            onNavigateBack = navigateBack,
                         )
                     }
                 }
@@ -373,7 +396,7 @@ fun SeshatApp(
                             onSelectMonth = { selectedMonth ->
                                 navController.navigate(SeshatRoute.ArchiveMonth.from(selectedMonth))
                             },
-                            onNavigateBack = { navController.popBackStack() },
+                            onNavigateBack = navigateBack,
                         )
                     }
                 }
@@ -422,7 +445,7 @@ fun SeshatApp(
                             yearMonth = parsedMonth,
                             detail = archiveState.selectedMonthDetail,
                             isLoading = archiveState.isLoadingDetail,
-                            onNavigateBack = { navController.popBackStack() },
+                            onNavigateBack = navigateBack,
                         )
                     }
                 }
@@ -442,7 +465,7 @@ fun SeshatApp(
                         SettingsScreen(
                             uiState = settingsState,
                             onIntent = settingsViewModel::onIntent,
-                            onNavigateBack = { navController.popBackStack() },
+                            onNavigateBack = navigateBack,
                             onSignOut = onSignOut,
                         )
                     }
@@ -451,24 +474,30 @@ fun SeshatApp(
         }
     }
 
-    uiState.editingTask?.let { editingTask ->
+    JournalTaskEditorHost(viewModel = viewModel)
+}
+
+@Composable
+private fun JournalTaskEditorHost(viewModel: JournalViewModel) {
+    val editingTask by viewModel.editingTask.collectAsStateWithLifecycle()
+    editingTask?.let { task ->
         TaskEditorBottomSheet(
-            task = editingTask,
+            task = task,
             onDismiss = { viewModel.onIntent(JournalIntent.DismissTaskEditor) },
             onSave = { newTitle, targetDate ->
                 viewModel.onIntent(
                     JournalIntent.SaveTaskEdits(
-                        taskId = editingTask.id,
+                        taskId = task.id,
                         newTitle = newTitle,
                         targetDate = targetDate,
                     ),
                 )
             },
             onToggleCrossOut = {
-                viewModel.onIntent(JournalIntent.ToggleTaskCrossedOut(editingTask.id))
+                viewModel.onIntent(JournalIntent.ToggleTaskCrossedOut(task.id))
             },
             onDelete = {
-                viewModel.onIntent(JournalIntent.DeleteTask(editingTask.id))
+                viewModel.onIntent(JournalIntent.DeleteTask(task.id))
             },
         )
     }

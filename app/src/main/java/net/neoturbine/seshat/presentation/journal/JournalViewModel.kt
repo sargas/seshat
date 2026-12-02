@@ -86,6 +86,27 @@ class JournalViewModel(
                     .map { tasks -> activeMonth to tasks }
             }
 
+    private val builtFeedsFlow: Flow<BuiltFeeds> =
+        activeMonthTasks
+            .map { (activeMonth, tasks) ->
+                BuiltFeeds(
+                    activeMonth = activeMonth,
+                    tasks = tasks,
+                    feed =
+                        buildMonthFeedUseCase(
+                            activeMonth = activeMonth,
+                            tasks = tasks,
+                            ordering = FeedOrdering.NEWEST_FIRST,
+                        ),
+                    reflectionFeed =
+                        buildMonthFeedUseCase(
+                            activeMonth = activeMonth,
+                            tasks = tasks,
+                            ordering = FeedOrdering.OLDEST_FIRST,
+                        ),
+                )
+            }.flowOn(dispatcherProvider.default)
+
     private fun initialUiState(
         isLoading: Boolean,
         hasLoadError: Boolean = false,
@@ -113,51 +134,49 @@ class JournalViewModel(
 
     val uiState: StateFlow<JournalUiState> =
         combine(
-            activeMonthTasks,
+            builtFeedsFlow,
             journalMetaFlow.map { it.lastDailyReflectionDate }.distinctUntilChanged(),
             editingTaskId,
             clockRefreshTick,
             offlineFlow,
-        ) { (activeMonth, tasks), lastDailyReflectionDate, selectedEditId, _, isOffline ->
-            val feed =
-                buildMonthFeedUseCase(
-                    activeMonth = activeMonth,
-                    tasks = tasks,
-                    ordering = FeedOrdering.NEWEST_FIRST,
-                )
-            val reflectionFeed =
-                buildMonthFeedUseCase(
-                    activeMonth = activeMonth,
-                    tasks = tasks,
-                    ordering = FeedOrdering.OLDEST_FIRST,
-                )
-            val editingTask = selectedEditId?.let { id -> tasks.firstOrNull { it.id == id } }
+        ) { builtFeeds, lastDailyReflectionDate, selectedEditId, _, isOffline ->
+            val editingTask = selectedEditId?.let { id -> builtFeeds.tasks.firstOrNull { it.id == id } }
             val currentMonth = clockProvider.currentYearMonth()
-            val pendingTarget = if (currentMonth.isAfter(activeMonth)) currentMonth else null
+            val pendingTarget = if (currentMonth.isAfter(builtFeeds.activeMonth)) currentMonth else null
 
             JournalUiState(
-                activeYearMonth = activeMonth,
+                activeYearMonth = builtFeeds.activeMonth,
                 today = clockProvider.today(),
                 pendingRolloverTarget = pendingTarget,
                 lastDailyReflectionDate = lastDailyReflectionDate,
-                feed = feed,
-                reflectionFeed = reflectionFeed,
+                feed = builtFeeds.feed,
+                reflectionFeed = builtFeeds.reflectionFeed,
                 editingTask = editingTask,
                 isLoading = false,
                 isOffline = isOffline,
                 hasLoadError = false,
             )
-        }.flowOn(dispatcherProvider.default)
-            .catch { error ->
-                val nonCancellationCause =
-                    generateSequence(error) { it.cause }
-                        .firstOrNull { it !is CancellationException }
-                if (nonCancellationCause == null && error is CancellationException) throw error
-                emit(initialUiState(isLoading = false, hasLoadError = true))
-            }.stateIn(
+        }.catch { error ->
+            val nonCancellationCause =
+                generateSequence(error) { it.cause }
+                    .firstOrNull { it !is CancellationException }
+            if (nonCancellationCause == null && error is CancellationException) throw error
+            emit(initialUiState(isLoading = false, hasLoadError = true))
+        }.stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = initialUiState(isLoading = true),
+        )
+
+    // Isolated editing-task stream so TaskEditorBottomSheet host does not recompose on unrelated feed updates.
+    val editingTask: StateFlow<Task?> =
+        uiState
+            .map { it.editingTask }
+            .distinctUntilChanged()
+            .stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(5_000),
-                initialValue = initialUiState(isLoading = true),
+                initialValue = null,
             )
 
     fun onIntent(intent: JournalIntent) {
@@ -442,4 +461,11 @@ class JournalViewModel(
             _effects.emit(JournalEffect.ShowStorageError)
         }
     }
+
+    private data class BuiltFeeds(
+        val activeMonth: YearMonth,
+        val tasks: List<Task>,
+        val feed: MonthFeed,
+        val reflectionFeed: MonthFeed,
+    )
 }
