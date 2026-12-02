@@ -27,7 +27,7 @@
 
 1. **Firebase Configuration** *(for running on a device or emulator)*:
    - Place your Firebase Android config at `app/google-services.json` and ensure `firestore_database_id` in `app/src/main/res/values/firebase_applet_config.xml` matches your named Firestore database.
-   - Deploy `firestore.rules` to your Firebase database.
+   - Deploy `firestore.rules` and `firestore.indexes.json` to your Firebase database (e.g., `firebase deploy --only firestore:rules,firestore:indexes`).
    - Never commit real credentials, API keys, `.env` files, or keystores to the repository.
 2. **Debug Signing**:
    - Local debug builds sign with a gitignored `debug.keystore` at the repository root (alias `androiddebugkey`, store/key password `android`).

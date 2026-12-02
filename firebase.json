@@ -2,7 +2,8 @@
   "firestore": [
     {
       "database": "ai-studio-android-seshat-31dfb010-2040-42a0-976c-fc1469eba6dd",
-      "rules": "firestore.rules"
+      "rules": "firestore.rules",
+      "indexes": "firestore.indexes.json"
     }
   ],
   "emulators": {

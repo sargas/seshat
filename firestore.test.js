@@ -434,6 +434,9 @@ test("Owner can delete own task and run all Kotlin repository queries", async ()
     tasksCol.where("activeMonth", ">=", "2026-11").get()
   );
   await assertSucceeds(
+    tasksCol.where("status", "==", "OPEN").where("activeMonth", "<", "2026-11").get()
+  );
+  await assertSucceeds(
     tasksCol.where("activeMonth", "<", "2026-11").get()
   );
   await assertSucceeds(

@@ -219,6 +219,7 @@ class FirestoreTaskRepository(
         return runFirestoreRead(OperationType.LIST, path) {
             val query =
                 tasksCollection(uid)
+                    .whereEqualTo(FIELD_STATUS, TaskStatus.OPEN.name)
                     .whereLessThan(FIELD_ACTIVE_MONTH, beforeMonth.toString())
             val snapshot = getQuerySnapshot(query)
             snapshot
@@ -584,6 +585,7 @@ class FirestoreTaskRepository(
         const val DOC_META_STATE = "state"
 
         const val FIELD_ACTIVE_MONTH = "activeMonth"
+        const val FIELD_STATUS = "status"
         const val FIELD_ACTIVE_YEAR_MONTH = "activeYearMonth"
         const val FIELD_LAST_DAILY_REFLECTION_DATE = "lastDailyReflectionDate"
         const val FIELD_CREATED_AT = "createdAt"
