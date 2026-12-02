@@ -69,6 +69,52 @@ data class RolloverTriageItem(
 }
 
 @Immutable
+data class RolloverTriageSummary(
+    val totalCount: Int = 0,
+    val decidedCount: Int = 0,
+    val carryOverCount: Int = 0,
+    val markDoneCount: Int = 0,
+    val crossOutCount: Int = 0,
+    val allValid: Boolean = true,
+) {
+    companion object {
+        fun from(items: List<RolloverTriageItem>): RolloverTriageSummary {
+            var decided = 0
+            var carryOver = 0
+            var markDone = 0
+            var crossOut = 0
+            var allValid = true
+            for (item in items) {
+                if (item.isValidDecision) {
+                    decided++
+                } else {
+                    allValid = false
+                }
+                when (item.selectedChoice) {
+                    RolloverChoice.CARRY_OVER,
+                    RolloverChoice.EDIT_AND_CARRY,
+                    -> carryOver++
+
+                    RolloverChoice.MARK_DONE -> markDone++
+
+                    RolloverChoice.CROSS_OUT -> crossOut++
+
+                    null -> Unit
+                }
+            }
+            return RolloverTriageSummary(
+                totalCount = items.size,
+                decidedCount = decided,
+                carryOverCount = carryOver,
+                markDoneCount = markDone,
+                crossOutCount = crossOut,
+                allValid = allValid,
+            )
+        }
+    }
+}
+
+@Immutable
 data class MonthlyReflectionUiState(
     val closingYearMonth: YearMonth,
     val targetYearMonth: YearMonth,
@@ -78,24 +124,22 @@ data class MonthlyReflectionUiState(
     val isCommitting: Boolean = false,
     val error: RolloverError? = null,
 ) {
+    val summary: RolloverTriageSummary = RolloverTriageSummary.from(items)
+
     val isRolloverEligible: Boolean
         get() = targetYearMonth.isAfter(closingYearMonth)
 
     val decidedCount: Int
-        get() = items.count { it.isValidDecision }
+        get() = summary.decidedCount
 
     val carryOverCount: Int
-        get() =
-            items.count {
-                it.selectedChoice == RolloverChoice.CARRY_OVER ||
-                    it.selectedChoice == RolloverChoice.EDIT_AND_CARRY
-            }
+        get() = summary.carryOverCount
 
     val markDoneCount: Int
-        get() = items.count { it.selectedChoice == RolloverChoice.MARK_DONE }
+        get() = summary.markDoneCount
 
     val crossOutCount: Int
-        get() = items.count { it.selectedChoice == RolloverChoice.CROSS_OUT }
+        get() = summary.crossOutCount
 
     val canCommit: Boolean
         get() =
@@ -103,7 +147,7 @@ data class MonthlyReflectionUiState(
                 !isLoading &&
                 !isCommitting &&
                 error != RolloverError.LOAD_FAILED &&
-                items.all { it.isValidDecision }
+                summary.allValid
 }
 
 sealed interface MonthlyReflectionIntent {

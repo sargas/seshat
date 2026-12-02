@@ -48,6 +48,7 @@ import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionUiState
 import net.neoturbine.seshat.presentation.rollover.RolloverError
 import java.time.Instant
 import java.time.ZoneOffset
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -58,12 +59,13 @@ fun MonthlyReflectionScreen(
     modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val locale = Locale.getDefault()
     val targetMonthHeader =
-        remember(uiState.targetYearMonth) {
+        remember(uiState.targetYearMonth, locale) {
             formatMonthHeader(uiState.targetYearMonth)
         }
     val targetMonthName =
-        remember(uiState.targetYearMonth) {
+        remember(uiState.targetYearMonth, locale) {
             formatMonthName(uiState.targetYearMonth)
         }
     var datePickerTaskId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -233,8 +235,16 @@ fun MonthlyReflectionScreen(
 
         // Sticky bottom commit bar
         if (!uiState.isLoading && uiState.error != RolloverError.LOAD_FAILED && uiState.isRolloverEligible) {
+            val summary = uiState.summary
             RolloverCommitBar(
-                uiState = uiState,
+                totalCount = summary.totalCount,
+                decidedCount = summary.decidedCount,
+                carryOverCount = summary.carryOverCount,
+                markDoneCount = summary.markDoneCount,
+                crossOutCount = summary.crossOutCount,
+                canCommit = uiState.canCommit,
+                isCommitting = uiState.isCommitting,
+                hasCommitError = uiState.error == RolloverError.COMMIT_FAILED,
                 targetMonthName = targetMonthName,
                 onDismissError = { onIntent(MonthlyReflectionIntent.DismissError) },
                 onCommit = { onIntent(MonthlyReflectionIntent.CommitRollover) },

@@ -27,8 +27,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import net.neoturbine.seshat.R
-import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionUiState
-import net.neoturbine.seshat.presentation.rollover.RolloverError
 
 /**
  * Sticky bottom commit footer for Monthly Reflection showing inline commit errors,
@@ -36,7 +34,14 @@ import net.neoturbine.seshat.presentation.rollover.RolloverError
  */
 @Composable
 fun RolloverCommitBar(
-    uiState: MonthlyReflectionUiState,
+    totalCount: Int,
+    decidedCount: Int,
+    carryOverCount: Int,
+    markDoneCount: Int,
+    crossOutCount: Int,
+    canCommit: Boolean,
+    isCommitting: Boolean,
+    hasCommitError: Boolean,
     targetMonthName: String,
     onDismissError: () -> Unit,
     onCommit: () -> Unit,
@@ -61,7 +66,7 @@ fun RolloverCommitBar(
                         .padding(horizontal = 20.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                if (uiState.error == RolloverError.COMMIT_FAILED) {
+                if (hasCommitError) {
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = colorScheme.errorContainer,
@@ -102,7 +107,7 @@ fun RolloverCommitBar(
                     }
                 }
 
-                if (uiState.items.isNotEmpty()) {
+                if (totalCount > 0) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -112,8 +117,8 @@ fun RolloverCommitBar(
                             text =
                                 stringResource(
                                     R.string.rollover_progress_count,
-                                    uiState.decidedCount,
-                                    uiState.items.size,
+                                    decidedCount,
+                                    totalCount,
                                 ),
                             style = MaterialTheme.typography.labelMedium,
                             color = colorScheme.onSurface,
@@ -123,9 +128,9 @@ fun RolloverCommitBar(
                             text =
                                 stringResource(
                                     R.string.rollover_tally_summary,
-                                    uiState.carryOverCount,
-                                    uiState.markDoneCount,
-                                    uiState.crossOutCount,
+                                    carryOverCount,
+                                    markDoneCount,
+                                    crossOutCount,
                                 ),
                             style = MaterialTheme.typography.labelSmall,
                             color = colorScheme.onSurfaceVariant,
@@ -136,7 +141,7 @@ fun RolloverCommitBar(
 
                 Button(
                     onClick = onCommit,
-                    enabled = uiState.canCommit,
+                    enabled = canCommit,
                     shape = RoundedCornerShape(14.dp),
                     contentPadding = PaddingValues(vertical = 14.dp),
                     modifier =
@@ -145,7 +150,7 @@ fun RolloverCommitBar(
                             .minimumInteractiveComponentSize()
                             .testTag("rollover_commit_button"),
                 ) {
-                    if (uiState.isCommitting) {
+                    if (isCommitting) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(18.dp),
                             color = colorScheme.onPrimary,

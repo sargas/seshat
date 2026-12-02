@@ -30,6 +30,7 @@ import net.neoturbine.seshat.presentation.components.MonthlySpreadHeader
 import net.neoturbine.seshat.presentation.components.formatMonthHeader
 import java.time.LocalDate
 import java.time.YearMonth
+import java.util.Locale
 
 @Composable
 fun ArchiveMonthScreen(
@@ -40,7 +41,8 @@ fun ArchiveMonthScreen(
     modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val monthTitle = remember(yearMonth) { formatMonthHeader(yearMonth) }
+    val locale = Locale.getDefault()
+    val monthTitle = remember(yearMonth, locale) { formatMonthHeader(yearMonth) }
 
     Column(
         modifier =

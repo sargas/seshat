@@ -8,6 +8,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
 import net.neoturbine.seshat.R
 import java.time.YearMonth
+import java.util.Locale
 
 /**
  * Calm, guilt-free rollover invitation banner displayed when a new calendar month begins.
@@ -19,7 +20,8 @@ fun RolloverBanner(
     onStartRollover: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val monthName = remember(targetMonth) { formatMonthName(targetMonth) }
+    val locale = Locale.getDefault()
+    val monthName = remember(targetMonth, locale) { formatMonthName(targetMonth) }
 
     JournalPromptBanner(
         leadingIcon = ImageVector.vectorResource(R.drawable.ic_event_repeat),

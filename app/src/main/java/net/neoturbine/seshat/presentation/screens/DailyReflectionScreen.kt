@@ -30,6 +30,7 @@ import net.neoturbine.seshat.presentation.components.formatMonthHeader
 import net.neoturbine.seshat.presentation.components.monthlySpreadSection
 import net.neoturbine.seshat.presentation.journal.JournalIntent
 import net.neoturbine.seshat.presentation.journal.JournalUiState
+import java.util.Locale
 
 @Composable
 fun DailyReflectionScreen(
@@ -39,8 +40,9 @@ fun DailyReflectionScreen(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val locale = Locale.getDefault()
     val monthTitle =
-        remember(uiState.activeYearMonth) {
+        remember(uiState.activeYearMonth, locale) {
             formatMonthHeader(uiState.activeYearMonth)
         }
     val colorScheme = MaterialTheme.colorScheme
