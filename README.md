@@ -74,14 +74,14 @@ app/src/main/java/net/neoturbine/seshat/
    - Target modern Pixel Android (`minSdk = 35`, `compileSdk = 36`, `targetSdk = 36`) using native `java.time` and Material You APIs without desugaring or legacy version branches.
    - Keep Gradle dependencies minimal—remove unused dependencies rather than commenting them out.
 6. **Formatting, Static Analysis & Lint (Zero-Baseline, Gradle-First)**:
-   - **Formatting (Spotless + ktlint)**: All Kotlin source files and Gradle Kotlin DSL scripts follow `ktlint_official` 4-space style (`.editorconfig`, max 120 chars). Auto-format with `gradle spotlessApply` and verify with `gradle spotlessCheck`.
+   - **Formatting (Spotless + ktlint)**: All Kotlin source files and Gradle Kotlin DSL scripts follow `ktlint_official` 4-space style (`.editorconfig`, max 120 chars). Auto-format with `./gradlew spotlessApply` and verify with `./gradlew spotlessCheck`.
    - **Static Analysis (Detekt 2.x + Compose Rules)**: Configured in `config/detekt/detekt.yml` with `io.nlopez.compose.rules:detekt`, `warningsAsErrors = true`, and HTML + SARIF report generation (`app/build/reports/detekt/`).
    - **Android Lint**: Configured strictly in `app/build.gradle.kts` (`abortOnError = true`, `warningsAsErrors = true`) with HTML + SARIF reports (`app/build/reports/lint-results-debug.*`).
-   - **No Baselines**: Fix violations rather than introducing baseline files or broad suppressions. Run static quality gates via `gradle qualityCheck` (Spotless + Detekt + Android Lint) or the full verification suite via `gradle :app:check` (which adds `:app:testDebugUnitTest` including Konsist).
+   - **No Baselines**: Fix violations rather than introducing baseline files or broad suppressions. Run static quality gates via `./gradlew qualityCheck` (Spotless + Detekt + Android Lint) or the full verification suite via `./gradlew :app:check` (which adds `:app:testDebugUnitTest` including Konsist).
 7. **Testing & Placeholder Conventions**:
    - **Placeholders & Fakes Only**: Never put real names, emails, personal task text, API keys, or live cloud credentials in tests, screenshot journeys, or CI. Use generic synthetic placeholders (e.g., `Example User`, `example@example.com`, `alice_uid_123` / `bob_uid_456`, synthetic IDs).
    - **Deterministic Time**: Inject `ClockProvider` for all date/time logic (using `MutableTestClock` / `TimeTravelTestHarness` for multi-month UI and screenshot journeys).
-   - **Local Verification**: Run `gradle :app:check` for the complete Gradle-orchestrated quality and test suite (Spotless, Detekt + Compose Rules, strict Android Lint, JUnit 4, Konsist, coroutines-test, Room in-memory + Robolectric, Compose UI, and Light/Dark screenshot gallery generation under gitignored `app/build/reports/ui-screenshots/`), or `gradle :app:testDebugUnitTest` for unit/Konsist/Robolectric tests alone. Verify `firestore.rules` changes against the local emulator via `firestore.test.js`.
+   - **Local Verification**: Run `./gradlew :app:check` for the complete Gradle-orchestrated quality and test suite (Spotless, Detekt + Compose Rules, strict Android Lint, JUnit 4, Konsist, coroutines-test, Room in-memory + Robolectric, Compose UI, and Light/Dark screenshot gallery generation under gitignored `app/build/reports/ui-screenshots/`), or `./gradlew :app:testDebugUnitTest` for unit/Konsist/Robolectric tests alone. Verify `firestore.rules` changes against the local emulator via `firestore.test.js`.
 8. **Documentation & Backlog Convention**:
    - Until agent instructions and project docs are separated, `README.md` is the shared source of truth referenced by `AGENTS.md`, and all todos live in the single **Backlog** list below.
 9. **Commit Messages (Conventional Commits)**:
@@ -94,8 +94,9 @@ app/src/main/java/net/neoturbine/seshat/
 
 `.github/workflows/ci.yml` runs on every push or pull request to `main` (and via `workflow_dispatch`):
 
+- Validates the committed Gradle Wrapper JAR via `gradle/actions/setup-gradle@v6` (`validate-wrappers: true`) and verifies the pinned Gradle 9.3.1 distribution SHA-256 (`distributionSha256Sum`) via `gradle/wrapper/gradle-wrapper.properties`.
 - Generates a disposable debug keystore via `keytool` and a deterministic placeholder `app/google-services.json` on the fly so builds and tests require zero repository secrets.
-- Runs `gradle :app:assembleDebug :app:check --rerun --stacktrace`, which executes Spotless formatting checks, Detekt + Compose Rules static analysis, strict Android Lint, and the full unit, Konsist, and Robolectric screenshot test suite.
+- Runs `./gradlew :app:assembleDebug :app:check --rerun --stacktrace`, which executes Spotless formatting checks, Detekt + Compose Rules static analysis, strict Android Lint, and the full unit, Konsist, and Robolectric screenshot test suite.
 - **GitHub Code Scanning (SARIF)**: Uploads Android Lint (`android-lint`) and Detekt (`detekt`) SARIF reports via `github/codeql-action/upload-sarif@v4` (non-blocking if Code Scanning is unavailable on the repository).
 - **Live Screenshot Gallery (GitHub Pages, `main` only)**: Deploys the interactive Light/Dark HTML screenshot gallery (theme filter tabs, section jump pills, touch-swipeable lightbox) to GitHub Pages and posts a direct link in the Job Summary.
 - Uploads five workflow artifacts retained for 30 days: **`seshat-ui-screenshots`**, **`seshat-unit-test-report`**, **`seshat-android-lint-report`**, **`seshat-detekt-report`**, and **`seshat-debug-apk`**.
@@ -111,7 +112,6 @@ Single unified todo list (unprioritized; engineering work includes dedicated uni
 - **Edge-Case UI & State Resilience Tests**: Add unit and Robolectric tests for remaining edge cases such as rapid multi-tap snackbar replacement timing, repeated rotation across all secondary screens, and multi-year archive scroll/state resilience.
 - **Tablet & Foldable Adaptive Layouts**: Detect Material 3 Window Size Classes (`Compact`, `Medium`, `Expanded`), switch bottom `NavigationBar` to side `NavigationRail` on wider displays, upgrade Past Months Archive to a canonical two-pane List-Detail layout, and adapt Monthly Reflection triage cards for wide screens.
 - **Narrow `androidTest` Integration Suite for Real Devices & Google Services**: Add a focused instrumented `androidTest` suite executed against real Android devices/emulators (separate from the fast, fully mocked JVM/Robolectric CI suite) to verify end-to-end Credential Manager Google Sign-In, live Firebase Auth + Firestore cross-device sync, offline persistence/reconnection, and live security-rule enforcement.
-- **Embed Gradle Wrapper Files**: Add `gradlew`, `gradlew.bat`, and `gradle/wrapper/gradle-wrapper.jar` so local contributors and CI can invoke `./gradlew` directly even though AI Studio runs `gradle` without the wrapper by default.
 - **Two-Way Plain-Text Sync**: Support two-way sync with human-readable plain-text files compatible with **Obsidian** (`.md`) or **Emacs Org-mode** (`.org`).
 - **Home-Screen Widget (Jetpack Glance)**: Display open task count, quick-add trigger, and recent open items.
 - **Gentle Daily Review Nudge**: Optional morning notification to prompt top-down reflection on non-commute days.
