@@ -71,16 +71,13 @@ import net.neoturbine.seshat.presentation.settings.SettingsViewModel
 
 @Composable
 fun SeshatApp(
-    monthlyReflectionViewModelFactory: ViewModelProvider.Factory,
-    archiveViewModelFactory: ViewModelProvider.Factory,
-    settingsViewModelFactory: ViewModelProvider.Factory,
+    viewModelFactory: ViewModelProvider.Factory,
     modifier: Modifier = Modifier,
     journalViewModelKey: String? = null,
-    journalViewModelFactory: ViewModelProvider.Factory? = null,
     viewModel: JournalViewModel =
         viewModel(
             key = journalViewModelKey,
-            factory = journalViewModelFactory,
+            factory = viewModelFactory,
         ),
     onSignOut: () -> Unit = {},
     navController: NavHostController = rememberNavController(),
@@ -330,7 +327,7 @@ fun SeshatApp(
                     val rolloverViewModel: MonthlyReflectionViewModel =
                         viewModel(
                             viewModelStoreOwner = backStackEntry,
-                            factory = monthlyReflectionViewModelFactory,
+                            factory = viewModelFactory,
                         )
                     val rolloverState by rolloverViewModel.uiState.collectAsStateWithLifecycle()
 
@@ -363,7 +360,7 @@ fun SeshatApp(
                     val archiveViewModel: ArchiveViewModel =
                         viewModel(
                             viewModelStoreOwner = backStackEntry,
-                            factory = archiveViewModelFactory,
+                            factory = viewModelFactory,
                         )
                     val archiveState by archiveViewModel.uiState.collectAsStateWithLifecycle()
 
@@ -409,7 +406,7 @@ fun SeshatApp(
                     val archiveViewModel: ArchiveViewModel =
                         viewModel(
                             viewModelStoreOwner = archiveEntry,
-                            factory = archiveViewModelFactory,
+                            factory = viewModelFactory,
                         )
                     val archiveState by archiveViewModel.uiState.collectAsStateWithLifecycle()
 
@@ -434,7 +431,7 @@ fun SeshatApp(
                     val settingsViewModel: SettingsViewModel =
                         viewModel(
                             viewModelStoreOwner = backStackEntry,
-                            factory = settingsViewModelFactory,
+                            factory = viewModelFactory,
                         )
                     val settingsState by settingsViewModel.uiState.collectAsStateWithLifecycle()
 

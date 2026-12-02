@@ -12,8 +12,9 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
-import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
 import kotlinx.coroutines.CoroutineDispatcher
@@ -200,10 +201,10 @@ class SeshatUiRobolectricTest {
                 dispatcherProvider = dispatchers,
             )
 
-        val rolloverFactory =
-            object : ViewModelProvider.Factory {
-                @Suppress("UNCHECKED_CAST")
-                override fun <T : ViewModel> create(modelClass: Class<T>): T {
+        val viewModelFactory: ViewModelProvider.Factory =
+            viewModelFactory {
+                initializer { journalViewModel }
+                initializer {
                     val queueUseCase = BuildRolloverQueueUseCase()
                     val executeUseCase =
                         ExecuteMonthlyReflectionUseCase(
@@ -212,36 +213,28 @@ class SeshatUiRobolectricTest {
                             clockProvider = clock,
                             idGenerator = { "carried-${nextId++}" },
                         )
-                    return MonthlyReflectionViewModel(
+                    MonthlyReflectionViewModel(
                         taskRepository = taskRepo,
                         buildRolloverQueueUseCase = queueUseCase,
                         executeMonthlyReflectionUseCase = executeUseCase,
                         clockProvider = clock,
-                    ) as T
+                    )
                 }
-            }
-
-        val archiveFactory =
-            object : ViewModelProvider.Factory {
-                @Suppress("UNCHECKED_CAST")
-                override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                initializer {
                     ArchiveViewModel(
                         taskRepository = taskRepo,
                         buildArchiveUseCase = BuildArchiveUseCase(),
                         clockProvider = clock,
                         dispatcherProvider = dispatchers,
-                    ) as T
-            }
-
-        val settingsFactory =
-            object : ViewModelProvider.Factory {
-                @Suppress("UNCHECKED_CAST")
-                override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                    )
+                }
+                initializer {
                     SettingsViewModel(
                         preferencesRepository = prefsRepo,
                         authSessionRepository = authSessionRepo,
                         connectivityRepository = connectivityRepo,
-                    ) as T
+                    )
+                }
             }
     }
 
@@ -252,10 +245,8 @@ class SeshatUiRobolectricTest {
         composeTestRule.setContent {
             SeshatTheme {
                 SeshatApp(
+                    viewModelFactory = harness.viewModelFactory,
                     viewModel = harness.journalViewModel,
-                    monthlyReflectionViewModelFactory = harness.rolloverFactory,
-                    archiveViewModelFactory = harness.archiveFactory,
-                    settingsViewModelFactory = harness.settingsFactory,
                 )
             }
         }
@@ -325,10 +316,8 @@ class SeshatUiRobolectricTest {
         composeTestRule.setContent {
             SeshatTheme {
                 SeshatApp(
+                    viewModelFactory = harness.viewModelFactory,
                     viewModel = harness.journalViewModel,
-                    monthlyReflectionViewModelFactory = harness.rolloverFactory,
-                    archiveViewModelFactory = harness.archiveFactory,
-                    settingsViewModelFactory = harness.settingsFactory,
                 )
             }
         }
@@ -394,10 +383,8 @@ class SeshatUiRobolectricTest {
         composeTestRule.setContent {
             SeshatTheme {
                 SeshatApp(
+                    viewModelFactory = harness.viewModelFactory,
                     viewModel = harness.journalViewModel,
-                    monthlyReflectionViewModelFactory = harness.rolloverFactory,
-                    archiveViewModelFactory = harness.archiveFactory,
-                    settingsViewModelFactory = harness.settingsFactory,
                 )
             }
         }
@@ -521,10 +508,8 @@ class SeshatUiRobolectricTest {
         composeTestRule.setContent {
             SeshatTheme {
                 SeshatApp(
+                    viewModelFactory = harness.viewModelFactory,
                     viewModel = harness.journalViewModel,
-                    monthlyReflectionViewModelFactory = harness.rolloverFactory,
-                    archiveViewModelFactory = harness.archiveFactory,
-                    settingsViewModelFactory = harness.settingsFactory,
                     onSignOut = { signedOutTriggered = true },
                 )
             }
@@ -594,10 +579,8 @@ class SeshatUiRobolectricTest {
             navController = rememberNavController()
             SeshatTheme {
                 SeshatApp(
+                    viewModelFactory = harness.viewModelFactory,
                     viewModel = harness.journalViewModel,
-                    monthlyReflectionViewModelFactory = harness.rolloverFactory,
-                    archiveViewModelFactory = harness.archiveFactory,
-                    settingsViewModelFactory = harness.settingsFactory,
                     navController = navController,
                 )
             }
@@ -639,10 +622,8 @@ class SeshatUiRobolectricTest {
         composeTestRule.setContent {
             SeshatTheme {
                 SeshatApp(
+                    viewModelFactory = harness.viewModelFactory,
                     viewModel = harness.journalViewModel,
-                    monthlyReflectionViewModelFactory = harness.rolloverFactory,
-                    archiveViewModelFactory = harness.archiveFactory,
-                    settingsViewModelFactory = harness.settingsFactory,
                 )
             }
         }
@@ -719,10 +700,8 @@ class SeshatUiRobolectricTest {
         composeTestRule.setContent {
             SeshatTheme {
                 SeshatApp(
+                    viewModelFactory = harness.viewModelFactory,
                     viewModel = harness.journalViewModel,
-                    monthlyReflectionViewModelFactory = harness.rolloverFactory,
-                    archiveViewModelFactory = harness.archiveFactory,
-                    settingsViewModelFactory = harness.settingsFactory,
                 )
             }
         }

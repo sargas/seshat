@@ -1,8 +1,9 @@
 package net.neoturbine.seshat.app
 
 import android.content.Context
-import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import com.google.firebase.firestore.FirebaseFirestore
 import net.neoturbine.seshat.R
 import net.neoturbine.seshat.data.repository.AndroidConnectivityRepository
@@ -70,7 +71,8 @@ class SeshatContainer(
 
     /**
      * Authenticated per-user dependency scope created inside `key(uid)` so switching accounts
-     * or signing out cleanly tears down old Firestore listeners and ViewModel factories.
+     * or signing out cleanly tears down old Firestore listeners and recreates all ViewModels
+     * from a single type-safe [viewModelFactory].
      */
     inner class UserSessionScope(
         val userId: String,
@@ -92,68 +94,41 @@ class SeshatContainer(
             )
         }
 
-        fun journalViewModelFactory(): ViewModelProvider.Factory =
-            object : ViewModelProvider.Factory {
-                @Suppress("UNCHECKED_CAST")
-                override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    require(modelClass.isAssignableFrom(JournalViewModel::class.java)) {
-                        "Unsupported ViewModel class: ${modelClass.name}"
-                    }
-                    return JournalViewModel(
+        val viewModelFactory: ViewModelProvider.Factory by lazy {
+            viewModelFactory {
+                initializer {
+                    JournalViewModel(
                         taskRepository = taskRepository,
                         buildMonthFeedUseCase = buildMonthFeedUseCase,
                         clockProvider = clockProvider,
                         connectivityRepository = connectivityRepository,
                         dispatcherProvider = dispatcherProvider,
-                    ) as T
+                    )
                 }
-            }
-
-        fun monthlyReflectionViewModelFactory(): ViewModelProvider.Factory =
-            object : ViewModelProvider.Factory {
-                @Suppress("UNCHECKED_CAST")
-                override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    require(modelClass.isAssignableFrom(MonthlyReflectionViewModel::class.java)) {
-                        "Unsupported ViewModel class: ${modelClass.name}"
-                    }
-                    return MonthlyReflectionViewModel(
+                initializer {
+                    MonthlyReflectionViewModel(
                         taskRepository = taskRepository,
                         buildRolloverQueueUseCase = buildRolloverQueueUseCase,
                         executeMonthlyReflectionUseCase = executeMonthlyReflectionUseCase,
                         clockProvider = clockProvider,
-                    ) as T
+                    )
                 }
-            }
-
-        fun archiveViewModelFactory(): ViewModelProvider.Factory =
-            object : ViewModelProvider.Factory {
-                @Suppress("UNCHECKED_CAST")
-                override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    require(modelClass.isAssignableFrom(ArchiveViewModel::class.java)) {
-                        "Unsupported ViewModel class: ${modelClass.name}"
-                    }
-                    return ArchiveViewModel(
+                initializer {
+                    ArchiveViewModel(
                         taskRepository = taskRepository,
                         buildArchiveUseCase = buildArchiveUseCase,
                         clockProvider = clockProvider,
                         dispatcherProvider = dispatcherProvider,
-                    ) as T
+                    )
                 }
-            }
-
-        fun settingsViewModelFactory(): ViewModelProvider.Factory =
-            object : ViewModelProvider.Factory {
-                @Suppress("UNCHECKED_CAST")
-                override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                    require(modelClass.isAssignableFrom(SettingsViewModel::class.java)) {
-                        "Unsupported ViewModel class: ${modelClass.name}"
-                    }
-                    return SettingsViewModel(
+                initializer {
+                    SettingsViewModel(
                         preferencesRepository = preferencesRepository,
                         authSessionRepository = authSessionRepository,
                         connectivityRepository = connectivityRepository,
-                    ) as T
+                    )
                 }
             }
+        }
     }
 }

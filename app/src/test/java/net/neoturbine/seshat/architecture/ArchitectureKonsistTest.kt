@@ -238,4 +238,27 @@ class ArchitectureKonsistTest {
                     ktxDefaultFirestore.containsMatchIn(file.text)
             }
     }
+
+    @Test
+    fun `composition root uses unified viewModelFactory DSL and registers every ViewModel`() {
+        val manualFactoryPattern = Regex("""object\s*:\s*ViewModelProvider\.Factory""")
+
+        mainScope
+            .files
+            .assertFalse { file ->
+                manualFactoryPattern.containsMatchIn(file.text)
+            }
+
+        val containerFile =
+            mainScope
+                .files
+                .first { it.nameWithExtension == "SeshatContainer.kt" }
+
+        mainScope
+            .classes()
+            .withParentNamed("ViewModel")
+            .assertTrue { viewModelClass ->
+                containerFile.text.contains("${viewModelClass.name}(")
+            }
+    }
 }

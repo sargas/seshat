@@ -179,11 +179,8 @@ private fun SeshatAuthenticatedRoot(
                         container.userScope(account.uid)
                     }
                 SeshatApp(
+                    viewModelFactory = userScope.viewModelFactory,
                     journalViewModelKey = userScope.userId,
-                    journalViewModelFactory = userScope.journalViewModelFactory(),
-                    monthlyReflectionViewModelFactory = userScope.monthlyReflectionViewModelFactory(),
-                    archiveViewModelFactory = userScope.archiveViewModelFactory(),
-                    settingsViewModelFactory = userScope.settingsViewModelFactory(),
                     onSignOut = {
                         authErrorMessage = null
                         coroutineScope.launch {

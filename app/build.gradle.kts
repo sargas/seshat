@@ -102,6 +102,7 @@ android {
                 "GradleDependency",
                 "AndroidGradlePluginVersion",
                 "NewerVersionAvailable",
+                "OldTargetApi",
             )
     }
 }

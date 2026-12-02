@@ -2,9 +2,10 @@ package net.neoturbine.seshat.presentation.screenshots
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -232,10 +233,10 @@ class TimeTravelTestHarness(
             dispatcherProvider = dispatchers,
         )
 
-    val rolloverFactory =
-        object : ViewModelProvider.Factory {
-            @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+    val viewModelFactory: ViewModelProvider.Factory =
+        viewModelFactory {
+            initializer { journalViewModel }
+            initializer {
                 val queueUseCase = BuildRolloverQueueUseCase()
                 val executeUseCase =
                     ExecuteMonthlyReflectionUseCase(
@@ -244,36 +245,28 @@ class TimeTravelTestHarness(
                         clockProvider = clock,
                         idGenerator = { "carried-${nextCarryoverNumber++}" },
                     )
-                return MonthlyReflectionViewModel(
+                MonthlyReflectionViewModel(
                     taskRepository = taskRepository,
                     buildRolloverQueueUseCase = queueUseCase,
                     executeMonthlyReflectionUseCase = executeUseCase,
                     clockProvider = clock,
-                ) as T
+                )
             }
-        }
-
-    val archiveFactory =
-        object : ViewModelProvider.Factory {
-            @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T =
+            initializer {
                 ArchiveViewModel(
                     taskRepository = taskRepository,
                     buildArchiveUseCase = BuildArchiveUseCase(),
                     clockProvider = clock,
                     dispatcherProvider = dispatchers,
-                ) as T
-        }
-
-    val settingsFactory =
-        object : ViewModelProvider.Factory {
-            @Suppress("UNCHECKED_CAST")
-            override fun <T : ViewModel> create(modelClass: Class<T>): T =
+                )
+            }
+            initializer {
                 SettingsViewModel(
                     preferencesRepository = preferencesRepository,
                     authSessionRepository = authSessionRepository,
                     connectivityRepository = connectivityRepository,
-                ) as T
+                )
+            }
         }
 
     /**
@@ -325,10 +318,8 @@ class TimeTravelTestHarness(
                 )
             } else {
                 SeshatApp(
+                    viewModelFactory = viewModelFactory,
                     viewModel = journalViewModel,
-                    monthlyReflectionViewModelFactory = rolloverFactory,
-                    archiveViewModelFactory = archiveFactory,
-                    settingsViewModelFactory = settingsFactory,
                     onSignOut = {
                         authErrorMessage.value = null
                         signedInAccount.value = null
