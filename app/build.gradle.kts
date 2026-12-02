@@ -147,6 +147,20 @@ tasks.named("check") {
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
 
 dependencies {
+    constraints {
+        implementation(libs.guava.android) {
+            because("Fix CVE-2026-102554 in transitive Firebase Firestore Guava dependency")
+        }
+        testImplementation(libs.guava.jre) {
+            because("Fix CVE-2026-102554 in transitive Robolectric Guava dependency")
+        }
+        testImplementation(libs.bouncycastle.bcprov) {
+            because(
+                "Fix CVE-2026-8763, CVE-2026-13506, CVE-2026-5598, CVE-2026-0636 in transitive Robolectric Bouncy Castle dependency",
+            )
+        }
+    }
+
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material.icons.core)

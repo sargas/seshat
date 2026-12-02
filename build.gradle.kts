@@ -1,4 +1,35 @@
 // Top-level build file where you can add configuration options common to all sub-projects/modules.
+buildscript {
+    repositories {
+        mavenCentral()
+    }
+    dependencies {
+        constraints {
+            classpath("org.bouncycastle:bcprov-jdk18on:1.85") {
+                because("Fix CVE-2026-8763, CVE-2026-13506, CVE-2026-5598, CVE-2026-0636 in AGP buildscript")
+            }
+            classpath("org.bouncycastle:bcpkix-jdk18on:1.85") {
+                because("Align Bouncy Castle PKIX module and fix medium-severity advisory in AGP buildscript")
+            }
+            classpath("org.bouncycastle:bcutil-jdk18on:1.85") {
+                because("Keep Bouncy Castle modules version-aligned with bcprov/bcpkix 1.85")
+            }
+            classpath("com.google.guava:guava:33.7.2-jre") {
+                because("Fix CVE-2026-102554 in AGP buildscript")
+            }
+            classpath("org.bitbucket.b_c:jose4j:0.9.6") {
+                because("Fix high-severity jose4j vulnerability in AGP bundletool")
+            }
+            classpath("org.jdom:jdom2:2.0.6.1") {
+                because("Fix CVE-2021-33813 XXE vulnerability in AGP jetifier-processor")
+            }
+            classpath("org.apache.commons:commons-lang3:3.18.0") {
+                because("Fix CVE-2025-48924 uncontrolled recursion vulnerability in AGP sdklib")
+            }
+        }
+    }
+}
+
 plugins {
     alias(libs.plugins.android.application) apply false
     alias(libs.plugins.kotlin.compose) apply false

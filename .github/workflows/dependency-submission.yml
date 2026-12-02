@@ -36,4 +36,5 @@ jobs:
         with:
           validate-wrappers: true
           cache-provider: basic
+          dependency-graph-exclude-configurations: '^_internal-unified-test-platform-.*'
           additional-arguments: --stacktrace

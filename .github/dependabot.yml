@@ -106,3 +106,9 @@ updates:
           - "org.robolectric:*"
           - "com.lemonappdev:konsist"
           - "androidx.test*"
+
+      # Transitive security-constraint pins (Guava, Bouncy Castle).
+      security-constraints:
+        patterns:
+          - "com.google.guava:guava"
+          - "org.bouncycastle:*"
