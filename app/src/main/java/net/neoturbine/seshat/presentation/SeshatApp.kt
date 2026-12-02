@@ -24,7 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
@@ -45,8 +45,10 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import net.neoturbine.seshat.R
+import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.presentation.archive.ArchiveIntent
 import net.neoturbine.seshat.presentation.archive.ArchiveViewModel
 import net.neoturbine.seshat.presentation.components.TaskEditorBottomSheet
@@ -83,7 +85,7 @@ fun SeshatApp(
     navController: NavHostController = rememberNavController(),
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
-    val context = LocalContext.current
+    val resources = LocalResources.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
     // Re-evaluate date and pending month rollover whenever returning to foreground
@@ -175,8 +177,8 @@ fun SeshatApp(
                                 }
                             val result =
                                 snackbarHostState.showSnackbar(
-                                    message = context.getString(messageRes),
-                                    actionLabel = context.getString(R.string.action_undo),
+                                    message = resources.getString(messageRes),
+                                    actionLabel = resources.getString(R.string.action_undo),
                                     duration = SnackbarDuration.Short,
                                 )
                             if (result == SnackbarResult.ActionPerformed) {
@@ -188,8 +190,8 @@ fun SeshatApp(
                             navigateToFeedTab()
                             val result =
                                 snackbarHostState.showSnackbar(
-                                    message = context.getString(R.string.snackbar_daily_reflection_done),
-                                    actionLabel = context.getString(R.string.action_undo),
+                                    message = resources.getString(R.string.snackbar_daily_reflection_done),
+                                    actionLabel = resources.getString(R.string.action_undo),
                                     duration = SnackbarDuration.Short,
                                 )
                             if (result == SnackbarResult.ActionPerformed) {
@@ -200,7 +202,7 @@ fun SeshatApp(
                         is JournalEffect.ShowRolloverCompletedSnackbar -> {
                             snackbarHostState.showSnackbar(
                                 message =
-                                    context.getString(
+                                    resources.getString(
                                         R.string.snackbar_rollover_completed,
                                         formatMonthHeader(effect.targetMonth),
                                     ),
@@ -210,7 +212,7 @@ fun SeshatApp(
 
                         JournalEffect.ShowStorageError -> {
                             snackbarHostState.showSnackbar(
-                                message = context.getString(R.string.snackbar_storage_error),
+                                message = resources.getString(R.string.snackbar_storage_error),
                                 duration = SnackbarDuration.Short,
                             )
                         }
@@ -474,18 +476,24 @@ fun SeshatApp(
         }
     }
 
-    JournalTaskEditorHost(viewModel = viewModel)
+    JournalTaskEditorHost(
+        editingTaskFlow = viewModel.editingTask,
+        onIntent = viewModel::onIntent,
+    )
 }
 
 @Composable
-private fun JournalTaskEditorHost(viewModel: JournalViewModel) {
-    val editingTask by viewModel.editingTask.collectAsStateWithLifecycle()
+private fun JournalTaskEditorHost(
+    editingTaskFlow: StateFlow<Task?>,
+    onIntent: (JournalIntent) -> Unit,
+) {
+    val editingTask by editingTaskFlow.collectAsStateWithLifecycle()
     editingTask?.let { task ->
         TaskEditorBottomSheet(
             task = task,
-            onDismiss = { viewModel.onIntent(JournalIntent.DismissTaskEditor) },
+            onDismiss = { onIntent(JournalIntent.DismissTaskEditor) },
             onSave = { newTitle, targetDate ->
-                viewModel.onIntent(
+                onIntent(
                     JournalIntent.SaveTaskEdits(
                         taskId = task.id,
                         newTitle = newTitle,
@@ -494,10 +502,10 @@ private fun JournalTaskEditorHost(viewModel: JournalViewModel) {
                 )
             },
             onToggleCrossOut = {
-                viewModel.onIntent(JournalIntent.ToggleTaskCrossedOut(task.id))
+                onIntent(JournalIntent.ToggleTaskCrossedOut(task.id))
             },
             onDelete = {
-                viewModel.onIntent(JournalIntent.DeleteTask(task.id))
+                onIntent(JournalIntent.DeleteTask(task.id))
             },
         )
     }

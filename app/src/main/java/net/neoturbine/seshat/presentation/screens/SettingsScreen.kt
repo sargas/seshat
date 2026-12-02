@@ -52,8 +52,8 @@ fun SettingsScreen(
     uiState: SettingsUiState,
     onIntent: (SettingsIntent) -> Unit,
     onNavigateBack: () -> Unit,
-    onSignOut: () -> Unit = {},
     modifier: Modifier = Modifier,
+    onSignOut: () -> Unit = {},
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val displayPrefs = uiState.displayPreferences
