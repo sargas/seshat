@@ -54,7 +54,7 @@
 Seshat follows **Decoupled MVI + Ports & Adapters (Hexagonal / Clean Architecture)** with strict dependency boundaries enforced automatically in unit tests via **Konsist**:
 
 - **`domain`**: Pure Kotlin models, outbound ports (repositories, clock, dispatchers), and business use cases with zero Android or framework dependencies.
-- **`data`**: Concrete adapters implementing domain ports—primarily Firebase Firestore (using a user-scoped named database and zero-trust `firestore.rules`), Firebase Auth, Android connectivity monitoring, Jetpack DataStore for per-device appearance preferences, and a retained Room adapter behind `TaskRepository`.
+- **`data`**: Concrete adapters implementing domain ports—Firebase Firestore (using a user-scoped named database and zero-trust `firestore.rules`), Firebase Auth, Android connectivity monitoring, and Jetpack DataStore for per-device appearance preferences.
 - **`presentation` & `ui/theme`**: Jetpack Compose Material 3 screens and stateless components observing immutable `StateFlow` UI states, dispatching sealed MVI `Intent`s, and handling one-off `Effect`s, styled with Warm Paper & Ink M3 tokens.
 - **`app`**: Composition root wiring concrete adapters, Android Credential Manager Google Sign-In, and session-scoped `ViewModel` factories.
 

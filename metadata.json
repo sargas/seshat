@@ -1,6 +1,0 @@
-{
-  "name": "Seshat",
-  "description": "A calm, local-first rolling monthly bullet journal for Android built with Jetpack Compose, Material 3, Room, and DataStore.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}

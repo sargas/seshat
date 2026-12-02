@@ -248,19 +248,6 @@ class ArchitectureKonsistTest {
     }
 
     @Test
-    fun `room entities and daos reside strictly in data local package`() {
-        mainScope
-            .classes()
-            .withAnnotationNamed("Entity")
-            .assertTrue { it.resideInPackage("net.neoturbine.seshat.data.local..") }
-
-        mainScope
-            .interfaces()
-            .withAnnotationNamed("Dao")
-            .assertTrue { it.resideInPackage("net.neoturbine.seshat.data.local..") }
-    }
-
-    @Test
     fun `production code prohibits anonymous auth and default firestore database access`() {
         val defaultFirestoreCall = Regex("""FirebaseFirestore\.getInstance\s*\(\s*\)""")
         val ktxDefaultFirestore = Regex("""\bFirebase\.firestore\b""")

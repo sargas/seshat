@@ -18,13 +18,12 @@ Seshat uses **Decoupled MVI + Ports & Adapters (Hexagonal / Clean Architecture)*
 ```text
 app/src/main/java/net/neoturbine/seshat/
 ├── domain/          # Pure Kotlin ONLY — immutable models, outbound repository/clock ports, and pure business use cases
-│   ├── model/       # Task, TaskStatus, MonthFeed, RolloverDecision, Archive models, DisplayPreferences, JournalStats, UserAccount
+│   ├── model/       # Task, TaskStatus, MonthFeed, RolloverDecision, Archive models, DisplayPreferences, UserAccount
 │   ├── port/        # TaskRepository, AuthSessionRepository, ConnectivityRepository, JournalPreferencesRepository, ClockProvider, DispatcherProvider
 │   └── usecase/     # BuildMonthFeedUseCase, BuildRolloverQueueUseCase, ExecuteMonthlyReflectionUseCase, BuildArchiveUseCase
 ├── data/            # Android & cloud persistence adapters implementing domain ports
 │   ├── remote/      # Firestore DTOs, rule-aligned payload builders, and structured error logging
-│   ├── local/       # Legacy Room schema & mappers (retained behind TaskRepository for potential local-only/plain-text adapters)
-│   └── repository/  # FirestoreTaskRepository, FirebaseAuthSessionRepository, AndroidConnectivityRepository, DataStorePreferencesRepository, RoomTaskRepository
+│   └── repository/  # FirestoreTaskRepository, FirebaseAuthSessionRepository, AndroidConnectivityRepository, DataStorePreferencesRepository
 ├── presentation/    # Jetpack Compose MVI UI depending strictly on domain & ui.theme
 │   ├── journal/     # Feed & Daily Reflection MVI contract and ViewModel
 │   ├── rollover/    # Monthly Reflection triage MVI contract and ViewModel
@@ -49,18 +48,18 @@ app/src/main/java/net/neoturbine/seshat/
 - **Authentication & Session Scoping**: Users sign in via Google Sign-In through Android Credential Manager (silent startup restore + explicit sign-in) bridged to Firebase Auth; anonymous auth is never used. Authenticated ViewModels and Firestore streams are scoped under `key(account.uid)` (`UserSessionScope`) so sign-out or account switches tear down listeners cleanly.
 - **Zero-Trust Security Rules (`firestore.rules`)**: Global default-deny at root, strict `request.auth.uid == userId` isolation, field-type and length bounds (1–500 char titles), immutable creation fields, terminal `MIGRATED` lock, bounded server timestamps, and action-scoped update allowlists.
 - **Offline Continuity**: Firestore's persistent local cache keeps reads and writes responsive offline and syncs automatically on reconnect. `AndroidConnectivityRepository` tracks validated network availability so the UI stays quiet online and surfaces only an understated `Offline · changes saved locally` pill when offline.
-- **Per-Device Preferences & Builds**: Jetpack DataStore holds local appearance settings (`themePreference`, `dynamicColor`) with automatic corruption/IO recovery; `MainActivity` holds the first frame via `OnPreDrawListener` until preferences emit to avoid cold-start theme flashes. Android Auto Backup requires device encryption (`disableIfNoEncryptionCapabilities="true"`) for cloud backups. The legacy Room adapter (`RoomTaskRepository`) remains behind `TaskRepository` in case local-only or plain-text sync modes are wired later. Release builds enable R8 code and resource shrinking with `-dontobfuscate` and preserved line numbers for readable stack traces.
+- **Per-Device Preferences & Builds**: Jetpack DataStore holds local appearance settings (`themePreference`, `dynamicColor`) with automatic corruption/IO recovery; `MainActivity` holds the first frame via `OnPreDrawListener` until preferences emit to avoid cold-start theme flashes. Android Auto Backup requires device encryption (`disableIfNoEncryptionCapabilities="true"`) for cloud backups. Release builds enable R8 code and resource shrinking with `-dontobfuscate` and preserved line numbers for readable stack traces.
 
 ---
 
 ## Coding Guidelines
 
 1. **Strict Layer Boundaries & Architectural Guardrails (Enforced by Konsist)**:
-   - `domain` must stay **100% pure Kotlin** (`kotlin.*`, `java.time.*`, `kotlinx.coroutines.*` only)—never import `android.*`, `androidx.*`, Firebase, Room, DataStore, or Compose.
-   - `data` may depend only on `domain` (never `presentation`). Keep Firestore DTOs/builders in `data.remote` and Room entities/DAOs in `data.local`.
-   - `presentation` may depend only on `domain` and `ui.theme` (never `data`, Firebase, Room, or DataStore). Keep `presentation.components` stateless (no `ViewModel` parameters).
+   - `domain` must stay **100% pure Kotlin** (`kotlin.*`, `java.time.*`, `kotlinx.coroutines.*` only)—never import `android.*`, `androidx.*`, Firebase, DataStore, or Compose.
+   - `data` may depend only on `domain` (never `presentation`). Keep Firestore DTOs/builders in `data.remote`.
+   - `presentation` may depend only on `domain` and `ui.theme` (never `data`, Firebase, or DataStore). Keep `presentation.components` stateless (no `ViewModel` parameters).
    - Only `app` (Composition Root) wires concrete `data` adapters and Credential Manager auth flows into `presentation` via a single type-safe Jetpack `viewModelFactory { initializer { ... } }` per `UserSessionScope` (revisit Hilt/Dagger only when multi-entry-point features such as WorkManager nudges, Glance widgets, or Wear OS land).
-   - `ArchitectureKonsistTest` enforces layer boundaries, immutable `domain.model` properties, explicit `@Immutable` presentation `UiState` contracts, modular `< 500`-line screen files, deterministic `ClockProvider` usage (no `.now()` / `System.currentTimeMillis()` in domain/presentation), 1:1 `UseCase` test coverage, MVI `ViewModel` contracts, unified `viewModelFactory` registration (no manual `ViewModelProvider.Factory` subclasses), stateless components, M3 theme tokens (no hardcoded `Color(0x...)`), Room placement, and zero-trust Firebase/Firestore guards. **Whenever you introduce or change architectural patterns, packages, MVI contracts, or persistence/design/security rules, update `ArchitectureKonsistTest` alongside the change so guardrails stay aligned with the codebase.**
+   - `ArchitectureKonsistTest` enforces layer boundaries, immutable `domain.model` properties, explicit `@Immutable` presentation `UiState` contracts, modular `< 500`-line screen files, deterministic `ClockProvider` usage (no `.now()` / `System.currentTimeMillis()` in domain/presentation), 1:1 `UseCase` test coverage, MVI `ViewModel` contracts, unified `viewModelFactory` registration (no manual `ViewModelProvider.Factory` subclasses), stateless components, M3 theme tokens (no hardcoded `Color(0x...)`), and zero-trust Firebase/Firestore guards. **Whenever you introduce or change architectural patterns, packages, MVI contracts, or persistence/design/security rules, update `ArchitectureKonsistTest` alongside the change so guardrails stay aligned with the codebase.**
 2. **MVI Unidirectional Data Flow & Lifecycle Hygiene**:
    - Observe a single `@Immutable` `StateFlow<UiState>` per screen via `collectAsStateWithLifecycle()`.
    - Model user actions as sealed `Intent` types dispatched through `onIntent(...)`, and emit one-off UI events (Undo snackbars, rollover toasts, storage errors) via `SharedFlow<Effect>` rather than sticky state flags.
@@ -71,7 +70,7 @@ app/src/main/java/net/neoturbine/seshat/
    - Always initialize Firestore with `R.string.firestore_database_id` (never the default database) and keep client write payloads aligned 1:1 with `firestore.rules` (omit `@DocumentId`, strip `null` optional keys, use `FieldValue.serverTimestamp()`, and emit action-scoped partial updates).
    - Enforce `Task.MAX_TITLE_LENGTH` (`500` chars) consistently across UI inputs, ViewModels, domain use cases, and `firestore.rules`.
    - Guard Undo actions so stale snackbars cannot mutate tasks in closed/archived months.
-   - Never log private user task text in crashes or diagnostics: route Firestore failures through `FirestoreErrorHandler` while rethrowing genuine `CancellationException`s, and keep local mappers fail-loud using column names only.
+   - Never log private user task text in crashes or diagnostics: route Firestore failures through `FirestoreErrorHandler` while rethrowing genuine `CancellationException`s.
 4. **Visual Subtlety & Material 3 Rules**:
    - Never hardcode hex colors in composables; consume `MaterialTheme.colorScheme` and `SeshatThemeTokens.extendedColors`.
    - `DONE` (`x`) and `CROSSED_OUT` (`•`) rows share identical calibrated faded ink (`resolvedInk`) with strikethrough so resolved items recede without competing with `OPEN` bullets. In Past Months Archive, `MIGRATED` rows render with a right chevron (`>`) in `resolvedInk` **without strikethrough**.
@@ -90,7 +89,7 @@ app/src/main/java/net/neoturbine/seshat/
    - **Placeholders & Fakes Only**: Never put real names, emails, personal task text, API keys, or live cloud credentials in tests, screenshot journeys, or CI. Use generic synthetic placeholders (e.g., `Example User`, `example@example.com`, `alice_uid_123` / `bob_uid_456`, synthetic IDs).
    - **Deterministic Time**: Inject `ClockProvider` for all date/time logic (using `MutableTestClock` / `TimeTravelTestHarness` for multi-month UI and screenshot journeys).
    - **UI Screenshot Coverage (Required for New UIs)**: Whenever new UIs (screens, sheets, banners, dialogs, adaptive layouts, or significant visual states) are added or meaningfully changed, update the Robolectric screenshot tests (`SeshatScreenshotFlowRobolectricTest`) so generated Light and Dark screenshots cover that UI.
-   - **Local Verification**: Run `./gradlew :app:check` for the complete Gradle-orchestrated quality and test suite (Spotless, Detekt + Compose Rules, strict Android Lint, JUnit 4, Konsist, coroutines-test, Room in-memory + Robolectric, Compose UI, and Light/Dark screenshot gallery generation under gitignored `app/build/reports/ui-screenshots/`), or `./gradlew :app:testDebugUnitTest` for unit/Konsist/Robolectric tests alone. Verify `firestore.rules` changes against the local emulator via `firestore.test.js`.
+   - **Local Verification**: Run `./gradlew :app:check` for the complete Gradle-orchestrated quality and test suite (Spotless, Detekt + Compose Rules, strict Android Lint, JUnit 4, Konsist, coroutines-test, Robolectric, Compose UI, and Light/Dark screenshot gallery generation under gitignored `app/build/reports/ui-screenshots/`), or `./gradlew :app:testDebugUnitTest` for unit/Konsist/Robolectric tests alone. Verify `firestore.rules` changes against the local emulator via `firestore.test.js`.
 8. **Documentation & Backlog Convention**:
    - **`README.md` vs `AGENTS.md`**: Keep `README.md` focused on project overview, core features, local setup, broad architecture and CI descriptions, and the public **Backlog**. Keep authoritative engineering rules, package-level architecture specs, persistence/security contracts, coding guidelines, testing/screenshot rules, and detailed CI specs here in `AGENTS.md`.
    - **Single Unified Backlog**: Keep all planned work in the single unified **Backlog** section in [`README.md`](./README.md).

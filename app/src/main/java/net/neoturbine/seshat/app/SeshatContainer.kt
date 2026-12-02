@@ -32,7 +32,6 @@ import net.neoturbine.seshat.presentation.settings.SettingsViewModel
  *
  * Isolates concrete Data adapters (Firestore, Firebase Auth, ConnectivityManager, DataStore)
  * from the Presentation layer so Presentation depends exclusively on Domain ports and use cases.
- * Local `RoomTaskRepository` remains intact in the Data layer for potential future local/Org-mode adapters.
  */
 class SeshatContainer(
     context: Context,
