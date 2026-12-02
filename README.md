@@ -24,7 +24,7 @@ app/src/main/java/net/neoturbine/seshat/
 │   ├── archive/     # Past Months Archive MVI contract and ViewModel
 │   ├── settings/    # Appearance & Google Account/Sync MVI contract and ViewModel
 │   ├── navigation/  # Type-safe @Serializable routes, invalid-route guard helpers, and editorial transitions
-│   ├── components/  # Reusable stateless composables (rows, quick capture, rollover banner, offline pill, header menu, task editor sheet)
+│   ├── components/  # Reusable stateless composables (rows, quick capture, rollover banner/cards/commit bar, settings cards, offline pill, header menu, task editor sheet)
 │   ├── screens/     # Auth, Feed, Daily Reflection, Monthly Reflection, Archive list/detail, and Settings screens
 │   └── SeshatApp.kt # M3 NavigationBar shell, SnackbarHost, type-safe NavHost, and ON_RESUME clock refresh
 ├── ui/theme/        # Warm Paper & Ink M3 Light/Dark schemes, calibrated SeshatExtendedColors tokens, and bundled fonts
@@ -52,9 +52,9 @@ app/src/main/java/net/neoturbine/seshat/
    - `data` may depend only on `domain` (never `presentation`). Keep Firestore DTOs/builders in `data.remote` and Room entities/DAOs in `data.local`.
    - `presentation` may depend only on `domain` and `ui.theme` (never `data`, Firebase, Room, or DataStore). Keep `presentation.components` stateless (no `ViewModel` parameters).
    - Only `app` (Composition Root) wires concrete `data` adapters and Credential Manager auth flows into `presentation` via a single type-safe Jetpack `viewModelFactory { initializer { ... } }` per `UserSessionScope` (revisit Hilt/Dagger only when multi-entry-point features such as WorkManager nudges, Glance widgets, or Wear OS land).
-   - `ArchitectureKonsistTest` enforces layer boundaries, immutable `domain.model` properties, deterministic `ClockProvider` usage (no `.now()` / `System.currentTimeMillis()` in domain/presentation), 1:1 `UseCase` test coverage, MVI `ViewModel` contracts, unified `viewModelFactory` registration (no manual `ViewModelProvider.Factory` subclasses), stateless components, M3 theme tokens (no hardcoded `Color(0x...)`), Room placement, and zero-trust Firebase/Firestore guards. **Whenever you introduce or change architectural patterns, packages, MVI contracts, or persistence/design/security rules, update `ArchitectureKonsistTest` alongside the change so guardrails stay aligned with the codebase.**
+   - `ArchitectureKonsistTest` enforces layer boundaries, immutable `domain.model` properties, explicit `@Immutable` presentation `UiState` contracts, modular `< 500`-line screen files, deterministic `ClockProvider` usage (no `.now()` / `System.currentTimeMillis()` in domain/presentation), 1:1 `UseCase` test coverage, MVI `ViewModel` contracts, unified `viewModelFactory` registration (no manual `ViewModelProvider.Factory` subclasses), stateless components, M3 theme tokens (no hardcoded `Color(0x...)`), Room placement, and zero-trust Firebase/Firestore guards. **Whenever you introduce or change architectural patterns, packages, MVI contracts, or persistence/design/security rules, update `ArchitectureKonsistTest` alongside the change so guardrails stay aligned with the codebase.**
 2. **MVI Unidirectional Data Flow & Lifecycle Hygiene**:
-   - Observe a single immutable `StateFlow<UiState>` per screen via `collectAsStateWithLifecycle()`.
+   - Observe a single `@Immutable` `StateFlow<UiState>` per screen via `collectAsStateWithLifecycle()`.
    - Model user actions as sealed `Intent` types dispatched through `onIntent(...)`, and emit one-off UI events (Undo snackbars, rollover toasts, storage errors) via `SharedFlow<Effect>` rather than sticky state flags.
    - Never expose public `MutableStateFlow` or `MutableSharedFlow` properties from a `ViewModel`.
    - Execute sign-out cleanup inside `NonCancellable`, and build `GetCredentialRequest` with a single credential option per request for Android API 36 bottom-sheet responsiveness.
@@ -108,7 +108,6 @@ app/src/main/java/net/neoturbine/seshat/
 Single unified todo list (unprioritized; engineering work includes dedicated unit/Robolectric tests as part of its scope):
 
 - **Separate `README.md` and `AGENTS.md`**: Split agent/contributor coding guidelines, architecture guardrails, and backlog management out of `README.md` into dedicated agent/contributor documentation so `README.md` stays focused on project overview and usage.
-- **Screen Modularization & Explicit `@Immutable` Presentation Contracts**: Extract Monthly Reflection triage cards and Settings preview/backup cards into focused subcomponent files (< 500 lines per file) and annotate presentation UI state classes with `@Immutable` while keeping Domain pure Kotlin.
 - **Edge-Case UI & State Resilience Tests**: Add unit and Robolectric tests for remaining edge cases such as rapid multi-tap snackbar replacement timing, repeated rotation across all secondary screens, and multi-year archive scroll/state resilience.
 - **Tablet & Foldable Adaptive Layouts**: Detect Material 3 Window Size Classes (`Compact`, `Medium`, `Expanded`), switch bottom `NavigationBar` to side `NavigationRail` on wider displays, upgrade Past Months Archive to a canonical two-pane List-Detail layout, and adapt Monthly Reflection triage cards for wide screens.
 - **Narrow `androidTest` Integration Suite for Real Devices & Google Services**: Add a focused instrumented `androidTest` suite executed against real Android devices/emulators (separate from the fast, fully mocked JVM/Robolectric CI suite) to verify end-to-end Credential Manager Google Sign-In, live Firebase Auth + Firestore cross-device sync, offline persistence/reconnection, and live security-rule enforcement.

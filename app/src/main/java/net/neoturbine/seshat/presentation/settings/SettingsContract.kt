@@ -1,9 +1,11 @@
 package net.neoturbine.seshat.presentation.settings
 
+import androidx.compose.runtime.Immutable
 import net.neoturbine.seshat.domain.model.DisplayPreferences
 import net.neoturbine.seshat.domain.model.ThemePreference
 import net.neoturbine.seshat.domain.model.UserAccount
 
+@Immutable
 data class SettingsUiState(
     val displayPreferences: DisplayPreferences = DisplayPreferences(),
     val userAccount: UserAccount? = null,

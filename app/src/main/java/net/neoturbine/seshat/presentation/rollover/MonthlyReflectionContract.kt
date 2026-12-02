@@ -1,5 +1,6 @@
 package net.neoturbine.seshat.presentation.rollover
 
+import androidx.compose.runtime.Immutable
 import net.neoturbine.seshat.domain.model.RolloverDecision
 import net.neoturbine.seshat.domain.model.Task
 import java.time.LocalDate
@@ -17,6 +18,7 @@ enum class RolloverError {
     COMMIT_FAILED,
 }
 
+@Immutable
 data class RolloverTriageItem(
     val task: Task,
     val selectedChoice: RolloverChoice? = null,
@@ -66,6 +68,7 @@ data class RolloverTriageItem(
         }
 }
 
+@Immutable
 data class MonthlyReflectionUiState(
     val closingYearMonth: YearMonth,
     val targetYearMonth: YearMonth,

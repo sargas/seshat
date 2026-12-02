@@ -9,6 +9,7 @@ import com.lemonappdev.konsist.api.ext.list.withPackage
 import com.lemonappdev.konsist.api.ext.list.withParentNamed
 import com.lemonappdev.konsist.api.verify.assertFalse
 import com.lemonappdev.konsist.api.verify.assertTrue
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -201,6 +202,40 @@ class ArchitectureKonsistTest {
     }
 
     @Test
+    fun `presentation UI state contracts are annotated with Immutable and expose only val properties`() {
+        val uiStateClasses =
+            mainScope
+                .classes()
+                .withPackage("net.neoturbine.seshat.presentation..")
+                .withNameEndingWith("UiState")
+
+        assertTrue("Expected presentation UiState classes to be present", uiStateClasses.isNotEmpty())
+
+        uiStateClasses.assertTrue { koClass ->
+            val hasImmutableAnnotation = koClass.annotations.any { it.name == "Immutable" }
+            val hasOnlyValProperties = koClass.properties().none { it.isVar }
+            hasImmutableAnnotation && hasOnlyValProperties
+        }
+    }
+
+    @Test
+    fun `presentation screen files remain modular under 500 lines`() {
+        val screenFiles =
+            mainScope
+                .files
+                .withPackage("net.neoturbine.seshat.presentation.screens..")
+
+        assertTrue("Expected presentation screen files to be present", screenFiles.isNotEmpty())
+
+        screenFiles.assertTrue { file ->
+            file.text
+                .trimEnd('\n')
+                .lines()
+                .size < MAX_SCREEN_FILE_LINES
+        }
+    }
+
+    @Test
     fun `presentation layer consumes theme tokens instead of hardcoded hex colors`() {
         val rawHexColorRegex = Regex("""\bColor\s*\(\s*0x[0-9A-Fa-f_]+""")
 
@@ -260,5 +295,9 @@ class ArchitectureKonsistTest {
             .assertTrue { viewModelClass ->
                 containerFile.text.contains("${viewModelClass.name}(")
             }
+    }
+
+    private companion object {
+        const val MAX_SCREEN_FILE_LINES = 500
     }
 }

@@ -1,0 +1,198 @@
+package net.neoturbine.seshat.presentation.components
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import net.neoturbine.seshat.R
+import net.neoturbine.seshat.ui.theme.JetBrainsMonoFontFamily
+import net.neoturbine.seshat.ui.theme.SeshatThemeTokens
+
+/**
+ * Stateless live ink & paper preview card rendered inside Settings to demonstrate
+ * editorial vs Material You palette tokens across open, done, and crossed-out entries.
+ */
+@Composable
+fun LiveInkPreviewCard(
+    dynamicColorEnabled: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val extendedColors = SeshatThemeTokens.extendedColors
+
+    val surfaceColor by animateColorAsState(
+        targetValue = colorScheme.surface,
+        animationSpec = spring(stiffness = 450f),
+        label = "preview_surface",
+    )
+    val openInk by animateColorAsState(
+        targetValue = colorScheme.onSurface,
+        animationSpec = spring(stiffness = 450f),
+        label = "preview_open_ink",
+    )
+    val resolvedInk by animateColorAsState(
+        targetValue = extendedColors.resolvedInk,
+        animationSpec = spring(stiffness = 450f),
+        label = "preview_resolved_ink",
+    )
+
+    val paletteLabel =
+        if (dynamicColorEnabled) {
+            stringResource(R.string.settings_preview_palette_dynamic)
+        } else {
+            stringResource(R.string.settings_preview_palette_editorial)
+        }
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = surfaceColor,
+        border = BorderStroke(1.dp, colorScheme.outlineVariant),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .testTag("settings_live_preview_card"),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_preview_header),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = openInk,
+                )
+                Text(
+                    text = paletteLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("settings_preview_palette_label"),
+                )
+            }
+
+            HorizontalDivider(color = colorScheme.outlineVariant, thickness = 1.dp)
+
+            PreviewTaskLine(
+                glyph = "•",
+                useMonoGlyph = false,
+                title = stringResource(R.string.settings_preview_open_with_date),
+                inkColor = openInk,
+                isOpen = true,
+                targetDateLabel = stringResource(R.string.settings_preview_target_date),
+            )
+
+            PreviewTaskLine(
+                glyph = "•",
+                useMonoGlyph = false,
+                title = stringResource(R.string.settings_preview_open_plain),
+                inkColor = openInk,
+                isOpen = true,
+            )
+
+            PreviewTaskLine(
+                glyph = "x",
+                useMonoGlyph = true,
+                title = stringResource(R.string.settings_preview_done),
+                inkColor = resolvedInk,
+                isOpen = false,
+            )
+
+            PreviewTaskLine(
+                glyph = "•",
+                useMonoGlyph = false,
+                title = stringResource(R.string.settings_preview_crossed_out),
+                inkColor = resolvedInk,
+                isOpen = false,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PreviewTaskLine(
+    glyph: String,
+    useMonoGlyph: Boolean,
+    title: String,
+    inkColor: Color,
+    isOpen: Boolean,
+    targetDateLabel: String? = null,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(
+            modifier = Modifier.size(width = 20.dp, height = 24.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = glyph,
+                color = inkColor,
+                fontFamily =
+                    if (useMonoGlyph) {
+                        JetBrainsMonoFontFamily
+                    } else {
+                        MaterialTheme.typography.bodyLarge.fontFamily
+                    },
+                fontSize = if (useMonoGlyph) 15.sp else 19.sp,
+                fontWeight = if (useMonoGlyph) FontWeight.Medium else FontWeight.SemiBold,
+            )
+        }
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                text = title,
+                style =
+                    MaterialTheme.typography.bodyMedium.copy(
+                        fontWeight = if (isOpen) FontWeight.Medium else FontWeight.Normal,
+                        textDecoration = if (isOpen) TextDecoration.None else TextDecoration.LineThrough,
+                    ),
+                color = inkColor,
+            )
+            if (targetDateLabel != null) {
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = colorScheme.tertiaryContainer,
+                ) {
+                    Text(
+                        text = targetDateLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colorScheme.onTertiaryContainer,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                }
+            }
+        }
+    }
+}

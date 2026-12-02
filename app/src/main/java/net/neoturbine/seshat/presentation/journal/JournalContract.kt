@@ -1,5 +1,6 @@
 package net.neoturbine.seshat.presentation.journal
 
+import androidx.compose.runtime.Immutable
 import net.neoturbine.seshat.domain.model.MonthFeed
 import net.neoturbine.seshat.domain.model.Task
 import java.time.LocalDate
@@ -11,6 +12,7 @@ import java.time.YearMonth
  * Note: live Quick Capture draft text is intentionally exposed via a separate `StateFlow<String>`
  * on [JournalViewModel] so keystrokes never trigger full-month sorting or feed recomposition.
  */
+@Immutable
 data class JournalUiState(
     val activeYearMonth: YearMonth,
     val today: LocalDate,
