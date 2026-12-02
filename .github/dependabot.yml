@@ -17,7 +17,9 @@ version: 2
 
 updates:
   - package-ecosystem: "github-actions"
-    directory: "/"
+    directories:
+      - "/"
+      - "/.github/actions/setup-android-ci"
     schedule:
       interval: "weekly"
       day: "monday"
@@ -69,28 +71,26 @@ updates:
         update-types:
           - "version-update:semver-major"
     groups:
-      # Kotlin compiler plugins, KSP, Serialization, and Coroutines move together.
+      # Kotlin compiler plugins, Serialization, and Coroutines move together.
       kotlin-toolchain:
         patterns:
           - "org.jetbrains.kotlin*"
-          - "com.google.devtools.ksp*"
           - "org.jetbrains.kotlinx:kotlinx-serialization-*"
           - "org.jetbrains.kotlinx:kotlinx-coroutines-*"
 
-      # Compose BOM and runtime AndroidX libraries (Room runtime/ktx/compiler stay in sync).
+      # Compose BOM and runtime AndroidX libraries.
       androidx-and-compose:
         patterns:
           - "androidx.*"
         exclude-patterns:
           - "androidx.test*"
 
-      # Firebase BOM, Google Services plugin, Credential Manager Google ID, and Secrets plugin.
+      # Firebase BOM, Google Services plugin, and Credential Manager Google ID.
       firebase-and-google:
         patterns:
           - "com.google.firebase:*"
           - "com.google.gms*"
           - "com.google.android.libraries.identity.googleid:*"
-          - "com.google.android.libraries.mapsplatform.secrets-gradle-plugin*"
 
       # Formatting and static-analysis toolchain (Spotless, Detekt 2.x, Compose Rules).
       static-analysis:

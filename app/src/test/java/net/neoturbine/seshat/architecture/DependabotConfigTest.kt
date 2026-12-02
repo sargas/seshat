@@ -26,7 +26,7 @@ class DependabotConfigTest {
         assertEquals(setOf("github-actions", "gradle"), dependabotConfig.updates.keys)
 
         val actions = dependabotConfig.updates.getValue("github-actions")
-        assertEquals("/", actions.directory)
+        assertEquals(listOf("/", "/.github/actions/setup-android-ci"), actions.directories)
         assertEquals("weekly", actions.scheduleInterval)
         assertEquals("monday", actions.scheduleDay)
         assertEquals("17:00", actions.scheduleTime)
@@ -41,7 +41,7 @@ class DependabotConfigTest {
         assertEquals(listOf("minor", "patch"), actionsGroup.updateTypes)
 
         val gradle = dependabotConfig.updates.getValue("gradle")
-        assertEquals("/", gradle.directory)
+        assertEquals(listOf("/"), gradle.directories)
         assertEquals("weekly", gradle.scheduleInterval)
         assertEquals("monday", gradle.scheduleDay)
         assertEquals("17:00", gradle.scheduleTime)
@@ -225,7 +225,7 @@ class DependabotConfigTest {
                     groupField = ""
                     currentIgnore = null
                     ignoreField = ""
-                    if (key == "directory") current.directory = unquote(rawValue)
+                    if (key == "directory") current.directories += unquote(rawValue)
                 }
 
                 indent == 6 && current != null -> {
@@ -283,6 +283,10 @@ class DependabotConfigTest {
         onIgnore: (MutableIgnoreRule) -> Unit,
     ) {
         when (section) {
+            "directories" -> {
+                if (content.startsWith("- ")) current.directories += unquote(content.removePrefix("- "))
+            }
+
             "schedule" -> {
                 val (key, value) = splitKeyValue(content)
                 when (key) {
@@ -392,7 +396,7 @@ class DependabotConfigTest {
 
     private data class UpdateConfig(
         val ecosystem: String,
-        val directory: String,
+        val directories: List<String>,
         val scheduleInterval: String,
         val scheduleDay: String,
         val scheduleTime: String,
@@ -420,7 +424,7 @@ class DependabotConfigTest {
     private class MutableUpdateConfig(
         val ecosystem: String,
     ) {
-        var directory: String = ""
+        val directories = mutableListOf<String>()
         var scheduleInterval: String = ""
         var scheduleDay: String = ""
         var scheduleTime: String = ""
@@ -435,7 +439,7 @@ class DependabotConfigTest {
         fun toImmutable(): UpdateConfig =
             UpdateConfig(
                 ecosystem = ecosystem,
-                directory = directory,
+                directories = directories.toList(),
                 scheduleInterval = scheduleInterval,
                 scheduleDay = scheduleDay,
                 scheduleTime = scheduleTime,

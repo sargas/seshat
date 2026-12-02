@@ -29,24 +29,8 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v6
 
-      - name: Set up JDK 21
-        uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '21'
-
-      - name: Accept Android SDK licenses
-        run: |
-          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          if [ -n "$SDK_ROOT" ] && [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
-            yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
-          fi
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v6
-        with:
-          validate-wrappers: true
-          cache-provider: basic
+      - name: Set up Android CI environment
+        uses: ./.github/actions/setup-android-ci
 
       - name: Generate ephemeral debug keystore
         run: |
@@ -60,50 +44,6 @@ jobs:
             -keysize 2048 \
             -validity 1 \
             -dname "CN=Android Debug,O=Android,C=US"
-
-      - name: Generate placeholder google-services.json
-        run: |
-          cat <<'EOF' > app/google-services.json
-          {
-            "project_info": {
-              "project_number": "000000000000",
-              "project_id": "seshat-ci-placeholder",
-              "storage_bucket": "seshat-ci-placeholder.firebasestorage.app"
-            },
-            "client": [
-              {
-                "client_info": {
-                  "mobilesdk_app_id": "1:000000000000:android:0000000000000000000000",
-                  "android_client_info": {
-                    "package_name": "net.neoturbine.seshat"
-                  }
-                },
-                "oauth_client": [
-                  {
-                    "client_id": "000000000000-ciplaceholder.apps.googleusercontent.com",
-                    "client_type": 3
-                  }
-                ],
-                "api_key": [
-                  {
-                    "current_key": "AIzaSyCiPlaceholderKeyForUnitTestsOnly0000"
-                  }
-                ],
-                "services": {
-                  "appinvite_service": {
-                    "other_platform_oauth_client": [
-                      {
-                        "client_id": "000000000000-ciplaceholder.apps.googleusercontent.com",
-                        "client_type": 3
-                      }
-                    ]
-                  }
-                }
-              }
-            ],
-            "configuration_version": "1"
-          }
-          EOF
 
       - name: Build debug APK, run quality checks, and run unit & screenshot tests
         id: gradle_build
@@ -282,24 +222,8 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v6
 
-      - name: Set up JDK 21
-        uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: '21'
-
-      - name: Accept Android SDK licenses
-        run: |
-          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          if [ -n "$SDK_ROOT" ] && [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
-            yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
-          fi
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v6
-        with:
-          validate-wrappers: true
-          cache-provider: basic
+      - name: Set up Android CI environment
+        uses: ./.github/actions/setup-android-ci
 
       - name: Generate ephemeral release keystore
         run: |
@@ -322,50 +246,6 @@ jobs:
             echo "STORE_PASSWORD=$EPHEMERAL_PASSWORD"
             echo "KEY_PASSWORD=$EPHEMERAL_PASSWORD"
           } >> "$GITHUB_ENV"
-
-      - name: Generate placeholder google-services.json
-        run: |
-          cat <<'EOF' > app/google-services.json
-          {
-            "project_info": {
-              "project_number": "000000000000",
-              "project_id": "seshat-ci-placeholder",
-              "storage_bucket": "seshat-ci-placeholder.firebasestorage.app"
-            },
-            "client": [
-              {
-                "client_info": {
-                  "mobilesdk_app_id": "1:000000000000:android:0000000000000000000000",
-                  "android_client_info": {
-                    "package_name": "net.neoturbine.seshat"
-                  }
-                },
-                "oauth_client": [
-                  {
-                    "client_id": "000000000000-ciplaceholder.apps.googleusercontent.com",
-                    "client_type": 3
-                  }
-                ],
-                "api_key": [
-                  {
-                    "current_key": "AIzaSyCiPlaceholderKeyForUnitTestsOnly0000"
-                  }
-                ],
-                "services": {
-                  "appinvite_service": {
-                    "other_platform_oauth_client": [
-                      {
-                        "client_id": "000000000000-ciplaceholder.apps.googleusercontent.com",
-                        "client_type": 3
-                      }
-                    ]
-                  }
-                }
-              }
-            ],
-            "configuration_version": "1"
-          }
-          EOF
 
       - name: Build release APK & AAB (R8 minification & resource shrinking)
         run: |
