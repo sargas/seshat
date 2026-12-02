@@ -23,7 +23,7 @@ buildscript {
             classpath("org.jdom:jdom2:2.0.6.1") {
                 because("Fix CVE-2021-33813 XXE vulnerability in AGP jetifier-processor")
             }
-            classpath("org.apache.commons:commons-lang3:3.18.0") {
+            classpath("org.apache.commons:commons-lang3:3.22.0") {
                 because("Fix CVE-2025-48924 uncontrolled recursion vulnerability in AGP sdklib")
             }
         }
