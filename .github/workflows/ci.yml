@@ -108,6 +108,7 @@ jobs:
       - name: Build debug APK, run quality checks, and run unit & screenshot tests
         id: gradle_build
         run: |
+          chmod +x gradlew
           ./gradlew :app:assembleDebug :app:check --stacktrace
 
       - name: Publish Android unit & Robolectric test results to GitHub Checks
@@ -368,6 +369,7 @@ jobs:
 
       - name: Build release APK & AAB (R8 minification & resource shrinking)
         run: |
+          chmod +x gradlew
           ./gradlew :app:assembleRelease :app:bundleRelease --stacktrace
 
       - name: Clean up ephemeral release keystore
