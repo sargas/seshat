@@ -17,9 +17,6 @@ import org.junit.Test
  * Material 3 theming discipline, and cloud persistence guardrails via Konsist.
  */
 class ArchitectureKonsistTest {
-    private val mainScope = Konsist.scopeFromProduction()
-    private val testScope = Konsist.scopeFromTest()
-
     @Test
     fun `clean architecture layer boundaries are strictly enforced`() {
         mainScope.assertArchitecture {
@@ -286,5 +283,7 @@ class ArchitectureKonsistTest {
 
     private companion object {
         const val MAX_SCREEN_FILE_LINES = 500
+        val mainScope by lazy { Konsist.scopeFromProduction() }
+        val testScope by lazy { Konsist.scopeFromTest() }
     }
 }

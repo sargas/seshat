@@ -66,14 +66,21 @@ android {
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
+            val excludeScreenshots = providers.gradleProperty("excludeScreenshots").isPresent
             all {
+                it.maxParallelForks =
+                    (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 4)
                 val screenshotsDir =
                     if (it.name == "testDebugUnitTest") {
                         layout.buildDirectory.dir("reports/ui-screenshots")
                     } else {
                         layout.buildDirectory.dir("reports/ui-screenshots-${it.name}")
                     }
-                it.outputs.dir(screenshotsDir).withPropertyName("uiScreenshotsDir")
+                if (excludeScreenshots) {
+                    it.exclude("**/SeshatScreenshotFlowRobolectricTest*")
+                } else {
+                    it.outputs.dir(screenshotsDir).withPropertyName("uiScreenshotsDir")
+                }
                 it.systemProperty(
                     "robolectric.dependency.repo.url",
                     "https://maven-central.storage-download.googleapis.com/maven2",
