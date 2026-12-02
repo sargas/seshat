@@ -48,7 +48,7 @@ class MonthlyReflectionViewModel(
         _uiState.update { it.copy(isLoading = true, error = null) }
         viewModelScope.launch {
             try {
-                val activeMonth = taskRepository.observeActiveYearMonth().first()
+                val activeMonth = taskRepository.observeJournalMeta().first().activeYearMonth
                 val targetMonth = clockProvider.currentYearMonth()
                 val today = clockProvider.today()
 

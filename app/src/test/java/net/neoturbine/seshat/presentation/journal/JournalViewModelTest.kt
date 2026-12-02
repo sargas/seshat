@@ -486,6 +486,56 @@ class JournalViewModelTest {
             assertTrue(effects.none { it is JournalEffect.DailyReflectionCompleted })
         }
 
+    @Test
+    fun `reuses a single metadata subscription and routes capture edit and undo to dedicated writes`() =
+        runTest {
+            collectUiState()
+            val effects = mutableListOf<JournalEffect>()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                viewModel.effects.collect { effects += it }
+            }
+            advanceUntilIdle()
+            assertEquals(1, fakeTaskRepo.metaSubscriptionCount)
+
+            // Capture uses createTask (0 upserts)
+            viewModel.onIntent(JournalIntent.CaptureTextChanged("Draft Q4 roadmap"))
+            viewModel.onIntent(JournalIntent.SubmitCapture)
+            advanceUntilIdle()
+            assertEquals(1, fakeTaskRepo.createTaskCalls)
+            assertEquals(0, fakeTaskRepo.updateTaskCalls)
+            assertEquals(0, fakeTaskRepo.upsertTaskCalls)
+
+            // Toggle done & edit use updateTask (0 upserts)
+            viewModel.onIntent(JournalIntent.ToggleTaskDone("task-1"))
+            advanceUntilIdle()
+            viewModel.onIntent(
+                JournalIntent.SaveTaskEdits(
+                    taskId = "task-1",
+                    newTitle = "Draft Q4 roadmap v2",
+                    targetDate = null,
+                ),
+            )
+            advanceUntilIdle()
+            assertEquals(1, fakeTaskRepo.createTaskCalls)
+            assertEquals(2, fakeTaskRepo.updateTaskCalls)
+            assertEquals(0, fakeTaskRepo.upsertTaskCalls)
+
+            // Daily reflection completion + Undo reuse the existing shared metadata subscription
+            viewModel.onIntent(JournalIntent.CompleteDailyReflection)
+            advanceUntilIdle()
+            val reflectionEffect = effects.filterIsInstance<JournalEffect.DailyReflectionCompleted>().single()
+            viewModel.onIntent(JournalIntent.PerformUndo(reflectionEffect.undoAction))
+            advanceUntilIdle()
+            assertEquals(1, fakeTaskRepo.metaSubscriptionCount)
+
+            // Task Undo uses upsertTask
+            val toggleUndo = effects.filterIsInstance<JournalEffect.ShowUndoSnackbar>().first().undoAction
+            viewModel.onIntent(JournalIntent.PerformUndo(toggleUndo))
+            advanceUntilIdle()
+            assertEquals(1, fakeTaskRepo.upsertTaskCalls)
+            assertEquals(1, fakeTaskRepo.metaSubscriptionCount)
+        }
+
     private class TestDispatcherProvider(
         private val dispatcher: CoroutineDispatcher,
     ) : DispatcherProvider {

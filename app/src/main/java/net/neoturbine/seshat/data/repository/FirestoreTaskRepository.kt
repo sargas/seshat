@@ -31,6 +31,7 @@ import net.neoturbine.seshat.data.remote.findFirestoreException
 import net.neoturbine.seshat.data.remote.handleFirestoreError
 import net.neoturbine.seshat.data.remote.toDomainOrNull
 import net.neoturbine.seshat.data.remote.toFirestoreCreateMap
+import net.neoturbine.seshat.domain.model.JournalMeta
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.port.ClockProvider
@@ -70,6 +71,9 @@ class FirestoreTaskRepository(
         scopedUserId = scopedUserId,
     )
 
+    @Volatile
+    private var metaDocKnownToExist: Boolean = false
+
     private fun requireUserId(): String {
         val currentUid = auth.currentUser?.uid
         if (currentUid.isNullOrBlank()) {
@@ -104,7 +108,7 @@ class FirestoreTaskRepository(
         return "$COLLECTION_USERS/$uid/$COLLECTION_TASKS/$taskId"
     }
 
-    override fun observeActiveYearMonth(): Flow<YearMonth> =
+    override fun observeJournalMeta(): Flow<JournalMeta> =
         flow {
             val uid = requireUserId()
             val docRef = metaDocRef(uid)
@@ -112,42 +116,29 @@ class FirestoreTaskRepository(
                 docRef
                     .snapshots()
                     .map { snapshot ->
+                        if (snapshot.exists()) {
+                            metaDocKnownToExist = true
+                        }
                         val dto =
                             snapshot.toObject(
                                 FirestoreJournalMetaDto::class.java,
                                 DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
                             )
-                        val parsed =
+                        val activeMonth =
                             dto
                                 ?.activeYearMonth
                                 ?.takeIf { it.isNotBlank() }
                                 ?.let { runCatching { YearMonth.parse(it) }.getOrNull() }
-                        parsed ?: clockProvider.currentYearMonth()
-                    }.distinctUntilChanged()
-                    .catch { error ->
-                        handleFlowError(error, OperationType.GET, docRef.path, uid)
-                        throw error
-                    },
-            )
-        }
-
-    override fun observeLastDailyReflectionDate(): Flow<LocalDate?> =
-        flow {
-            val uid = requireUserId()
-            val docRef = metaDocRef(uid)
-            emitAll(
-                docRef
-                    .snapshots()
-                    .map { snapshot ->
-                        val dto =
-                            snapshot.toObject(
-                                FirestoreJournalMetaDto::class.java,
-                                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
-                            )
-                        dto
-                            ?.lastDailyReflectionDate
-                            ?.takeIf { it.isNotBlank() }
-                            ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                                ?: clockProvider.currentYearMonth()
+                        val lastDailyReflectionDate =
+                            dto
+                                ?.lastDailyReflectionDate
+                                ?.takeIf { it.isNotBlank() }
+                                ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+                        JournalMeta(
+                            activeYearMonth = activeMonth,
+                            lastDailyReflectionDate = lastDailyReflectionDate,
+                        )
                     }.distinctUntilChanged()
                     .catch { error ->
                         handleFlowError(error, OperationType.GET, docRef.path, uid)
@@ -165,9 +156,9 @@ class FirestoreTaskRepository(
             val metaRef = metaDocRef(uid)
             val docPath = metaRef.path
             setPath(docPath)
-            val existingSnapshot = getDocumentSnapshot(metaRef)
+            val metaExists = checkMetaExists(metaRef)
 
-            if (existingSnapshot.exists()) {
+            if (metaExists) {
                 val updateMap =
                     if (date != null) {
                         mapOf(
@@ -194,6 +185,7 @@ class FirestoreTaskRepository(
                     OperationType.CREATE,
                     docPath,
                 )
+                metaDocKnownToExist = true
             }
         }
 
@@ -253,16 +245,62 @@ class FirestoreTaskRepository(
         }
     }
 
+    override suspend fun createTask(task: Task) =
+        runFirestoreWrite(
+            operationType = OperationType.CREATE,
+            initialPath = fallbackTaskPath(task.id),
+        ) { setPath ->
+            validateTaskForWrite(task)
+            val uid = requireUserId()
+            val docRef = tasksCollection(uid).document(task.id)
+            val docPath = docRef.path
+            setPath(docPath)
+
+            val createPayload = task.toFirestoreCreateMap()
+            val metaRef = metaDocRef(uid)
+            if (!checkMetaExists(metaRef)) {
+                val batch = db.batch()
+                batch.set(docRef, createPayload)
+                batch.set(
+                    metaRef,
+                    mapOf(
+                        FIELD_ACTIVE_YEAR_MONTH to task.activeMonth.toString(),
+                        FIELD_CREATED_AT to FieldValue.serverTimestamp(),
+                        FIELD_UPDATED_AT to FieldValue.serverTimestamp(),
+                    ),
+                )
+                commitWrite(batch.commit(), OperationType.CREATE, docPath)
+                metaDocKnownToExist = true
+            } else {
+                commitWrite(docRef.set(createPayload), OperationType.CREATE, docPath)
+            }
+        }
+
+    override suspend fun updateTask(
+        existing: Task,
+        updated: Task,
+    ) = runFirestoreWrite(
+        operationType = OperationType.UPDATE,
+        initialPath = fallbackTaskPath(updated.id),
+    ) { setPath ->
+        validateTaskForWrite(updated)
+        val uid = requireUserId()
+        val docRef = tasksCollection(uid).document(updated.id)
+        val docPath = docRef.path
+        setPath(docPath)
+
+        val updatePayload = buildFirestoreTaskUpdateMap(existing, updated)
+        if (updatePayload != null) {
+            commitWrite(docRef.update(updatePayload), OperationType.UPDATE, docPath)
+        }
+    }
+
     override suspend fun upsertTask(task: Task) =
         runFirestoreWrite(
             operationType = OperationType.WRITE,
             initialPath = fallbackTaskPath(task.id),
         ) { setPath ->
-            require(task.id.isNotBlank()) { "Task ID must not be blank" }
-            val safeTitle = task.title.trim()
-            require(safeTitle.isNotEmpty() && safeTitle.length <= Task.MAX_TITLE_LENGTH) {
-                "Task title must be between 1 and ${Task.MAX_TITLE_LENGTH} characters"
-            }
+            validateTaskForWrite(task)
 
             val uid = requireUserId()
             val docRef = tasksCollection(uid).document(task.id)
@@ -283,7 +321,7 @@ class FirestoreTaskRepository(
 
             if (existingTask == null) {
                 val metaRef = metaDocRef(uid)
-                val metaExists = runCatching { getDocumentSnapshot(metaRef).exists() }.getOrDefault(false)
+                val metaExists = checkMetaExists(metaRef)
                 val createPayload = task.toFirestoreCreateMap()
                 if (!metaExists) {
                     val batch = db.batch()
@@ -297,6 +335,7 @@ class FirestoreTaskRepository(
                         ),
                     )
                     commitWrite(batch.commit(), OperationType.CREATE, docPath)
+                    metaDocKnownToExist = true
                 } else {
                     commitWrite(docRef.set(createPayload), OperationType.CREATE, docPath)
                 }
@@ -334,7 +373,7 @@ class FirestoreTaskRepository(
         val metaRef = metaDocRef(uid)
         val path = metaRef.path
         setPath(path)
-        val metaExists = runCatching { getDocumentSnapshot(metaRef).exists() }.getOrDefault(false)
+        val metaExists = checkMetaExists(metaRef)
 
         val operations = mutableListOf<(WriteBatch) -> Unit>()
         updatedClosingTasks.forEach { closingTask ->
@@ -377,6 +416,7 @@ class FirestoreTaskRepository(
             chunk.forEach { applyOp -> applyOp(batch) }
             commitWrite(batch.commit(), OperationType.WRITE, path)
         }
+        metaDocKnownToExist = true
     }
 
     override fun observeClosedMonthsTasks(beforeMonth: YearMonth): Flow<List<Task>> =
@@ -468,6 +508,23 @@ class FirestoreTaskRepository(
     ): Nothing {
         handleFirestoreError(error, operationType, path)
         throw error
+    }
+
+    private fun validateTaskForWrite(task: Task) {
+        require(task.id.isNotBlank()) { "Task ID must not be blank" }
+        val safeTitle = task.title.trim()
+        require(safeTitle.isNotEmpty() && safeTitle.length <= Task.MAX_TITLE_LENGTH) {
+            "Task title must be between 1 and ${Task.MAX_TITLE_LENGTH} characters"
+        }
+    }
+
+    private suspend fun checkMetaExists(metaRef: DocumentReference): Boolean {
+        if (metaDocKnownToExist) return true
+        val exists = runCatching { getDocumentSnapshot(metaRef).exists() }.getOrDefault(false)
+        if (exists) {
+            metaDocKnownToExist = true
+        }
+        return exists
     }
 
     private suspend fun getDocumentSnapshot(docRef: DocumentReference): DocumentSnapshot {

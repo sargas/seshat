@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
@@ -33,7 +34,9 @@ class ArchiveViewModel(
 
     private val closedMonthsFlow =
         taskRepository
-            .observeActiveYearMonth()
+            .observeJournalMeta()
+            .map { it.activeYearMonth }
+            .distinctUntilChanged()
             .flatMapLatest { activeMonth ->
                 taskRepository
                     .observeClosedMonthsTasks(beforeMonth = activeMonth)

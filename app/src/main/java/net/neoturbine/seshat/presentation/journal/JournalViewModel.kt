@@ -14,14 +14,18 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import net.neoturbine.seshat.domain.model.FeedOrdering
+import net.neoturbine.seshat.domain.model.JournalMeta
 import net.neoturbine.seshat.domain.model.MonthFeed
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
@@ -57,12 +61,28 @@ class JournalViewModel(
     private val offlineFlow: Flow<Boolean> =
         connectivityRepository?.observeIsOffline() ?: flowOf(false)
 
-    private val activeMonthTasks =
+    // Single shared metadata stream so both Feed/Reflection UI and mutations (Daily Reflection,
+    // Undo guards) reuse one Firestore snapshot listener instead of attaching transient `.first()` ones.
+    private val journalMetaFlow: SharedFlow<JournalMeta> =
         taskRepository
-            .observeActiveYearMonth()
+            .observeJournalMeta()
+            .shareIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5_000),
+                replay = 1,
+            )
+
+    @Volatile
+    private var latestActiveTasksById: Map<String, Task> = emptyMap()
+
+    private val activeMonthTasks =
+        journalMetaFlow
+            .map { it.activeYearMonth }
+            .distinctUntilChanged()
             .flatMapLatest { activeMonth ->
                 taskRepository
                     .observeActiveMonthTasks(activeMonth)
+                    .onEach { tasks -> latestActiveTasksById = tasks.associateBy { it.id } }
                     .map { tasks -> activeMonth to tasks }
             }
 
@@ -94,7 +114,7 @@ class JournalViewModel(
     val uiState: StateFlow<JournalUiState> =
         combine(
             activeMonthTasks,
-            taskRepository.observeLastDailyReflectionDate(),
+            journalMetaFlow.map { it.lastDailyReflectionDate }.distinctUntilChanged(),
             editingTaskId,
             clockRefreshTick,
             offlineFlow,
@@ -224,15 +244,18 @@ class JournalViewModel(
                         createdAt = clockProvider.now(),
                         sortOrder = 0,
                     )
-                taskRepository.upsertTask(newTask)
+                taskRepository.createTask(newTask)
             }
         }
     }
 
+    private suspend fun findTask(taskId: String): Task? =
+        latestActiveTasksById[taskId] ?: taskRepository.getTaskById(taskId)
+
     private fun toggleDone(taskId: String) {
         viewModelScope.launch {
             runMutation {
-                val current = taskRepository.getTaskById(taskId) ?: return@runMutation
+                val current = findTask(taskId) ?: return@runMutation
                 val (nextStatus, nextResolvedAt, snackbarKind) =
                     when (current.status) {
                         TaskStatus.DONE -> {
@@ -251,11 +274,13 @@ class JournalViewModel(
                             return@runMutation
                         }
                     }
-                taskRepository.upsertTask(
-                    current.copy(
-                        status = nextStatus,
-                        resolvedAt = nextResolvedAt,
-                    ),
+                taskRepository.updateTask(
+                    existing = current,
+                    updated =
+                        current.copy(
+                            status = nextStatus,
+                            resolvedAt = nextResolvedAt,
+                        ),
                 )
                 _effects.emit(
                     JournalEffect.ShowUndoSnackbar(
@@ -270,7 +295,7 @@ class JournalViewModel(
     private fun toggleCrossedOut(taskId: String) {
         viewModelScope.launch {
             runMutation {
-                val current = taskRepository.getTaskById(taskId) ?: return@runMutation
+                val current = findTask(taskId) ?: return@runMutation
                 val (nextStatus, nextResolvedAt, snackbarKind) =
                     when (current.status) {
                         TaskStatus.CROSSED_OUT -> {
@@ -292,11 +317,13 @@ class JournalViewModel(
                 if (editingTaskId.value == taskId) {
                     editingTaskId.value = null
                 }
-                taskRepository.upsertTask(
-                    current.copy(
-                        status = nextStatus,
-                        resolvedAt = nextResolvedAt,
-                    ),
+                taskRepository.updateTask(
+                    existing = current,
+                    updated =
+                        current.copy(
+                            status = nextStatus,
+                            resolvedAt = nextResolvedAt,
+                        ),
                 )
                 _effects.emit(
                     JournalEffect.ShowUndoSnackbar(
@@ -319,12 +346,14 @@ class JournalViewModel(
         editingTaskId.value = null
         viewModelScope.launch {
             runMutation {
-                val current = taskRepository.getTaskById(taskId) ?: return@runMutation
-                taskRepository.upsertTask(
-                    current.copy(
-                        title = trimmed,
-                        targetDate = targetDate,
-                    ),
+                val current = findTask(taskId) ?: return@runMutation
+                taskRepository.updateTask(
+                    existing = current,
+                    updated =
+                        current.copy(
+                            title = trimmed,
+                            targetDate = targetDate,
+                        ),
                 )
             }
         }
@@ -336,7 +365,7 @@ class JournalViewModel(
         }
         viewModelScope.launch {
             runMutation {
-                val current = taskRepository.getTaskById(taskId) ?: return@runMutation
+                val current = findTask(taskId) ?: return@runMutation
                 taskRepository.deleteTask(taskId)
                 _effects.emit(
                     JournalEffect.ShowUndoSnackbar(
@@ -352,12 +381,12 @@ class JournalViewModel(
         viewModelScope.launch {
             runMutation {
                 val today = clockProvider.today()
-                val activeMonth = taskRepository.observeActiveYearMonth().first()
+                val meta = journalMetaFlow.first()
                 // Monthly Reflection takes precedence and covers that day's reflection.
-                if (clockProvider.currentYearMonth().isAfter(activeMonth)) {
+                if (clockProvider.currentYearMonth().isAfter(meta.activeYearMonth)) {
                     return@runMutation
                 }
-                val previousDate = taskRepository.observeLastDailyReflectionDate().first()
+                val previousDate = meta.lastDailyReflectionDate
                 if (previousDate != null && !previousDate.isBefore(today)) {
                     return@runMutation
                 }
@@ -381,7 +410,7 @@ class JournalViewModel(
                 when (action) {
                     is UndoAction.RestoreTask -> {
                         // Guard against restoring a snapshot into an already-closed archive month.
-                        val currentActiveMonth = taskRepository.observeActiveYearMonth().first()
+                        val currentActiveMonth = journalMetaFlow.first().activeYearMonth
                         if (!action.snapshot.activeMonth.isBefore(currentActiveMonth)) {
                             taskRepository.upsertTask(action.snapshot)
                         }
@@ -389,9 +418,9 @@ class JournalViewModel(
 
                     is UndoAction.RestoreDailyReflection -> {
                         val today = clockProvider.today()
-                        val currentActiveMonth = taskRepository.observeActiveYearMonth().first()
-                        val hasPendingRollover = clockProvider.currentYearMonth().isAfter(currentActiveMonth)
-                        val currentReflectionDate = taskRepository.observeLastDailyReflectionDate().first()
+                        val meta = journalMetaFlow.first()
+                        val hasPendingRollover = clockProvider.currentYearMonth().isAfter(meta.activeYearMonth)
+                        val currentReflectionDate = meta.lastDailyReflectionDate
                         if (!hasPendingRollover &&
                             today == action.markedDate &&
                             currentReflectionDate == action.markedDate

@@ -2,7 +2,10 @@ package net.neoturbine.seshat.testutil
 
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
+import net.neoturbine.seshat.domain.model.JournalMeta
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.port.TaskRepository
@@ -24,6 +27,10 @@ class FakeTaskRepository(
     var failNextLoad: Boolean = false
     var failNextCommit: Boolean = false
     var rolloverCalls: Int = 0
+    var metaSubscriptionCount: Int = 0
+    var createTaskCalls: Int = 0
+    var updateTaskCalls: Int = 0
+    var upsertTaskCalls: Int = 0
 
     val currentMonth: YearMonth get() = activeMonth.value
     val lastDailyReflectionDateValue: LocalDate? get() = lastDailyReflectionDate.value
@@ -34,9 +41,13 @@ class FakeTaskRepository(
 
     fun allTasksFor(month: YearMonth): List<Task> = store.value.values.filter { it.activeMonth == month }
 
-    override fun observeActiveYearMonth(): Flow<YearMonth> = activeMonth
-
-    override fun observeLastDailyReflectionDate(): Flow<LocalDate?> = lastDailyReflectionDate
+    override fun observeJournalMeta(): Flow<JournalMeta> =
+        combine(activeMonth, lastDailyReflectionDate) { month, reflectionDate ->
+            JournalMeta(
+                activeYearMonth = month,
+                lastDailyReflectionDate = reflectionDate,
+            )
+        }.onStart { metaSubscriptionCount++ }
 
     override suspend fun setLastDailyReflectionDate(date: LocalDate?) {
         if (failNextWrite) {
@@ -61,11 +72,33 @@ class FakeTaskRepository(
 
     override suspend fun getTaskById(id: String): Task? = store.value[id]
 
+    override suspend fun createTask(task: Task) {
+        if (failNextWrite) {
+            failNextWrite = false
+            throw IllegalStateException("Simulated disk failure")
+        }
+        createTaskCalls++
+        store.value = store.value + (task.id to task)
+    }
+
+    override suspend fun updateTask(
+        existing: Task,
+        updated: Task,
+    ) {
+        if (failNextWrite) {
+            failNextWrite = false
+            throw IllegalStateException("Simulated disk failure")
+        }
+        updateTaskCalls++
+        store.value = store.value + (updated.id to updated)
+    }
+
     override suspend fun upsertTask(task: Task) {
         if (failNextWrite) {
             failNextWrite = false
             throw IllegalStateException("Simulated disk failure")
         }
+        upsertTaskCalls++
         store.value = store.value + (task.id to task)
     }
 

@@ -1,6 +1,7 @@
 package net.neoturbine.seshat.domain.port
 
 import kotlinx.coroutines.flow.Flow
+import net.neoturbine.seshat.domain.model.JournalMeta
 import net.neoturbine.seshat.domain.model.Task
 import java.time.LocalDate
 import java.time.YearMonth
@@ -9,13 +10,11 @@ import java.time.YearMonth
  * Outbound port for persisting and observing bullet-journal tasks and synced metadata.
  */
 interface TaskRepository {
-    fun observeActiveYearMonth(): Flow<YearMonth>
-
     /**
-     * Observes the most recent calendar day marked reflected (via Daily Reflection or Monthly
-     * Reflection), or `null` if no reflection has been recorded yet.
+     * Observes synced journal metadata (`activeYearMonth` and `lastDailyReflectionDate`) from a
+     * single underlying metadata snapshot stream.
      */
-    fun observeLastDailyReflectionDate(): Flow<LocalDate?>
+    fun observeJournalMeta(): Flow<JournalMeta>
 
     /**
      * Records (or clears, for Undo) the most recent calendar day marked reflected.
@@ -35,6 +34,22 @@ interface TaskRepository {
 
     suspend fun getTaskById(id: String): Task?
 
+    /**
+     * Creates a brand-new task document without reading the task document first.
+     */
+    suspend fun createTask(task: Task)
+
+    /**
+     * Applies an action-scoped partial update to an existing task document without re-reading it.
+     */
+    suspend fun updateTask(
+        existing: Task,
+        updated: Task,
+    )
+
+    /**
+     * Creates or updates a task when prior document existence is uncertain (e.g., Undo restores).
+     */
     suspend fun upsertTask(task: Task)
 
     suspend fun deleteTask(id: String)
