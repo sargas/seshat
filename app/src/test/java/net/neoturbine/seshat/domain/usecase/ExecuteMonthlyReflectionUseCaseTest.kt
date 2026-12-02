@@ -1,14 +1,11 @@
 package net.neoturbine.seshat.domain.usecase
 
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.runTest
 import net.neoturbine.seshat.domain.model.RolloverDecision
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
-import net.neoturbine.seshat.domain.port.ClockProvider
-import net.neoturbine.seshat.domain.port.TaskRepository
+import net.neoturbine.seshat.testutil.FakeClockProvider
+import net.neoturbine.seshat.testutil.FakeTaskRepository
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -68,13 +65,13 @@ class ExecuteMonthlyReflectionUseCaseTest {
                     createdAt = Instant.ofEpochMilli(400L),
                 )
 
-            val repo = InMemoryTaskRepository(initialMonth = nov, initial = listOf(tCarry, tEdit, tDone, tCross))
+            val repo = FakeTaskRepository(initialMonth = nov, initialTasks = listOf(tCarry, tEdit, tDone, tCross))
             var nextId = 1
             val useCase =
                 ExecuteMonthlyReflectionUseCase(
                     taskRepository = repo,
                     buildRolloverQueueUseCase = BuildRolloverQueueUseCase(),
-                    clockProvider = FixedClock(LocalDate.of(2026, 12, 1), rolloverNow),
+                    clockProvider = FakeClockProvider(LocalDate.of(2026, 12, 1), rolloverNow),
                     idGenerator = { "new-${nextId++}" },
                 )
 
@@ -102,7 +99,7 @@ class ExecuteMonthlyReflectionUseCaseTest {
             assertEquals(1, outcome.markedDoneCount)
             assertEquals(1, outcome.crossedOutCount)
             assertEquals(dec, repo.currentMonth)
-            assertEquals(LocalDate.of(2026, 12, 1), repo.lastDailyReflectionDate)
+            assertEquals(LocalDate.of(2026, 12, 1), repo.lastDailyReflectionDateValue)
             assertEquals(1, repo.rolloverCalls)
 
             // Closing month snapshots preserved faithfully
@@ -126,7 +123,7 @@ class ExecuteMonthlyReflectionUseCaseTest {
             assertEquals(rolloverNow, closedCross.resolvedAt)
 
             // Target month seeded strictly with carried-over linked rows
-            val decTasks = repo.getActiveMonthTasks(dec)
+            val decTasks = repo.allTasksFor(dec)
             assertEquals(2, decTasks.size)
 
             val childCarry = decTasks.first { it.originTaskId == "t-carry" }
@@ -184,16 +181,16 @@ class ExecuteMonthlyReflectionUseCaseTest {
                 )
 
             val repo =
-                InMemoryTaskRepository(
+                FakeTaskRepository(
                     initialMonth = oct,
-                    initial = listOf(octLeftover, novLeftover, decPreRolloverCapture),
+                    initialTasks = listOf(octLeftover, novLeftover, decPreRolloverCapture),
                 )
             var nextId = 1
             val useCase =
                 ExecuteMonthlyReflectionUseCase(
                     taskRepository = repo,
                     buildRolloverQueueUseCase = BuildRolloverQueueUseCase(),
-                    clockProvider = FixedClock(LocalDate.of(2026, 12, 1), rolloverNow),
+                    clockProvider = FakeClockProvider(LocalDate.of(2026, 12, 1), rolloverNow),
                     idGenerator = { "carried-${nextId++}" },
                 )
 
@@ -248,13 +245,13 @@ class ExecuteMonthlyReflectionUseCaseTest {
                     createdAt = Instant.ofEpochMilli(200L),
                 )
 
-            val repo = InMemoryTaskRepository(initialMonth = nov, initial = listOf(pastTargetTask, todayTargetTask))
+            val repo = FakeTaskRepository(initialMonth = nov, initialTasks = listOf(pastTargetTask, todayTargetTask))
             var nextId = 1
             val useCase =
                 ExecuteMonthlyReflectionUseCase(
                     taskRepository = repo,
                     buildRolloverQueueUseCase = BuildRolloverQueueUseCase(),
-                    clockProvider = FixedClock(LocalDate.of(2026, 12, 1), rolloverNow),
+                    clockProvider = FakeClockProvider(LocalDate.of(2026, 12, 1), rolloverNow),
                     idGenerator = { "dec-${nextId++}" },
                 )
 
@@ -268,7 +265,7 @@ class ExecuteMonthlyReflectionUseCaseTest {
                     ),
             )
 
-            val decTasks = repo.getActiveMonthTasks(dec)
+            val decTasks = repo.allTasksFor(dec)
             assertNull(decTasks.first { it.originTaskId == "t-past" }.targetDate)
             assertEquals(LocalDate.of(2026, 12, 1), decTasks.first { it.originTaskId == "t-today" }.targetDate)
             assertEquals(LocalDate.of(2026, 11, 15), repo.getTaskById("t-past")!!.targetDate)
@@ -290,12 +287,12 @@ class ExecuteMonthlyReflectionUseCaseTest {
                     createdAt = Instant.ofEpochMilli(100L),
                 )
 
-            val repo = InMemoryTaskRepository(initialMonth = aug, initial = listOf(openAug))
+            val repo = FakeTaskRepository(initialMonth = aug, initialTasks = listOf(openAug))
             val useCase =
                 ExecuteMonthlyReflectionUseCase(
                     taskRepository = repo,
                     buildRolloverQueueUseCase = BuildRolloverQueueUseCase(),
-                    clockProvider = FixedClock(LocalDate.of(2026, 11, 28), rolloverNow),
+                    clockProvider = FakeClockProvider(LocalDate.of(2026, 11, 28), rolloverNow),
                     idGenerator = { "nov-child-1" },
                 )
 
@@ -313,7 +310,7 @@ class ExecuteMonthlyReflectionUseCaseTest {
             assertTrue(repo.allTasksFor(YearMonth.of(2026, 9)).isEmpty())
             assertTrue(repo.allTasksFor(YearMonth.of(2026, 10)).isEmpty())
 
-            val novTasks = repo.getActiveMonthTasks(nov)
+            val novTasks = repo.allTasksFor(nov)
             assertEquals(1, novTasks.size)
             assertEquals(1, novTasks.single().carryoverCount)
             assertEquals("aug-1", novTasks.single().originTaskId)
@@ -336,12 +333,12 @@ class ExecuteMonthlyReflectionUseCaseTest {
                     createdAt = Instant.ofEpochMilli(100L),
                 )
 
-            val repo = InMemoryTaskRepository(initialMonth = dec2026, initial = listOf(decTask))
+            val repo = FakeTaskRepository(initialMonth = dec2026, initialTasks = listOf(decTask))
             val useCase =
                 ExecuteMonthlyReflectionUseCase(
                     taskRepository = repo,
                     buildRolloverQueueUseCase = BuildRolloverQueueUseCase(),
-                    clockProvider = FixedClock(LocalDate.of(2027, 1, 2), Instant.parse("2027-01-02T09:00:00Z")),
+                    clockProvider = FakeClockProvider(LocalDate.of(2027, 1, 2), Instant.parse("2027-01-02T09:00:00Z")),
                     idGenerator = { "jan-1" },
                 )
 
@@ -356,7 +353,7 @@ class ExecuteMonthlyReflectionUseCaseTest {
             assertEquals(jan2027, outcome.targetMonth)
             assertEquals(jan2027, repo.currentMonth)
 
-            val carried = repo.getActiveMonthTasks(jan2027).single()
+            val carried = repo.allTasksFor(jan2027).single()
             assertEquals(jan2027, carried.activeMonth)
             assertEquals(LocalDate.of(2026, 12, 29), carried.loggedDate)
             assertEquals(LocalDate.of(2027, 1, 15), carried.targetDate)
@@ -379,12 +376,12 @@ class ExecuteMonthlyReflectionUseCaseTest {
                     createdAt = Instant.ofEpochMilli(100L),
                 )
 
-            val repo = InMemoryTaskRepository(initialMonth = nov, initial = listOf(alreadyDone))
+            val repo = FakeTaskRepository(initialMonth = nov, initialTasks = listOf(alreadyDone))
             val useCase =
                 ExecuteMonthlyReflectionUseCase(
                     taskRepository = repo,
                     buildRolloverQueueUseCase = BuildRolloverQueueUseCase(),
-                    clockProvider = FixedClock(LocalDate.of(2026, 12, 1), rolloverNow),
+                    clockProvider = FakeClockProvider(LocalDate.of(2026, 12, 1), rolloverNow),
                 )
 
             val outcome =
@@ -405,12 +402,12 @@ class ExecuteMonthlyReflectionUseCaseTest {
     fun `rejects early rollover when target month is not after closing month`() =
         runTest {
             val nov = YearMonth.of(2026, 11)
-            val repo = InMemoryTaskRepository(initialMonth = nov, initial = emptyList())
+            val repo = FakeTaskRepository(initialMonth = nov)
             val useCase =
                 ExecuteMonthlyReflectionUseCase(
                     taskRepository = repo,
                     buildRolloverQueueUseCase = BuildRolloverQueueUseCase(),
-                    clockProvider = FixedClock(LocalDate.of(2026, 11, 28), rolloverNow),
+                    clockProvider = FakeClockProvider(LocalDate.of(2026, 11, 28), rolloverNow),
                 )
 
             useCase(
@@ -434,12 +431,12 @@ class ExecuteMonthlyReflectionUseCaseTest {
                     activeMonth = nov,
                     createdAt = Instant.ofEpochMilli(100L),
                 )
-            val repo = InMemoryTaskRepository(initialMonth = nov, initial = listOf(openTask))
+            val repo = FakeTaskRepository(initialMonth = nov, initialTasks = listOf(openTask))
             val useCase =
                 ExecuteMonthlyReflectionUseCase(
                     taskRepository = repo,
                     buildRolloverQueueUseCase = BuildRolloverQueueUseCase(),
-                    clockProvider = FixedClock(LocalDate.of(2026, 12, 1), rolloverNow),
+                    clockProvider = FakeClockProvider(LocalDate.of(2026, 12, 1), rolloverNow),
                 )
 
             useCase(
@@ -463,12 +460,12 @@ class ExecuteMonthlyReflectionUseCaseTest {
                     activeMonth = nov,
                     createdAt = Instant.ofEpochMilli(100L),
                 )
-            val repo = InMemoryTaskRepository(initialMonth = nov, initial = listOf(openTask))
+            val repo = FakeTaskRepository(initialMonth = nov, initialTasks = listOf(openTask))
             val useCase =
                 ExecuteMonthlyReflectionUseCase(
                     taskRepository = repo,
                     buildRolloverQueueUseCase = BuildRolloverQueueUseCase(),
-                    clockProvider = FixedClock(LocalDate.of(2026, 12, 1), rolloverNow),
+                    clockProvider = FakeClockProvider(LocalDate.of(2026, 12, 1), rolloverNow),
                 )
 
             useCase(
@@ -477,90 +474,4 @@ class ExecuteMonthlyReflectionUseCaseTest {
                 decisions = mapOf("t-1" to RolloverDecision.EditAndCarryOver("a".repeat(Task.MAX_TITLE_LENGTH + 1))),
             )
         }
-
-    private class FixedClock(
-        private val today: LocalDate,
-        private val now: Instant,
-    ) : ClockProvider {
-        override fun today(): LocalDate = today
-
-        override fun currentYearMonth(): YearMonth = YearMonth.from(today)
-
-        override fun now(): Instant = now
-    }
-
-    private class InMemoryTaskRepository(
-        initialMonth: YearMonth,
-        initial: List<Task>,
-    ) : TaskRepository {
-        private val activeMonthFlow = MutableStateFlow(initialMonth)
-        private val lastDailyReflectionDateFlow = MutableStateFlow<LocalDate?>(null)
-        private val store = MutableStateFlow(initial.associateBy { it.id })
-        var rolloverCalls: Int = 0
-        val currentMonth: YearMonth get() = activeMonthFlow.value
-        val lastDailyReflectionDate: LocalDate? get() = lastDailyReflectionDateFlow.value
-
-        fun allTasksFor(month: YearMonth): List<Task> = store.value.values.filter { it.activeMonth == month }
-
-        override fun observeActiveYearMonth(): Flow<YearMonth> = activeMonthFlow
-
-        override fun observeLastDailyReflectionDate(): Flow<LocalDate?> = lastDailyReflectionDateFlow
-
-        override suspend fun setLastDailyReflectionDate(date: LocalDate?) {
-            lastDailyReflectionDateFlow.value = date
-        }
-
-        override fun observeActiveMonthTasks(activeMonth: YearMonth): Flow<List<Task>> =
-            store.map { map ->
-                map.values.filter { !it.activeMonth.isBefore(activeMonth) && it.status != TaskStatus.MIGRATED }
-            }
-
-        override suspend fun getActiveMonthTasks(activeMonth: YearMonth): List<Task> =
-            store.value.values.filter { !it.activeMonth.isBefore(activeMonth) && it.status != TaskStatus.MIGRATED }
-
-        override suspend fun getOpenTasksBeforeMonth(beforeMonth: YearMonth): List<Task> =
-            store.value.values.filter { it.activeMonth.isBefore(beforeMonth) && it.status == TaskStatus.OPEN }
-
-        override suspend fun getTaskById(id: String): Task? = store.value[id]
-
-        override suspend fun upsertTask(task: Task) {
-            store.value = store.value + (task.id to task)
-        }
-
-        override suspend fun deleteTask(id: String) {
-            store.value = store.value - id
-        }
-
-        override suspend fun applyRollover(
-            targetMonth: YearMonth,
-            updatedClosingTasks: List<Task>,
-            insertedTargetTasks: List<Task>,
-            dailyReflectionDate: LocalDate,
-        ) {
-            rolloverCalls++
-            val updated = store.value.toMutableMap()
-            updatedClosingTasks.forEach { updated[it.id] = it }
-            insertedTargetTasks.forEach { updated[it.id] = it }
-            store.value = updated
-            activeMonthFlow.value = targetMonth
-            lastDailyReflectionDateFlow.value = dailyReflectionDate
-        }
-
-        override fun observeClosedMonthsTasks(beforeMonth: YearMonth): Flow<List<Task>> =
-            store.map { map -> map.values.filter { it.activeMonth.isBefore(beforeMonth) } }
-
-        override fun observeAllTasksForMonth(yearMonth: YearMonth): Flow<List<Task>> =
-            store.map { map -> map.values.filter { it.activeMonth == yearMonth } }
-
-        override fun observeTotalTaskCount(): Flow<Int> = store.map { it.size }
-
-        override fun observeArchivedMonthCount(beforeMonth: YearMonth): Flow<Int> =
-            store.map { map ->
-                map.values
-                    .filter { it.activeMonth.isBefore(beforeMonth) }
-                    .map { it.activeMonth }
-                    .distinct()
-                    .size
-            }
-    }
 }

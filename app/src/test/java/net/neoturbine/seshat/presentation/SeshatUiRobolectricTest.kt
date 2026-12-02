@@ -24,18 +24,15 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.map
 import net.neoturbine.seshat.domain.model.DisplayPreferences
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.model.ThemePreference
 import net.neoturbine.seshat.domain.model.UserAccount
 import net.neoturbine.seshat.domain.port.AuthSessionRepository
-import net.neoturbine.seshat.domain.port.ClockProvider
 import net.neoturbine.seshat.domain.port.ConnectivityRepository
 import net.neoturbine.seshat.domain.port.DispatcherProvider
 import net.neoturbine.seshat.domain.port.JournalPreferencesRepository
-import net.neoturbine.seshat.domain.port.TaskRepository
 import net.neoturbine.seshat.domain.usecase.BuildArchiveUseCase
 import net.neoturbine.seshat.domain.usecase.BuildMonthFeedUseCase
 import net.neoturbine.seshat.domain.usecase.BuildRolloverQueueUseCase
@@ -47,6 +44,8 @@ import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionViewModel
 import net.neoturbine.seshat.presentation.screens.AuthCheckingScreen
 import net.neoturbine.seshat.presentation.screens.AuthScreen
 import net.neoturbine.seshat.presentation.settings.SettingsViewModel
+import net.neoturbine.seshat.testutil.FakeClockProvider
+import net.neoturbine.seshat.testutil.FakeTaskRepository
 import net.neoturbine.seshat.ui.theme.SeshatTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -70,9 +69,11 @@ class SeshatUiRobolectricTest {
         today: LocalDate = LocalDate.of(2026, 11, 27),
         initialTasks: List<Task> = emptyList(),
     ) {
-        val store = MutableStateFlow(initialTasks.associateBy { it.id })
-        val month = MutableStateFlow(initialActiveMonth)
-        val lastDailyReflectionDate = MutableStateFlow<LocalDate?>(null)
+        val taskRepo =
+            FakeTaskRepository(
+                initialMonth = initialActiveMonth,
+                initialTasks = initialTasks,
+            )
         val displayPrefs = MutableStateFlow(DisplayPreferences())
         val isOffline = MutableStateFlow(false)
         val signedInAccount =
@@ -84,75 +85,6 @@ class SeshatUiRobolectricTest {
                 ),
             )
         private var nextId = 1
-
-        val taskRepo: TaskRepository =
-            object : TaskRepository {
-                override fun observeActiveYearMonth(): Flow<YearMonth> = month
-
-                override fun observeLastDailyReflectionDate(): Flow<LocalDate?> = lastDailyReflectionDate
-
-                override suspend fun setLastDailyReflectionDate(date: LocalDate?) {
-                    lastDailyReflectionDate.value = date
-                }
-
-                override fun observeActiveMonthTasks(activeMonth: YearMonth): Flow<List<Task>> =
-                    store.map { entries ->
-                        entries.values.filter { t ->
-                            !t.activeMonth.isBefore(activeMonth) && t.status != TaskStatus.MIGRATED
-                        }
-                    }
-
-                override suspend fun getActiveMonthTasks(activeMonth: YearMonth): List<Task> =
-                    store.value.values.filter { task ->
-                        !task.activeMonth.isBefore(activeMonth) && task.status != TaskStatus.MIGRATED
-                    }
-
-                override suspend fun getOpenTasksBeforeMonth(beforeMonth: YearMonth): List<Task> =
-                    store.value.values.filter { task ->
-                        task.activeMonth.isBefore(beforeMonth) && task.status == TaskStatus.OPEN
-                    }
-
-                override suspend fun getTaskById(id: String): Task? = store.value[id]
-
-                override suspend fun upsertTask(task: Task) {
-                    store.value = store.value + (task.id to task)
-                }
-
-                override suspend fun deleteTask(id: String) {
-                    store.value = store.value - id
-                }
-
-                override suspend fun applyRollover(
-                    targetMonth: YearMonth,
-                    updatedClosingTasks: List<Task>,
-                    insertedTargetTasks: List<Task>,
-                    dailyReflectionDate: LocalDate,
-                ) {
-                    val next = store.value.toMutableMap()
-                    updatedClosingTasks.forEach { next[it.id] = it }
-                    insertedTargetTasks.forEach { next[it.id] = it }
-                    store.value = next
-                    month.value = targetMonth
-                    lastDailyReflectionDate.value = dailyReflectionDate
-                }
-
-                override fun observeClosedMonthsTasks(beforeMonth: YearMonth): Flow<List<Task>> =
-                    store.map { it.values.filter { t -> t.activeMonth.isBefore(beforeMonth) } }
-
-                override fun observeAllTasksForMonth(yearMonth: YearMonth): Flow<List<Task>> =
-                    store.map { it.values.filter { t -> t.activeMonth == yearMonth } }
-
-                override fun observeTotalTaskCount(): Flow<Int> = store.map { it.size }
-
-                override fun observeArchivedMonthCount(beforeMonth: YearMonth): Flow<Int> =
-                    store.map { map ->
-                        map.values
-                            .filter { it.activeMonth.isBefore(beforeMonth) }
-                            .map { it.activeMonth }
-                            .distinct()
-                            .size
-                    }
-            }
 
         val prefsRepo: JournalPreferencesRepository =
             object : JournalPreferencesRepository {
@@ -167,14 +99,11 @@ class SeshatUiRobolectricTest {
                 }
             }
 
-        val clock: ClockProvider =
-            object : ClockProvider {
-                override fun today(): LocalDate = today
-
-                override fun currentYearMonth(): YearMonth = YearMonth.from(today)
-
-                override fun now(): Instant = Instant.parse("2026-12-01T18:00:00Z")
-            }
+        val clock =
+            FakeClockProvider(
+                today = today,
+                now = Instant.parse("2026-12-01T18:00:00Z"),
+            )
 
         val authSessionRepo: AuthSessionRepository =
             object : AuthSessionRepository {
@@ -193,7 +122,6 @@ class SeshatUiRobolectricTest {
         val dispatchers =
             object : DispatcherProvider {
                 override val default: CoroutineDispatcher = Dispatchers.Unconfined
-                override val io: CoroutineDispatcher = Dispatchers.Unconfined
             }
 
         val journalViewModel =

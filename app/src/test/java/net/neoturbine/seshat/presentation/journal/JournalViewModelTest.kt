@@ -4,9 +4,6 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Runnable
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -17,10 +14,10 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
-import net.neoturbine.seshat.domain.port.ClockProvider
 import net.neoturbine.seshat.domain.port.DispatcherProvider
-import net.neoturbine.seshat.domain.port.TaskRepository
 import net.neoturbine.seshat.domain.usecase.BuildMonthFeedUseCase
+import net.neoturbine.seshat.testutil.FakeClockProvider
+import net.neoturbine.seshat.testutil.FakeTaskRepository
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -349,7 +346,6 @@ class JournalViewModelTest {
                     dispatcherProvider =
                         object : DispatcherProvider {
                             override val default: CoroutineDispatcher = trackingDefault
-                            override val io: CoroutineDispatcher = testDispatcher
                         },
                 )
 
@@ -494,7 +490,6 @@ class JournalViewModelTest {
         private val dispatcher: CoroutineDispatcher,
     ) : DispatcherProvider {
         override val default: CoroutineDispatcher = dispatcher
-        override val io: CoroutineDispatcher = dispatcher
     }
 
     private class TrackingDispatcher(
@@ -510,101 +505,5 @@ class JournalViewModelTest {
             dispatchCount += 1
             delegate.dispatch(context, block)
         }
-    }
-
-    private class FakeClockProvider(
-        var today: LocalDate,
-        private val now: Instant,
-    ) : ClockProvider {
-        override fun today(): LocalDate = today
-
-        override fun currentYearMonth(): YearMonth = YearMonth.from(today)
-
-        override fun now(): Instant = now
-    }
-
-    private class FakeTaskRepository(
-        initialMonth: YearMonth,
-    ) : TaskRepository {
-        private val activeMonthFlow = MutableStateFlow(initialMonth)
-        private val lastDailyReflectionDateFlow = MutableStateFlow<LocalDate?>(null)
-        private val store = MutableStateFlow<Map<String, Task>>(emptyMap())
-        var failNextWrite: Boolean = false
-
-        fun setActiveMonth(month: YearMonth) {
-            activeMonthFlow.value = month
-        }
-
-        override fun observeActiveYearMonth(): Flow<YearMonth> = activeMonthFlow
-
-        override fun observeLastDailyReflectionDate(): Flow<LocalDate?> = lastDailyReflectionDateFlow
-
-        override suspend fun setLastDailyReflectionDate(date: LocalDate?) {
-            if (failNextWrite) {
-                failNextWrite = false
-                throw IllegalStateException("Simulated disk failure")
-            }
-            lastDailyReflectionDateFlow.value = date
-        }
-
-        override fun observeActiveMonthTasks(activeMonth: YearMonth): Flow<List<Task>> =
-            store.map { map ->
-                map.values.filter { !it.activeMonth.isBefore(activeMonth) && it.status != TaskStatus.MIGRATED }
-            }
-
-        override suspend fun getActiveMonthTasks(activeMonth: YearMonth): List<Task> =
-            store.value.values.filter { !it.activeMonth.isBefore(activeMonth) && it.status != TaskStatus.MIGRATED }
-
-        override suspend fun getOpenTasksBeforeMonth(beforeMonth: YearMonth): List<Task> =
-            store.value.values.filter { it.activeMonth.isBefore(beforeMonth) && it.status == TaskStatus.OPEN }
-
-        override suspend fun getTaskById(id: String): Task? = store.value[id]
-
-        override suspend fun upsertTask(task: Task) {
-            if (failNextWrite) {
-                failNextWrite = false
-                throw IllegalStateException("Simulated disk failure")
-            }
-            store.value = store.value + (task.id to task)
-        }
-
-        override suspend fun deleteTask(id: String) {
-            if (failNextWrite) {
-                failNextWrite = false
-                throw IllegalStateException("Simulated disk failure")
-            }
-            store.value = store.value - id
-        }
-
-        override suspend fun applyRollover(
-            targetMonth: YearMonth,
-            updatedClosingTasks: List<Task>,
-            insertedTargetTasks: List<Task>,
-            dailyReflectionDate: LocalDate,
-        ) {
-            val next = store.value.toMutableMap()
-            updatedClosingTasks.forEach { next[it.id] = it }
-            insertedTargetTasks.forEach { next[it.id] = it }
-            store.value = next
-            activeMonthFlow.value = targetMonth
-            lastDailyReflectionDateFlow.value = dailyReflectionDate
-        }
-
-        override fun observeClosedMonthsTasks(beforeMonth: YearMonth): Flow<List<Task>> =
-            store.map { map -> map.values.filter { it.activeMonth.isBefore(beforeMonth) } }
-
-        override fun observeAllTasksForMonth(yearMonth: YearMonth): Flow<List<Task>> =
-            store.map { map -> map.values.filter { it.activeMonth == yearMonth } }
-
-        override fun observeTotalTaskCount(): Flow<Int> = store.map { it.size }
-
-        override fun observeArchivedMonthCount(beforeMonth: YearMonth): Flow<Int> =
-            store.map { map ->
-                map.values
-                    .filter { it.activeMonth.isBefore(beforeMonth) }
-                    .map { it.activeMonth }
-                    .distinct()
-                    .size
-            }
     }
 }

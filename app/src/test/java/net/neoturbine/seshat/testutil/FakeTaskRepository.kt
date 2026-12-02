@@ -1,0 +1,104 @@
+package net.neoturbine.seshat.testutil
+
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
+import net.neoturbine.seshat.domain.model.Task
+import net.neoturbine.seshat.domain.model.TaskStatus
+import net.neoturbine.seshat.domain.port.TaskRepository
+import java.time.LocalDate
+import java.time.YearMonth
+
+/**
+ * Shared in-memory [TaskRepository] fake for unit, ViewModel, Robolectric UI, and screenshot tests.
+ */
+class FakeTaskRepository(
+    initialMonth: YearMonth,
+    initialTasks: List<Task> = emptyList(),
+) : TaskRepository {
+    val store = MutableStateFlow(initialTasks.associateBy { it.id })
+    val activeMonth = MutableStateFlow(initialMonth)
+    val lastDailyReflectionDate = MutableStateFlow<LocalDate?>(null)
+
+    var failNextWrite: Boolean = false
+    var failNextLoad: Boolean = false
+    var failNextCommit: Boolean = false
+    var rolloverCalls: Int = 0
+
+    val currentMonth: YearMonth get() = activeMonth.value
+    val lastDailyReflectionDateValue: LocalDate? get() = lastDailyReflectionDate.value
+
+    fun setActiveMonth(month: YearMonth) {
+        activeMonth.value = month
+    }
+
+    fun allTasksFor(month: YearMonth): List<Task> = store.value.values.filter { it.activeMonth == month }
+
+    override fun observeActiveYearMonth(): Flow<YearMonth> = activeMonth
+
+    override fun observeLastDailyReflectionDate(): Flow<LocalDate?> = lastDailyReflectionDate
+
+    override suspend fun setLastDailyReflectionDate(date: LocalDate?) {
+        if (failNextWrite) {
+            failNextWrite = false
+            throw IllegalStateException("Simulated disk failure")
+        }
+        lastDailyReflectionDate.value = date
+    }
+
+    override fun observeActiveMonthTasks(activeMonth: YearMonth): Flow<List<Task>> =
+        store.map { map ->
+            map.values.filter { !it.activeMonth.isBefore(activeMonth) && it.status != TaskStatus.MIGRATED }
+        }
+
+    override suspend fun getOpenTasksBeforeMonth(beforeMonth: YearMonth): List<Task> {
+        if (failNextLoad) {
+            failNextLoad = false
+            throw IllegalStateException("Simulated load error")
+        }
+        return store.value.values.filter { it.activeMonth.isBefore(beforeMonth) && it.status == TaskStatus.OPEN }
+    }
+
+    override suspend fun getTaskById(id: String): Task? = store.value[id]
+
+    override suspend fun upsertTask(task: Task) {
+        if (failNextWrite) {
+            failNextWrite = false
+            throw IllegalStateException("Simulated disk failure")
+        }
+        store.value = store.value + (task.id to task)
+    }
+
+    override suspend fun deleteTask(id: String) {
+        if (failNextWrite) {
+            failNextWrite = false
+            throw IllegalStateException("Simulated disk failure")
+        }
+        store.value = store.value - id
+    }
+
+    override suspend fun applyRollover(
+        targetMonth: YearMonth,
+        updatedClosingTasks: List<Task>,
+        insertedTargetTasks: List<Task>,
+        dailyReflectionDate: LocalDate,
+    ) {
+        if (failNextCommit) {
+            failNextCommit = false
+            throw IllegalStateException("Simulated transaction error")
+        }
+        rolloverCalls++
+        val next = store.value.toMutableMap()
+        updatedClosingTasks.forEach { next[it.id] = it }
+        insertedTargetTasks.forEach { next[it.id] = it }
+        store.value = next
+        activeMonth.value = targetMonth
+        lastDailyReflectionDate.value = dailyReflectionDate
+    }
+
+    override fun observeClosedMonthsTasks(beforeMonth: YearMonth): Flow<List<Task>> =
+        store.map { map -> map.values.filter { it.activeMonth.isBefore(beforeMonth) } }
+
+    override fun observeAllTasksForMonth(yearMonth: YearMonth): Flow<List<Task>> =
+        store.map { map -> map.values.filter { it.activeMonth == yearMonth } }
+}

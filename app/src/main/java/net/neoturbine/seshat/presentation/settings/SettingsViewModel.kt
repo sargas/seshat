@@ -36,7 +36,6 @@ class SettingsViewModel(
                 displayPreferences = displayPreferences,
                 userAccount = account,
                 isOffline = isOffline,
-                isLoading = false,
             )
         }.stateIn(
             scope = viewModelScope,

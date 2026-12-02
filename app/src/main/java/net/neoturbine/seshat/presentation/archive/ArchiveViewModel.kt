@@ -73,7 +73,6 @@ class ArchiveViewModel(
             ArchiveUiState(
                 activeYearMonth = activeMonth,
                 closedMonths = summaries,
-                selectedMonth = requestedMonth,
                 selectedMonthDetail = if (requestedMonth == loadedMonth) detail else null,
                 isLoadingList = false,
                 isLoadingDetail = requestedMonth != null && requestedMonth != loadedMonth,
@@ -104,10 +103,6 @@ class ArchiveViewModel(
         when (intent) {
             is ArchiveIntent.SelectMonth -> {
                 selectedMonthFlow.value = intent.yearMonth
-            }
-
-            ArchiveIntent.ClearSelectedMonth -> {
-                selectedMonthFlow.value = null
             }
         }
     }

@@ -10,10 +10,8 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.map
 import net.neoturbine.seshat.domain.model.DisplayPreferences
 import net.neoturbine.seshat.domain.model.Task
-import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.model.ThemePreference
 import net.neoturbine.seshat.domain.model.UserAccount
 import net.neoturbine.seshat.domain.port.AuthSessionRepository
@@ -21,7 +19,6 @@ import net.neoturbine.seshat.domain.port.ClockProvider
 import net.neoturbine.seshat.domain.port.ConnectivityRepository
 import net.neoturbine.seshat.domain.port.DispatcherProvider
 import net.neoturbine.seshat.domain.port.JournalPreferencesRepository
-import net.neoturbine.seshat.domain.port.TaskRepository
 import net.neoturbine.seshat.domain.usecase.BuildArchiveUseCase
 import net.neoturbine.seshat.domain.usecase.BuildMonthFeedUseCase
 import net.neoturbine.seshat.domain.usecase.BuildRolloverQueueUseCase
@@ -33,6 +30,7 @@ import net.neoturbine.seshat.presentation.journal.JournalViewModel
 import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionViewModel
 import net.neoturbine.seshat.presentation.screens.AuthScreen
 import net.neoturbine.seshat.presentation.settings.SettingsViewModel
+import net.neoturbine.seshat.testutil.FakeTaskRepository
 import net.neoturbine.seshat.ui.theme.SeshatTheme
 import java.time.Instant
 import java.time.LocalDate
@@ -107,9 +105,14 @@ class TimeTravelTestHarness(
             email = "example@example.com",
         )
     val clock = MutableTestClock(initialDate)
-    val store = MutableStateFlow(initialTasks.associateBy { it.id })
-    val activeMonth = MutableStateFlow(YearMonth.from(initialDate))
-    val lastDailyReflectionDate = MutableStateFlow<LocalDate?>(null)
+    val taskRepository =
+        FakeTaskRepository(
+            initialMonth = YearMonth.from(initialDate),
+            initialTasks = initialTasks,
+        )
+    val store: MutableStateFlow<Map<String, Task>> get() = taskRepository.store
+    val activeMonth: MutableStateFlow<YearMonth> get() = taskRepository.activeMonth
+    val lastDailyReflectionDate: MutableStateFlow<LocalDate?> get() = taskRepository.lastDailyReflectionDate
     val displayPrefs =
         MutableStateFlow(
             DisplayPreferences(
@@ -126,69 +129,6 @@ class TimeTravelTestHarness(
 
     private var nextTaskNumber = 1
     private var nextCarryoverNumber = 1
-
-    val taskRepository: TaskRepository =
-        object : TaskRepository {
-            override fun observeActiveYearMonth(): Flow<YearMonth> = activeMonth
-
-            override fun observeLastDailyReflectionDate(): Flow<LocalDate?> = lastDailyReflectionDate
-
-            override suspend fun setLastDailyReflectionDate(date: LocalDate?) {
-                lastDailyReflectionDate.value = date
-            }
-
-            override fun observeActiveMonthTasks(activeMonth: YearMonth): Flow<List<Task>> =
-                store.map { map ->
-                    map.values.filter { !it.activeMonth.isBefore(activeMonth) && it.status != TaskStatus.MIGRATED }
-                }
-
-            override suspend fun getActiveMonthTasks(activeMonth: YearMonth): List<Task> =
-                store.value.values.filter { !it.activeMonth.isBefore(activeMonth) && it.status != TaskStatus.MIGRATED }
-
-            override suspend fun getOpenTasksBeforeMonth(beforeMonth: YearMonth): List<Task> =
-                store.value.values.filter { it.activeMonth.isBefore(beforeMonth) && it.status == TaskStatus.OPEN }
-
-            override suspend fun getTaskById(id: String): Task? = store.value[id]
-
-            override suspend fun upsertTask(task: Task) {
-                store.value = store.value + (task.id to task)
-            }
-
-            override suspend fun deleteTask(id: String) {
-                store.value = store.value - id
-            }
-
-            override suspend fun applyRollover(
-                targetMonth: YearMonth,
-                updatedClosingTasks: List<Task>,
-                insertedTargetTasks: List<Task>,
-                dailyReflectionDate: LocalDate,
-            ) {
-                val next = store.value.toMutableMap()
-                updatedClosingTasks.forEach { next[it.id] = it }
-                insertedTargetTasks.forEach { next[it.id] = it }
-                store.value = next
-                activeMonth.value = targetMonth
-                lastDailyReflectionDate.value = dailyReflectionDate
-            }
-
-            override fun observeClosedMonthsTasks(beforeMonth: YearMonth): Flow<List<Task>> =
-                store.map { map -> map.values.filter { it.activeMonth.isBefore(beforeMonth) } }
-
-            override fun observeAllTasksForMonth(yearMonth: YearMonth): Flow<List<Task>> =
-                store.map { map -> map.values.filter { it.activeMonth == yearMonth } }
-
-            override fun observeTotalTaskCount(): Flow<Int> = store.map { it.size }
-
-            override fun observeArchivedMonthCount(beforeMonth: YearMonth): Flow<Int> =
-                store.map { map ->
-                    map.values
-                        .filter { it.activeMonth.isBefore(beforeMonth) }
-                        .map { it.activeMonth }
-                        .distinct()
-                        .size
-                }
-        }
 
     val preferencesRepository: JournalPreferencesRepository =
         object : JournalPreferencesRepository {
@@ -220,7 +160,6 @@ class TimeTravelTestHarness(
     val dispatchers: DispatcherProvider =
         object : DispatcherProvider {
             override val default: CoroutineDispatcher = Dispatchers.Unconfined
-            override val io: CoroutineDispatcher = Dispatchers.Unconfined
         }
 
     val journalViewModel =

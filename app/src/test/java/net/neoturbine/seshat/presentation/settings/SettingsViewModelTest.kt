@@ -61,7 +61,6 @@ class SettingsViewModelTest {
             advanceUntilIdle()
 
             val initial = viewModel.uiState.value
-            assertFalse(initial.isLoading)
             assertEquals(ThemePreference.SYSTEM, initial.displayPreferences.themePreference)
             assertFalse(initial.displayPreferences.dynamicColor)
             assertEquals(sampleAccount, initial.userAccount)

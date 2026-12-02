@@ -29,11 +29,6 @@ interface TaskRepository {
     fun observeActiveMonthTasks(activeMonth: YearMonth): Flow<List<Task>>
 
     /**
-     * Returns all non-migrated tasks belonging to [activeMonth] or any newer calendar month.
-     */
-    suspend fun getActiveMonthTasks(activeMonth: YearMonth): List<Task>
-
-    /**
      * Returns all OPEN tasks from months strictly before [beforeMonth] for Monthly Reflection triage.
      */
     suspend fun getOpenTasksBeforeMonth(beforeMonth: YearMonth): List<Task>
@@ -59,8 +54,4 @@ interface TaskRepository {
     fun observeClosedMonthsTasks(beforeMonth: YearMonth): Flow<List<Task>>
 
     fun observeAllTasksForMonth(yearMonth: YearMonth): Flow<List<Task>>
-
-    fun observeTotalTaskCount(): Flow<Int>
-
-    fun observeArchivedMonthCount(beforeMonth: YearMonth): Flow<Int>
 }

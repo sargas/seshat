@@ -156,11 +156,7 @@ class FirestoreTaskRepository(
             )
         }
 
-    override suspend fun setLastDailyReflectionDate(date: LocalDate?) {
-        setLastDailyReflectionDateResult(date).getOrThrow()
-    }
-
-    suspend fun setLastDailyReflectionDateResult(date: LocalDate?): Result<Unit> =
+    override suspend fun setLastDailyReflectionDate(date: LocalDate?) =
         runFirestoreWrite(
             operationType = OperationType.WRITE,
             initialPath = fallbackMetaPath(),
@@ -225,23 +221,6 @@ class FirestoreTaskRepository(
             )
         }
 
-    override suspend fun getActiveMonthTasks(activeMonth: YearMonth): List<Task> {
-        val uid = requireUserId()
-        val path = "$COLLECTION_USERS/$uid/$COLLECTION_TASKS"
-        return runFirestoreRead(OperationType.LIST, path) {
-            val query =
-                tasksCollection(uid)
-                    .whereGreaterThanOrEqualTo(FIELD_ACTIVE_MONTH, activeMonth.toString())
-            val snapshot = getQuerySnapshot(query)
-            snapshot
-                .toObjects(
-                    FirestoreTaskDto::class.java,
-                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
-                ).mapNotNull { it.toDomainOrNull() }
-                .filter { it.status != TaskStatus.MIGRATED }
-        }
-    }
-
     override suspend fun getOpenTasksBeforeMonth(beforeMonth: YearMonth): List<Task> {
         val uid = requireUserId()
         val path = "$COLLECTION_USERS/$uid/$COLLECTION_TASKS"
@@ -274,11 +253,7 @@ class FirestoreTaskRepository(
         }
     }
 
-    override suspend fun upsertTask(task: Task) {
-        upsertTaskResult(task).getOrThrow()
-    }
-
-    suspend fun upsertTaskResult(task: Task): Result<Unit> =
+    override suspend fun upsertTask(task: Task) =
         runFirestoreWrite(
             operationType = OperationType.WRITE,
             initialPath = fallbackTaskPath(task.id),
@@ -333,11 +308,7 @@ class FirestoreTaskRepository(
             }
         }
 
-    override suspend fun deleteTask(id: String) {
-        deleteTaskResult(id).getOrThrow()
-    }
-
-    suspend fun deleteTaskResult(id: String): Result<Unit> =
+    override suspend fun deleteTask(id: String) =
         runFirestoreWrite(
             operationType = OperationType.DELETE,
             initialPath = fallbackTaskPath(id),
@@ -354,74 +325,59 @@ class FirestoreTaskRepository(
         updatedClosingTasks: List<Task>,
         insertedTargetTasks: List<Task>,
         dailyReflectionDate: LocalDate,
-    ) {
-        applyRolloverResult(
-            targetMonth = targetMonth,
-            updatedClosingTasks = updatedClosingTasks,
-            insertedTargetTasks = insertedTargetTasks,
-            dailyReflectionDate = dailyReflectionDate,
-        ).getOrThrow()
-    }
+    ) = runFirestoreWrite(
+        operationType = OperationType.WRITE,
+        initialPath = fallbackMetaPath(),
+    ) { setPath ->
+        val uid = requireUserId()
+        val tasksCol = tasksCollection(uid)
+        val metaRef = metaDocRef(uid)
+        val path = metaRef.path
+        setPath(path)
+        val metaExists = runCatching { getDocumentSnapshot(metaRef).exists() }.getOrDefault(false)
 
-    suspend fun applyRolloverResult(
-        targetMonth: YearMonth,
-        updatedClosingTasks: List<Task>,
-        insertedTargetTasks: List<Task>,
-        dailyReflectionDate: LocalDate,
-    ): Result<Unit> =
-        runFirestoreWrite(
-            operationType = OperationType.WRITE,
-            initialPath = fallbackMetaPath(),
-        ) { setPath ->
-            val uid = requireUserId()
-            val tasksCol = tasksCollection(uid)
-            val metaRef = metaDocRef(uid)
-            val path = metaRef.path
-            setPath(path)
-            val metaExists = runCatching { getDocumentSnapshot(metaRef).exists() }.getOrDefault(false)
-
-            val operations = mutableListOf<(WriteBatch) -> Unit>()
-            updatedClosingTasks.forEach { closingTask ->
-                val ref = tasksCol.document(closingTask.id)
-                val updateMap = buildRolloverCloseUpdateMap(closingTask)
-                operations.add { batch -> batch.update(ref, updateMap) }
-            }
-            insertedTargetTasks.forEach { targetTask ->
-                val ref = tasksCol.document(targetTask.id)
-                val createMap = targetTask.toFirestoreCreateMap()
-                operations.add { batch -> batch.set(ref, createMap) }
-            }
-            operations.add { batch ->
-                if (metaExists) {
-                    batch.update(
-                        metaRef,
-                        mapOf(
-                            FIELD_ACTIVE_YEAR_MONTH to targetMonth.toString(),
-                            FIELD_LAST_DAILY_REFLECTION_DATE to dailyReflectionDate.toString(),
-                            FIELD_UPDATED_AT to FieldValue.serverTimestamp(),
-                        ),
-                    )
-                } else {
-                    batch.set(
-                        metaRef,
-                        mapOf(
-                            FIELD_ACTIVE_YEAR_MONTH to targetMonth.toString(),
-                            FIELD_LAST_DAILY_REFLECTION_DATE to dailyReflectionDate.toString(),
-                            FIELD_CREATED_AT to FieldValue.serverTimestamp(),
-                            FIELD_UPDATED_AT to FieldValue.serverTimestamp(),
-                        ),
-                    )
-                }
-            }
-
-            // Chunk commits safely under Firestore's 500-operation batch limit, keeping
-            // activeYearMonth advancement in the final batch.
-            operations.chunked(MAX_BATCH_OPS).forEach { chunk ->
-                val batch = db.batch()
-                chunk.forEach { applyOp -> applyOp(batch) }
-                commitWrite(batch.commit(), OperationType.WRITE, path)
+        val operations = mutableListOf<(WriteBatch) -> Unit>()
+        updatedClosingTasks.forEach { closingTask ->
+            val ref = tasksCol.document(closingTask.id)
+            val updateMap = buildRolloverCloseUpdateMap(closingTask)
+            operations.add { batch -> batch.update(ref, updateMap) }
+        }
+        insertedTargetTasks.forEach { targetTask ->
+            val ref = tasksCol.document(targetTask.id)
+            val createMap = targetTask.toFirestoreCreateMap()
+            operations.add { batch -> batch.set(ref, createMap) }
+        }
+        operations.add { batch ->
+            if (metaExists) {
+                batch.update(
+                    metaRef,
+                    mapOf(
+                        FIELD_ACTIVE_YEAR_MONTH to targetMonth.toString(),
+                        FIELD_LAST_DAILY_REFLECTION_DATE to dailyReflectionDate.toString(),
+                        FIELD_UPDATED_AT to FieldValue.serverTimestamp(),
+                    ),
+                )
+            } else {
+                batch.set(
+                    metaRef,
+                    mapOf(
+                        FIELD_ACTIVE_YEAR_MONTH to targetMonth.toString(),
+                        FIELD_LAST_DAILY_REFLECTION_DATE to dailyReflectionDate.toString(),
+                        FIELD_CREATED_AT to FieldValue.serverTimestamp(),
+                        FIELD_UPDATED_AT to FieldValue.serverTimestamp(),
+                    ),
+                )
             }
         }
+
+        // Chunk commits safely under Firestore's 500-operation batch limit, keeping
+        // activeYearMonth advancement in the final batch.
+        operations.chunked(MAX_BATCH_OPS).forEach { chunk ->
+            val batch = db.batch()
+            chunk.forEach { applyOp -> applyOp(batch) }
+            commitWrite(batch.commit(), OperationType.WRITE, path)
+        }
+    }
 
     override fun observeClosedMonthsTasks(beforeMonth: YearMonth): Flow<List<Task>> =
         flow {
@@ -469,27 +425,6 @@ class FirestoreTaskRepository(
             )
         }
 
-    override fun observeTotalTaskCount(): Flow<Int> =
-        flow {
-            val uid = requireUserId()
-            val path = "$COLLECTION_USERS/$uid/$COLLECTION_TASKS"
-            emitAll(
-                tasksCollection(uid)
-                    .snapshots()
-                    .map { it.size() }
-                    .distinctUntilChanged()
-                    .catch { error ->
-                        handleFlowError(error, OperationType.LIST, path, uid)
-                        throw error
-                    },
-            )
-        }
-
-    override fun observeArchivedMonthCount(beforeMonth: YearMonth): Flow<Int> =
-        observeClosedMonthsTasks(beforeMonth)
-            .map { tasks -> tasks.map { it.activeMonth }.distinct().size }
-            .distinctUntilChanged()
-
     private suspend fun <T> runFirestoreRead(
         operationType: OperationType,
         path: String,
@@ -511,23 +446,28 @@ class FirestoreTaskRepository(
         operationType: OperationType,
         initialPath: String,
         block: suspend (updatePath: (String) -> Unit) -> Unit,
-    ): Result<Unit> {
+    ) {
         var docPath = initialPath
-        return try {
+        try {
             block { docPath = it }
-            Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: FirebaseException) {
-            handleFirestoreError(e, operationType, docPath)
-            Result.failure(e)
+            rethrowFirestoreError(e, operationType, docPath)
         } catch (e: IllegalArgumentException) {
-            handleFirestoreError(e, operationType, docPath)
-            Result.failure(e)
+            rethrowFirestoreError(e, operationType, docPath)
         } catch (e: IllegalStateException) {
-            handleFirestoreError(e, operationType, docPath)
-            Result.failure(e)
+            rethrowFirestoreError(e, operationType, docPath)
         }
+    }
+
+    private fun rethrowFirestoreError(
+        error: Exception,
+        operationType: OperationType,
+        path: String,
+    ): Nothing {
+        handleFirestoreError(error, operationType, path)
+        throw error
     }
 
     private suspend fun getDocumentSnapshot(docRef: DocumentReference): DocumentSnapshot {

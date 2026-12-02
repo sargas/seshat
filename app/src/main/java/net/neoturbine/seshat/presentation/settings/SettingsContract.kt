@@ -10,7 +10,6 @@ data class SettingsUiState(
     val displayPreferences: DisplayPreferences = DisplayPreferences(),
     val userAccount: UserAccount? = null,
     val isOffline: Boolean = false,
-    val isLoading: Boolean = true,
 )
 
 sealed interface SettingsIntent {

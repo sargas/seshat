@@ -11,13 +11,11 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import net.neoturbine.seshat.domain.model.DisplayPreferences
 import net.neoturbine.seshat.domain.model.ThemePreference
 import net.neoturbine.seshat.domain.port.JournalPreferencesRepository
 import java.io.IOException
-import java.time.YearMonth
 
 private val Context.seshatDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "seshat_preferences",
@@ -41,15 +39,6 @@ class DataStorePreferencesRepository(
                     throw exception
                 }
             }
-
-    /**
-     * One-time read helper used by Room's `journal_meta` table to seamlessly migrate the
-     * active rolling month from v1 DataStore installs without losing rollover state.
-     */
-    suspend fun readLegacyActiveYearMonth(): YearMonth? =
-        safePreferencesFlow
-            .first()[LEGACY_ACTIVE_YEAR_MONTH_KEY]
-            ?.let { raw -> runCatching { YearMonth.parse(raw) }.getOrNull() }
 
     override fun observeDisplayPreferences(): Flow<DisplayPreferences> =
         safePreferencesFlow.map { preferences ->
@@ -77,7 +66,6 @@ class DataStorePreferencesRepository(
     }
 
     private companion object {
-        val LEGACY_ACTIVE_YEAR_MONTH_KEY = stringPreferencesKey("active_year_month")
         val THEME_PREFERENCE_KEY = stringPreferencesKey("theme_preference")
         val DYNAMIC_COLOR_KEY = booleanPreferencesKey("dynamic_color")
     }
