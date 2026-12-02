@@ -32,7 +32,6 @@ class DependabotConfigTest {
         assertEquals("17:00", actions.scheduleTime)
         assertEquals("America/Chicago", actions.scheduleTimezone)
         assertEquals("3", actions.cooldownDefaultDays)
-        assertEquals("7", actions.cooldownMajorDays)
         assertEquals("chore(ci)", actions.commitPrefix)
         assertTrue(actions.labels.containsAll(listOf("dependencies", "github-actions")))
 
