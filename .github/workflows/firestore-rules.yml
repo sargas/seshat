@@ -40,7 +40,7 @@ jobs:
           node-version: '22'
 
       - name: Cache Firebase Emulator binaries
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: ~/.cache/firebase/emulators
           key: ${{ runner.os }}-firebase-firestore-emulator-v1
