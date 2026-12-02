@@ -1,5 +1,8 @@
 package net.neoturbine.seshat.presentation
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -41,6 +44,8 @@ import net.neoturbine.seshat.presentation.archive.ArchiveViewModel
 import net.neoturbine.seshat.presentation.journal.JournalViewModel
 import net.neoturbine.seshat.presentation.navigation.SeshatRoute
 import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionViewModel
+import net.neoturbine.seshat.presentation.screens.AuthCheckingScreen
+import net.neoturbine.seshat.presentation.screens.AuthScreen
 import net.neoturbine.seshat.presentation.settings.SettingsViewModel
 import net.neoturbine.seshat.ui.theme.SeshatTheme
 import org.junit.Assert.assertEquals
@@ -252,8 +257,9 @@ class SeshatUiRobolectricTest {
         }
         composeTestRule.waitForIdle()
 
-        // 1. Clean empty state on launch & no rollover or daily reflection banner on empty journal
+        // 1. Clean empty state on launch with three-mark triad emblem & no rollover/reflection banners
         composeTestRule.onNodeWithTag("feed_empty_state").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("empty_state_brand_mark").assertIsDisplayed()
         composeTestRule.onNodeWithTag("feed_open_count").assertTextContains("0 open")
         composeTestRule.onNodeWithTag("rollover_banner").assertDoesNotExist()
         composeTestRule.onNodeWithTag("daily_reflection_banner").assertDoesNotExist()
@@ -564,10 +570,42 @@ class SeshatUiRobolectricTest {
         composeTestRule.waitForIdle()
         assertTrue(signedOutTriggered)
 
+        composeTestRule.onNodeWithTag("settings_list").performScrollToKey("section_about")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_about_brand_mark").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_about_version").assertIsDisplayed()
+
         // 5. Navigate back to Feed
         composeTestRule.onNodeWithTag("settings_back_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("feed_screen").assertIsDisplayed()
+    }
+
+    @Test
+    fun `welcome and session restore screens display three-mark brand emblem`() {
+        var showWelcome by mutableStateOf(false)
+        composeTestRule.setContent {
+            SeshatTheme {
+                if (showWelcome) {
+                    AuthScreen(
+                        isLoading = false,
+                        errorMessage = null,
+                        onContinueWithGoogle = {},
+                        onDismissError = {},
+                    )
+                } else {
+                    AuthCheckingScreen()
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("auth_checking_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("auth_checking_brand_mark").assertIsDisplayed()
+
+        showWelcome = true
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("auth_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("auth_brand_mark").assertIsDisplayed()
     }
 
     @Test

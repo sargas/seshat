@@ -118,6 +118,4 @@ Single unified todo list (unprioritized; engineering work includes dedicated uni
 - **Gentle Daily Review Nudge**: Optional morning notification to prompt top-down reflection on non-commute days.
 - **Fixed, Lightweight Context Tags**: Add optional lightweight tags (e.g., `Home`, `Errand`, `Quick`, `Deep`) for filtering the Monthly Spread on weekends.
 - **Wear OS Companion UIs**: Build smartwatch companion views, including an optional quick voice-capture tile or companion sync.
-- **Cross Out vs. Delete UX Refinement**: Refine the distinction between crossing out and deleting tasks, with optional visual distinction controls.
 - **Inline Natural-Language Date Parsing**: Support lightweight inline date parsing during quick capture (e.g., `"by Friday"`).
-- **Launcher Icon Illustration Refinement**: Refine the custom monochrome Seshat launcher icon illustration.

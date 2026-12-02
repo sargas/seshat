@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -58,6 +57,7 @@ import net.neoturbine.seshat.BuildConfig
 import net.neoturbine.seshat.R
 import net.neoturbine.seshat.domain.model.ThemePreference
 import net.neoturbine.seshat.domain.model.UserAccount
+import net.neoturbine.seshat.presentation.components.SeshatTriadMark
 import net.neoturbine.seshat.presentation.settings.SettingsIntent
 import net.neoturbine.seshat.presentation.settings.SettingsUiState
 import net.neoturbine.seshat.ui.theme.JetBrainsMonoFontFamily
@@ -288,21 +288,43 @@ fun SettingsScreen(
                         Modifier
                             .fillMaxWidth()
                             .padding(top = 4.dp, bottom = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     HorizontalDivider(color = colorScheme.outlineVariant, thickness = 1.dp)
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = stringResource(R.string.settings_about_version, BuildConfig.VERSION_NAME),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colorScheme.onSurfaceVariant,
-                        modifier = Modifier.testTag("settings_about_version"),
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_about_note),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colorScheme.onSurfaceVariant,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = colorScheme.surfaceContainerLow,
+                            border = BorderStroke(1.dp, colorScheme.outlineVariant),
+                        ) {
+                            SeshatTriadMark(
+                                modifier =
+                                    Modifier
+                                        .padding(7.dp)
+                                        .size(22.dp)
+                                        .testTag("settings_about_brand_mark"),
+                                primaryMarkColor = colorScheme.onSurface,
+                                accentMarkColor = colorScheme.tertiary,
+                            )
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = stringResource(R.string.settings_about_version, BuildConfig.VERSION_NAME),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("settings_about_version"),
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_about_note),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                 }
             }
         }

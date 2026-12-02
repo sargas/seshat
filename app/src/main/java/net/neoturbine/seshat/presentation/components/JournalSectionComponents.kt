@@ -1,6 +1,5 @@
 package net.neoturbine.seshat.presentation.components
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,7 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -131,21 +130,15 @@ fun EmptyJournalState(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // Minimal editorial dot-and-rule motif
-        Canvas(modifier = Modifier.size(width = 64.dp, height = 24.dp)) {
-            val cy = size.height / 2f
-            drawCircle(
-                color = colorScheme.primary.copy(alpha = 0.75f),
-                radius = 4.dp.toPx(),
-                center = Offset(10.dp.toPx(), cy),
-            )
-            drawLine(
-                color = colorScheme.outlineVariant,
-                start = Offset(22.dp.toPx(), cy),
-                end = Offset(size.width - 4.dp.toPx(), cy),
-                strokeWidth = 2.dp.toPx(),
-            )
-        }
+        // Editorial three-mark bullet journal triad (•, x, >)
+        SeshatTriadMark(
+            modifier =
+                Modifier
+                    .size(44.dp)
+                    .testTag("empty_state_brand_mark"),
+            primaryMarkColor = colorScheme.primary.copy(alpha = 0.65f),
+            accentMarkColor = colorScheme.tertiary.copy(alpha = 0.78f),
+        )
 
         Text(
             text = title,

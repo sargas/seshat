@@ -43,11 +43,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import net.neoturbine.seshat.R
-import net.neoturbine.seshat.ui.theme.JetBrainsMonoFontFamily
+import net.neoturbine.seshat.presentation.components.SeshatTriadMark
 
 /**
  * Calm editorial loading screen shown briefly while silent Google auto sign-in restores
@@ -69,6 +67,21 @@ fun AuthCheckingScreen(modifier: Modifier = Modifier) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, colorScheme.outlineVariant),
+            ) {
+                SeshatTriadMark(
+                    modifier =
+                        Modifier
+                            .padding(12.dp)
+                            .size(36.dp)
+                            .testTag("auth_checking_brand_mark"),
+                    primaryMarkColor = colorScheme.onSurface,
+                    accentMarkColor = colorScheme.tertiary,
+                )
+            }
             Text(
                 text = stringResource(R.string.app_name),
                 style = MaterialTheme.typography.displaySmall,
@@ -139,17 +152,18 @@ fun AuthScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Surface(
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RoundedCornerShape(10.dp),
                     color = colorScheme.surfaceContainerLow,
                     border = BorderStroke(1.dp, colorScheme.outlineVariant),
                 ) {
-                    Text(
-                        text = "•  x  >",
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = colorScheme.tertiary,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    SeshatTriadMark(
+                        modifier =
+                            Modifier
+                                .padding(7.dp)
+                                .size(22.dp)
+                                .testTag("auth_brand_mark"),
+                        primaryMarkColor = colorScheme.onSurface,
+                        accentMarkColor = colorScheme.tertiary,
                     )
                 }
 
