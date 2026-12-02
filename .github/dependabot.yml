@@ -1,0 +1,108 @@
+# GitHub Dependabot configuration for Seshat.
+#
+# Policy:
+# - Scheduled weekly on Mondays at 17:00 America/Chicago (5:00 PM Central Time) so
+#   maintenance PRs arrive outside workday hours.
+# - Applies a release cooldown (3 days default, 7 days major) for supply-chain
+#   safety; GitHub still opens security vulnerability updates immediately.
+# - Groups tightly coupled Gradle toolchains so CI verifies compatible sets
+#   together, while isolating Android Gradle Plugin (AGP) updates (major AGP
+#   updates ignored for manual review) and keeping Gradle Wrapper upgrades manual
+#   (gradle-wrapper.properties pins distributionSha256Sum validated by CI).
+# - Note: ktlint is pinned as a bare version key in gradle/libs.versions.toml
+#   consumed by the Spotless DSL rather than a Maven coordinate, so ktlint
+#   formatting upgrades remain deliberate alongside Spotless updates.
+
+version: 2
+
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "17:00"
+      timezone: "America/Chicago"
+    open-pull-requests-limit: 5
+    cooldown:
+      default-days: 3
+      semver-major-days: 7
+    commit-message:
+      prefix: "chore(ci)"
+    labels:
+      - "dependencies"
+      - "github-actions"
+    groups:
+      # Batch routine minor/patch workflow action bumps into a single weekly PR
+      # while letting major action upgrades open individually for review.
+      github-actions:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+
+  - package-ecosystem: "gradle"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "17:00"
+      timezone: "America/Chicago"
+    open-pull-requests-limit: 10
+    cooldown:
+      default-days: 3
+      semver-major-days: 7
+    commit-message:
+      prefix: "chore(deps)"
+    labels:
+      - "dependencies"
+      - "gradle"
+    ignore:
+      # Major AGP upgrades require coordinated Gradle Wrapper (with SHA-256),
+      # compileSdk, and DSL updates; keep them manual while allowing isolated
+      # minor/patch AGP PRs.
+      - dependency-name: "com.android.application*"
+        update-types:
+          - "version-update:semver-major"
+      - dependency-name: "com.android.tools.build:*"
+        update-types:
+          - "version-update:semver-major"
+    groups:
+      # Kotlin compiler plugins, KSP, Serialization, and Coroutines move together.
+      kotlin-toolchain:
+        patterns:
+          - "org.jetbrains.kotlin*"
+          - "com.google.devtools.ksp*"
+          - "org.jetbrains.kotlinx:kotlinx-serialization-*"
+          - "org.jetbrains.kotlinx:kotlinx-coroutines-*"
+
+      # Compose BOM and runtime AndroidX libraries (Room runtime/ktx/compiler stay in sync).
+      androidx-and-compose:
+        patterns:
+          - "androidx.*"
+        exclude-patterns:
+          - "androidx.test*"
+
+      # Firebase BOM, Google Services plugin, Credential Manager Google ID, and Secrets plugin.
+      firebase-and-google:
+        patterns:
+          - "com.google.firebase:*"
+          - "com.google.gms*"
+          - "com.google.android.libraries.identity.googleid:*"
+          - "com.google.android.libraries.mapsplatform.secrets-gradle-plugin*"
+
+      # Formatting and static-analysis toolchain (Spotless, Detekt 2.x, Compose Rules).
+      static-analysis:
+        patterns:
+          - "com.diffplug.spotless*"
+          - "dev.detekt*"
+          - "io.nlopez.compose.rules:*"
+
+      # Unit, architecture, and Robolectric/AndroidX test libraries.
+      testing:
+        patterns:
+          - "junit:*"
+          - "org.robolectric:*"
+          - "com.lemonappdev:konsist"
+          - "androidx.test*"
