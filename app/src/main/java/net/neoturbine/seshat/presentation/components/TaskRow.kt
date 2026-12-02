@@ -2,7 +2,6 @@ package net.neoturbine.seshat.presentation.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -14,7 +13,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.MoreVert
@@ -23,7 +21,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -33,7 +30,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -45,17 +41,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import net.neoturbine.seshat.R
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
-import net.neoturbine.seshat.ui.theme.JetBrainsMonoFontFamily
 import net.neoturbine.seshat.ui.theme.SeshatThemeTokens
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
-import java.util.Locale
-
-private val TargetDatePillFormatter = DateTimeFormatter.ofPattern("MMM d")
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
@@ -79,12 +69,6 @@ fun TaskRow(
         animationSpec = spring(stiffness = 500f),
         label = "task_ink_color",
     )
-
-    val glyphChar =
-        when (task.status) {
-            TaskStatus.DONE -> "x"
-            TaskStatus.OPEN, TaskStatus.CROSSED_OUT, TaskStatus.MIGRATED -> "•"
-        }
 
     val glyphContentDescription =
         when (task.status) {
@@ -136,22 +120,9 @@ fun TaskRow(
                         role = Role.Checkbox
                     }.testTag("task_glyph_${task.id}"),
         ) {
-            Text(
-                text = glyphChar,
+            TaskBulletGlyph(
+                status = task.status,
                 color = inkColor,
-                fontFamily =
-                    if (task.status == TaskStatus.DONE) {
-                        JetBrainsMonoFontFamily
-                    } else {
-                        MaterialTheme.typography.bodyLarge.fontFamily
-                    },
-                fontSize = if (task.status == TaskStatus.DONE) 16.sp else 20.sp,
-                fontWeight =
-                    if (task.status == TaskStatus.DONE) {
-                        FontWeight.Medium
-                    } else {
-                        FontWeight.SemiBold
-                    },
             )
         }
 
@@ -184,7 +155,7 @@ fun TaskRow(
                             targetDate = targetDate,
                             today = today,
                             isResolved = task.isResolved,
-                            taskId = task.id,
+                            modifier = Modifier.testTag("target_date_pill_${task.id}"),
                         )
                     }
                     if (task.carryoverCount >= 1) {
@@ -291,87 +262,5 @@ fun TaskRow(
                 )
             }
         }
-    }
-}
-
-@Composable
-private fun TargetDatePill(
-    targetDate: LocalDate,
-    today: LocalDate,
-    isResolved: Boolean,
-    taskId: String,
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    val extendedColors = SeshatThemeTokens.extendedColors
-    val isApproaching = !isResolved && !targetDate.isAfter(today.plusDays(7))
-
-    val containerColor =
-        when {
-            isApproaching -> colorScheme.tertiaryContainer
-            else -> Color.Transparent
-        }
-    val contentColor =
-        when {
-            isResolved -> extendedColors.resolvedInk
-            isApproaching -> colorScheme.onTertiaryContainer
-            else -> colorScheme.onSurfaceVariant
-        }
-    val borderColor =
-        when {
-            isApproaching -> Color.Transparent
-            isResolved -> extendedColors.resolvedOutline
-            else -> colorScheme.outlineVariant
-        }
-
-    val locale = Locale.getDefault()
-    val formatted =
-        remember(targetDate, locale) {
-            targetDate.format(TargetDatePillFormatter.withLocale(locale))
-        }
-
-    Surface(
-        shape = RoundedCornerShape(6.dp),
-        color = containerColor,
-        border = if (borderColor == Color.Transparent) null else BorderStroke(1.dp, borderColor),
-        modifier = Modifier.testTag("target_date_pill_$taskId"),
-    ) {
-        Text(
-            text = stringResource(R.string.target_date_pill, formatted),
-            style = MaterialTheme.typography.labelSmall,
-            color = contentColor,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-        )
-    }
-}
-
-@Composable
-private fun CarryoverPill(
-    carryoverCount: Int,
-    isResolved: Boolean,
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    val extendedColors = SeshatThemeTokens.extendedColors
-    val label =
-        if (carryoverCount == 1) {
-            stringResource(R.string.carryover_badge_singular)
-        } else {
-            stringResource(R.string.carryover_badge_plural, carryoverCount)
-        }
-
-    Surface(
-        shape = RoundedCornerShape(6.dp),
-        color = if (isResolved) extendedColors.resolvedContainer else colorScheme.surfaceContainerLow,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            color =
-                if (isResolved) {
-                    extendedColors.resolvedInk
-                } else {
-                    colorScheme.onSurfaceVariant
-                },
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-        )
     }
 }

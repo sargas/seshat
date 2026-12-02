@@ -4,28 +4,21 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -44,6 +37,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import net.neoturbine.seshat.R
+import net.neoturbine.seshat.presentation.components.EditorialTopBar
 import net.neoturbine.seshat.presentation.components.EmptyJournalState
 import net.neoturbine.seshat.presentation.components.RolloverCommitBar
 import net.neoturbine.seshat.presentation.components.RolloverTriageCard
@@ -83,47 +77,13 @@ fun MonthlyReflectionScreen(
                 .testTag("monthly_reflection_screen"),
     ) {
         // Editorial top header showing only the target month this rollover prepares for
-        Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(start = 8.dp, end = 20.dp, top = 12.dp, bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(
-                onClick = onNavigateBack,
-                modifier =
-                    Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("rollover_back_button"),
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                    contentDescription = stringResource(R.string.rollover_back_cd),
-                    tint = colorScheme.onSurface,
-                )
-            }
-
-            Spacer(modifier = Modifier.width(4.dp))
-
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = targetMonthHeader,
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = colorScheme.onSurface,
-                    modifier = Modifier.testTag("rollover_month_header"),
-                )
-                Text(
-                    text = stringResource(R.string.rollover_subtitle),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-
-        HorizontalDivider(
-            thickness = 0.75.dp,
-            color = colorScheme.outlineVariant.copy(alpha = 0.6f),
+        EditorialTopBar(
+            title = targetMonthHeader,
+            subtitle = stringResource(R.string.rollover_subtitle),
+            onNavigateBack = onNavigateBack,
+            backContentDescription = stringResource(R.string.rollover_back_cd),
+            backButtonTestTag = "rollover_back_button",
+            titleTestTag = "rollover_month_header",
         )
 
         when {

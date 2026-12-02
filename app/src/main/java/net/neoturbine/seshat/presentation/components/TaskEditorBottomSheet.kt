@@ -13,20 +13,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
@@ -51,11 +47,7 @@ import net.neoturbine.seshat.domain.model.TaskStatus
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
-import java.time.format.DateTimeFormatter
 import java.util.Locale
-
-private val SheetDateFormatter = DateTimeFormatter.ofPattern("EEE, MMM d, yyyy")
-private val TargetChipDateFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy")
 
 private val NullableLocalDateSaver: Saver<LocalDate?, String> =
     Saver(
@@ -84,7 +76,7 @@ fun TaskEditorBottomSheet(
     val locale = Locale.getDefault()
     val loggedDateLabel =
         remember(task.loggedDate, locale) {
-            task.loggedDate.format(SheetDateFormatter.withLocale(locale))
+            task.loggedDate.format(FullDayDateFormatter.withLocale(locale))
         }
 
     ModalBottomSheet(
@@ -138,62 +130,13 @@ fun TaskEditorBottomSheet(
             Spacer(modifier = Modifier.height(16.dp))
 
             // Optional target date selector + clear affordance
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Surface(
-                    onClick = { showDatePicker = true },
-                    shape = RoundedCornerShape(10.dp),
-                    color =
-                        if (targetDateDraft != null) {
-                            colorScheme.surfaceContainer
-                        } else {
-                            colorScheme.surface
-                        },
-                    border = BorderStroke(1.dp, colorScheme.outlineVariant),
-                    modifier = Modifier.testTag("editor_target_date_button"),
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Icon(
-                            imageVector = ImageVector.vectorResource(R.drawable.ic_calendar_today),
-                            contentDescription = null,
-                            tint = colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Text(
-                            text =
-                                targetDateDraft?.let { date ->
-                                    stringResource(
-                                        R.string.target_date_pill,
-                                        date.format(TargetChipDateFormatter.withLocale(locale)),
-                                    )
-                                } ?: stringResource(R.string.target_date_add),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colorScheme.onSurface,
-                        )
-                    }
-                }
-
-                if (targetDateDraft != null) {
-                    IconButton(
-                        onClick = { targetDateDraft = null },
-                        modifier = Modifier.testTag("editor_clear_date_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Close,
-                            contentDescription = stringResource(R.string.action_clear_date),
-                            tint = colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
-            }
+            TargetDateSelectorRow(
+                targetDate = targetDateDraft,
+                onOpenDatePicker = { showDatePicker = true },
+                onClearTargetDate = { targetDateDraft = null },
+                dateButtonTestTag = "editor_target_date_button",
+                clearButtonTestTag = "editor_clear_date_button",
+            )
 
             Spacer(modifier = Modifier.height(20.dp))
             HorizontalDivider(color = colorScheme.outlineVariant.copy(alpha = 0.6f))

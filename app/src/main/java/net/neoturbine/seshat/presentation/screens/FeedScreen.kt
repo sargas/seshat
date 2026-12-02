@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -34,16 +33,15 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.StateFlow
 import net.neoturbine.seshat.R
-import net.neoturbine.seshat.presentation.components.DailyLogDateHeader
 import net.neoturbine.seshat.presentation.components.DailyReflectionBanner
 import net.neoturbine.seshat.presentation.components.EmptyJournalState
 import net.neoturbine.seshat.presentation.components.JournalHeaderOverflowMenu
-import net.neoturbine.seshat.presentation.components.MonthlySpreadHeader
 import net.neoturbine.seshat.presentation.components.OfflineIndicatorPill
 import net.neoturbine.seshat.presentation.components.QuickCaptureBar
 import net.neoturbine.seshat.presentation.components.RolloverBanner
-import net.neoturbine.seshat.presentation.components.TaskRow
+import net.neoturbine.seshat.presentation.components.dailyLogSections
 import net.neoturbine.seshat.presentation.components.formatMonthHeader
+import net.neoturbine.seshat.presentation.components.monthlySpreadSection
 import net.neoturbine.seshat.presentation.journal.JournalIntent
 import net.neoturbine.seshat.presentation.journal.JournalUiState
 
@@ -184,72 +182,26 @@ fun FeedScreen(
                     ),
             ) {
                 // Daily Log sections in newest-first order
-                uiState.feed.dailyLogs.forEach { section ->
-                    item(
-                        key = "feed_date_${section.date}",
-                        contentType = "date_header",
-                    ) {
-                        DailyLogDateHeader(
-                            date = section.date,
-                            today = uiState.today,
-                            modifier =
-                                Modifier
-                                    .padding(horizontal = 4.dp)
-                                    .animateItem(),
-                        )
-                    }
-                    items(
-                        items = section.tasks,
-                        key = { task -> "feed_task_${task.id}" },
-                        contentType = { "task_row" },
-                    ) { task ->
-                        TaskRow(
-                            task = task,
-                            today = uiState.today,
-                            onToggleComplete = { onIntent(JournalIntent.ToggleTaskDone(task.id)) },
-                            onEditClick = { onIntent(JournalIntent.OpenTaskEditor(task.id)) },
-                            onToggleCrossOut = {
-                                onIntent(JournalIntent.ToggleTaskCrossedOut(task.id))
-                            },
-                            onDelete = { onIntent(JournalIntent.DeleteTask(task.id)) },
-                            modifier = Modifier.animateItem(),
-                        )
-                    }
-                }
+                dailyLogSections(
+                    sections = uiState.feed.dailyLogs,
+                    today = uiState.today,
+                    keyPrefix = "feed",
+                    onToggleComplete = { taskId -> onIntent(JournalIntent.ToggleTaskDone(taskId)) },
+                    onEditClick = { taskId -> onIntent(JournalIntent.OpenTaskEditor(taskId)) },
+                    onToggleCrossOut = { taskId -> onIntent(JournalIntent.ToggleTaskCrossedOut(taskId)) },
+                    onDelete = { taskId -> onIntent(JournalIntent.DeleteTask(taskId)) },
+                )
 
                 // Monthly Spread (carried-over items) positioned below daily logs in daytime feed
-                if (uiState.feed.monthlySpread.isNotEmpty()) {
-                    item(
-                        key = "feed_monthly_spread_header",
-                        contentType = "monthly_spread_header",
-                    ) {
-                        MonthlySpreadHeader(
-                            itemCount = uiState.feed.monthlySpread.size,
-                            modifier =
-                                Modifier
-                                    .padding(horizontal = 4.dp)
-                                    .testTag("feed_monthly_spread_header")
-                                    .animateItem(),
-                        )
-                    }
-                    items(
-                        items = uiState.feed.monthlySpread,
-                        key = { task -> "feed_spread_${task.id}" },
-                        contentType = { "task_row" },
-                    ) { task ->
-                        TaskRow(
-                            task = task,
-                            today = uiState.today,
-                            onToggleComplete = { onIntent(JournalIntent.ToggleTaskDone(task.id)) },
-                            onEditClick = { onIntent(JournalIntent.OpenTaskEditor(task.id)) },
-                            onToggleCrossOut = {
-                                onIntent(JournalIntent.ToggleTaskCrossedOut(task.id))
-                            },
-                            onDelete = { onIntent(JournalIntent.DeleteTask(task.id)) },
-                            modifier = Modifier.animateItem(),
-                        )
-                    }
-                }
+                monthlySpreadSection(
+                    tasks = uiState.feed.monthlySpread,
+                    today = uiState.today,
+                    keyPrefix = "feed",
+                    onToggleComplete = { taskId -> onIntent(JournalIntent.ToggleTaskDone(taskId)) },
+                    onEditClick = { taskId -> onIntent(JournalIntent.OpenTaskEditor(taskId)) },
+                    onToggleCrossOut = { taskId -> onIntent(JournalIntent.ToggleTaskCrossedOut(taskId)) },
+                    onDelete = { taskId -> onIntent(JournalIntent.DeleteTask(taskId)) },
+                )
             }
         }
     }

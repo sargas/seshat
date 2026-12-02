@@ -6,22 +6,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -46,6 +40,7 @@ import net.neoturbine.seshat.BuildConfig
 import net.neoturbine.seshat.R
 import net.neoturbine.seshat.domain.model.ThemePreference
 import net.neoturbine.seshat.presentation.components.AccountSyncCard
+import net.neoturbine.seshat.presentation.components.EditorialTopBar
 import net.neoturbine.seshat.presentation.components.LiveInkPreviewCard
 import net.neoturbine.seshat.presentation.components.SeshatTriadMark
 import net.neoturbine.seshat.presentation.settings.SettingsIntent
@@ -71,49 +66,14 @@ fun SettingsScreen(
                 .widthIn(max = 640.dp)
                 .testTag("settings_screen"),
     ) {
-        // Editorial top bar matching Archive and Monthly Reflection
-        Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(start = 8.dp, end = 20.dp, top = 8.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(
-                onClick = onNavigateBack,
-                modifier =
-                    Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("settings_back_button"),
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                    contentDescription = stringResource(R.string.settings_back_cd),
-                    tint = colorScheme.onSurface,
-                )
-            }
-
-            Spacer(modifier = Modifier.width(4.dp))
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.settings_title),
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = colorScheme.onSurface,
-                    modifier = Modifier.testTag("settings_title"),
-                )
-                Text(
-                    text = stringResource(R.string.settings_subtitle),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-
-        HorizontalDivider(color = colorScheme.outlineVariant, thickness = 1.dp)
+        EditorialTopBar(
+            title = stringResource(R.string.settings_title),
+            subtitle = stringResource(R.string.settings_subtitle),
+            onNavigateBack = onNavigateBack,
+            backContentDescription = stringResource(R.string.settings_back_cd),
+            backButtonTestTag = "settings_back_button",
+            titleTestTag = "settings_title",
+        )
 
         LazyColumn(
             modifier =

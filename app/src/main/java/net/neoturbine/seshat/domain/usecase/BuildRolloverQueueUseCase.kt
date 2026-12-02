@@ -27,23 +27,12 @@ class BuildRolloverQueueUseCase {
         val spreadTasks =
             openTasks
                 .filter { it.isMonthlySpread }
-                .sortedWith(
-                    compareByDescending<Task> { it.carryoverCount }
-                        .thenBy { it.loggedDate }
-                        .thenBy { it.createdAt }
-                        .thenBy { it.sortOrder }
-                        .thenBy { it.id },
-                )
+                .sortedWith(MonthlySpreadTaskComparator)
 
         val dailyTasks =
             openTasks
                 .filterNot { it.isMonthlySpread }
-                .sortedWith(
-                    compareBy<Task> { it.loggedDate }
-                        .thenBy { it.createdAt }
-                        .thenBy { it.sortOrder }
-                        .thenBy { it.id },
-                )
+                .sortedWith(ChronologicalDailyTaskComparator)
 
         return spreadTasks + dailyTasks
     }

@@ -41,13 +41,7 @@ class BuildArchiveUseCase {
         val monthlySpread =
             monthTasks
                 .filter { it.isMonthlySpread }
-                .sortedWith(
-                    compareByDescending<Task> { it.carryoverCount }
-                        .thenBy { it.loggedDate }
-                        .thenBy { it.createdAt }
-                        .thenBy { it.sortOrder }
-                        .thenBy { it.id },
-                )
+                .sortedWith(MonthlySpreadTaskComparator)
 
         val dailyGroups =
             monthTasks
@@ -60,12 +54,7 @@ class BuildArchiveUseCase {
                 .map { date ->
                     DailyLogSection(
                         date = date,
-                        tasks =
-                            dailyGroups.getValue(date).sortedWith(
-                                compareBy<Task> { it.createdAt }
-                                    .thenBy { it.sortOrder }
-                                    .thenBy { it.id },
-                            ),
+                        tasks = dailyGroups.getValue(date).sortedWith(ChronologicalDailyTaskComparator),
                     )
                 }
 

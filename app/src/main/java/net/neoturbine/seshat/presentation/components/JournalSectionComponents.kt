@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -20,19 +22,92 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import net.neoturbine.seshat.R
+import net.neoturbine.seshat.domain.model.DailyLogSection
+import net.neoturbine.seshat.domain.model.Task
 import java.time.LocalDate
-import java.time.YearMonth
-import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private val MonthHeaderFormatter = DateTimeFormatter.ofPattern("MMMM yyyy")
-private val MonthNameFormatter = DateTimeFormatter.ofPattern("MMMM")
-private val DayHeaderFormatter = DateTimeFormatter.ofPattern("EEE, MMM d")
+internal fun LazyListScope.dailyLogSections(
+    sections: List<DailyLogSection>,
+    today: LocalDate,
+    keyPrefix: String,
+    onToggleComplete: (String) -> Unit,
+    onEditClick: (String) -> Unit,
+    onToggleCrossOut: (String) -> Unit,
+    onDelete: (String) -> Unit,
+) {
+    sections.forEach { section ->
+        item(
+            key = "${keyPrefix}_date_${section.date}",
+            contentType = "date_header",
+        ) {
+            DailyLogDateHeader(
+                date = section.date,
+                today = today,
+                modifier =
+                    Modifier
+                        .padding(horizontal = 4.dp)
+                        .animateItem(),
+            )
+        }
+        items(
+            items = section.tasks,
+            key = { task -> "${keyPrefix}_task_${task.id}" },
+            contentType = { "task_row" },
+        ) { task ->
+            TaskRow(
+                task = task,
+                today = today,
+                onToggleComplete = { onToggleComplete(task.id) },
+                onEditClick = { onEditClick(task.id) },
+                onToggleCrossOut = { onToggleCrossOut(task.id) },
+                onDelete = { onDelete(task.id) },
+                modifier = Modifier.animateItem(),
+            )
+        }
+    }
+}
 
-fun formatMonthHeader(yearMonth: YearMonth): String =
-    yearMonth.format(MonthHeaderFormatter.withLocale(Locale.getDefault()))
+internal fun LazyListScope.monthlySpreadSection(
+    tasks: List<Task>,
+    today: LocalDate,
+    keyPrefix: String,
+    onToggleComplete: (String) -> Unit,
+    onEditClick: (String) -> Unit,
+    onToggleCrossOut: (String) -> Unit,
+    onDelete: (String) -> Unit,
+) {
+    if (tasks.isEmpty()) return
 
-fun formatMonthName(yearMonth: YearMonth): String = yearMonth.format(MonthNameFormatter.withLocale(Locale.getDefault()))
+    item(
+        key = "${keyPrefix}_monthly_spread_header",
+        contentType = "monthly_spread_header",
+    ) {
+        MonthlySpreadHeader(
+            itemCount = tasks.size,
+            modifier =
+                Modifier
+                    .padding(horizontal = 4.dp)
+                    .testTag("${keyPrefix}_monthly_spread_header")
+                    .animateItem(),
+        )
+    }
+    items(
+        items = tasks,
+        key = { task -> "${keyPrefix}_spread_${task.id}" },
+        contentType = { "task_row" },
+    ) { task ->
+        TaskRow(
+            task = task,
+            today = today,
+            onToggleComplete = { onToggleComplete(task.id) },
+            onEditClick = { onEditClick(task.id) },
+            onToggleCrossOut = { onToggleCrossOut(task.id) },
+            onDelete = { onDelete(task.id) },
+            modifier = Modifier.animateItem(),
+        )
+    }
+}
 
 @Composable
 fun DailyLogDateHeader(

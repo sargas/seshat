@@ -32,13 +32,7 @@ class BuildMonthFeedUseCase {
         val monthlySpread =
             visibleTasks
                 .filter { it.isMonthlySpread }
-                .sortedWith(
-                    compareByDescending<Task> { it.carryoverCount }
-                        .thenBy { it.loggedDate }
-                        .thenBy { it.createdAt }
-                        .thenBy { it.sortOrder }
-                        .thenBy { it.id },
-                )
+                .sortedWith(MonthlySpreadTaskComparator)
 
         val dailyGroups =
             visibleTasks
@@ -60,9 +54,7 @@ class BuildMonthFeedUseCase {
                 }
 
                 FeedOrdering.OLDEST_FIRST -> {
-                    compareBy<Task> { it.createdAt }
-                        .thenBy { it.sortOrder }
-                        .thenBy { it.id }
+                    ChronologicalDailyTaskComparator
                 }
             }
 

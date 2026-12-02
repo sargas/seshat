@@ -1,0 +1,91 @@
+package net.neoturbine.seshat.presentation.components
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+
+@Composable
+fun EditorialTopBar(
+    title: String,
+    onNavigateBack: () -> Unit,
+    backContentDescription: String,
+    backButtonTestTag: String,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    titleTestTag: String? = null,
+    trailingContent: (@Composable RowScope.() -> Unit)? = null,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 8.dp, end = 20.dp, top = 12.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(
+                onClick = onNavigateBack,
+                modifier =
+                    Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag(backButtonTestTag),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                    contentDescription = backContentDescription,
+                    tint = colorScheme.onSurface,
+                )
+            }
+
+            Spacer(modifier = Modifier.width(4.dp))
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = colorScheme.onSurface,
+                    modifier = if (titleTestTag != null) Modifier.testTag(titleTestTag) else Modifier,
+                )
+                if (subtitle != null) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            if (trailingContent != null) {
+                trailingContent()
+            }
+        }
+
+        HorizontalDivider(
+            thickness = 0.75.dp,
+            color = colorScheme.outlineVariant.copy(alpha = 0.6f),
+        )
+    }
+}

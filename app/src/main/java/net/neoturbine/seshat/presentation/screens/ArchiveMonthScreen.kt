@@ -1,29 +1,18 @@
 package net.neoturbine.seshat.presentation.screens
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -35,6 +24,7 @@ import net.neoturbine.seshat.R
 import net.neoturbine.seshat.domain.model.ArchivedMonthDetail
 import net.neoturbine.seshat.presentation.components.ArchiveTaskRow
 import net.neoturbine.seshat.presentation.components.DailyLogDateHeader
+import net.neoturbine.seshat.presentation.components.EditorialTopBar
 import net.neoturbine.seshat.presentation.components.EmptyJournalState
 import net.neoturbine.seshat.presentation.components.MonthlySpreadHeader
 import net.neoturbine.seshat.presentation.components.formatMonthHeader
@@ -59,58 +49,25 @@ fun ArchiveMonthScreen(
                 .widthIn(max = 640.dp)
                 .testTag("archive_month_screen"),
     ) {
-        Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(start = 8.dp, end = 20.dp, top = 12.dp, bottom = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f),
-            ) {
-                IconButton(
-                    onClick = onNavigateBack,
-                    modifier =
-                        Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("archive_detail_back_button"),
+        EditorialTopBar(
+            title = monthTitle,
+            onNavigateBack = onNavigateBack,
+            backContentDescription = stringResource(R.string.archive_back_cd),
+            backButtonTestTag = "archive_detail_back_button",
+            titleTestTag = "archive_detail_month_header",
+            trailingContent = {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = colorScheme.surfaceContainerLow,
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                        contentDescription = stringResource(R.string.archive_back_cd),
-                        tint = colorScheme.onSurface,
+                    Text(
+                        text = stringResource(R.string.archive_month_read_only_badge),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                     )
                 }
-
-                Spacer(modifier = Modifier.width(4.dp))
-
-                Text(
-                    text = monthTitle,
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = colorScheme.onSurface,
-                    modifier = Modifier.testTag("archive_detail_month_header"),
-                )
-            }
-
-            Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = colorScheme.surfaceContainerLow,
-            ) {
-                Text(
-                    text = stringResource(R.string.archive_month_read_only_badge),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                )
-            }
-        }
-
-        HorizontalDivider(
-            thickness = 0.75.dp,
-            color = colorScheme.outlineVariant.copy(alpha = 0.6f),
+            },
         )
 
         when {

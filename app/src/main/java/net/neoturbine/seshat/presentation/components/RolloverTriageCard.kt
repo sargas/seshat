@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -18,12 +17,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -34,7 +31,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -47,11 +43,7 @@ import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.presentation.rollover.RolloverChoice
 import net.neoturbine.seshat.presentation.rollover.RolloverTriageItem
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
 import java.util.Locale
-
-private val RolloverDateFormatter = DateTimeFormatter.ofPattern("MMM d")
-private val RolloverEditTargetDateFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy")
 
 /**
  * Stateless Monthly Reflection triage card displaying a prior-month open task, its context pills,
@@ -73,7 +65,7 @@ fun RolloverTriageCard(
     val locale = Locale.getDefault()
     val loggedLabel =
         remember(task.loggedDate, locale) {
-            task.loggedDate.format(RolloverDateFormatter.withLocale(locale))
+            task.loggedDate.format(ShortMonthDayFormatter.withLocale(locale))
         }
     val upcomingTargetDate = task.targetDate?.takeUnless { it.isBefore(today) }
 
@@ -144,7 +136,10 @@ fun RolloverTriageCard(
                 }
 
                 upcomingTargetDate?.let { targetDate ->
-                    RolloverTargetDatePill(targetDate = targetDate, today = today)
+                    TargetDatePill(
+                        targetDate = targetDate,
+                        today = today,
+                    )
                 }
             }
 
@@ -236,68 +231,13 @@ fun RolloverTriageCard(
                             color = colorScheme.onSurfaceVariant,
                         )
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Surface(
-                                onClick = onOpenDatePicker,
-                                shape = RoundedCornerShape(10.dp),
-                                color =
-                                    if (item.editedTargetDate != null) {
-                                        colorScheme.surfaceContainer
-                                    } else {
-                                        colorScheme.surface
-                                    },
-                                border = BorderStroke(1.dp, colorScheme.outlineVariant),
-                                modifier =
-                                    Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .testTag("rollover_edit_target_date_button_${task.id}"),
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = ImageVector.vectorResource(R.drawable.ic_calendar_today),
-                                        contentDescription = null,
-                                        tint = colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                    Text(
-                                        text =
-                                            item.editedTargetDate?.let { date ->
-                                                stringResource(
-                                                    R.string.target_date_pill,
-                                                    date.format(RolloverEditTargetDateFormatter.withLocale(locale)),
-                                                )
-                                            } ?: stringResource(R.string.target_date_add),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = colorScheme.onSurface,
-                                    )
-                                }
-                            }
-
-                            if (item.editedTargetDate != null) {
-                                IconButton(
-                                    onClick = onClearTargetDate,
-                                    modifier =
-                                        Modifier
-                                            .minimumInteractiveComponentSize()
-                                            .testTag("rollover_edit_clear_date_button_${task.id}"),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Close,
-                                        contentDescription = stringResource(R.string.action_clear_date),
-                                        tint = colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                }
-                            }
-                        }
+                        TargetDateSelectorRow(
+                            targetDate = item.editedTargetDate,
+                            onOpenDatePicker = onOpenDatePicker,
+                            onClearTargetDate = onClearTargetDate,
+                            dateButtonTestTag = "rollover_edit_target_date_button_${task.id}",
+                            clearButtonTestTag = "rollover_edit_clear_date_button_${task.id}",
+                        )
                     }
                 }
             }
@@ -352,31 +292,4 @@ private fun RolloverDecisionChip(
                 .minimumInteractiveComponentSize()
                 .testTag(testTag),
     )
-}
-
-@Composable
-private fun RolloverTargetDatePill(
-    targetDate: LocalDate,
-    today: LocalDate,
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    val isApproaching = !targetDate.isAfter(today.plusDays(7))
-    val locale = Locale.getDefault()
-    val formatted =
-        remember(targetDate, locale) {
-            targetDate.format(RolloverDateFormatter.withLocale(locale))
-        }
-
-    Surface(
-        shape = RoundedCornerShape(6.dp),
-        color = if (isApproaching) colorScheme.tertiaryContainer else Color.Transparent,
-        border = if (isApproaching) null else BorderStroke(1.dp, colorScheme.outlineVariant),
-    ) {
-        Text(
-            text = stringResource(R.string.target_date_pill, formatted),
-            style = MaterialTheme.typography.labelSmall,
-            color = if (isApproaching) colorScheme.onTertiaryContainer else colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-        )
-    }
 }
