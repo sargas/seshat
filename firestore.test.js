@@ -3,7 +3,7 @@ const {
   assertFails,
   assertSucceeds,
 } = require("@firebase/rules-unit-testing");
-const { test, before, after, beforeEach } = require("node:test");
+const { describe, test, before, after, beforeEach } = require("node:test");
 const fs = require("node:fs");
 
 let testEnv;
@@ -44,6 +44,7 @@ function validMetaPayload(overrides = {}) {
   };
 }
 
+describe("Firestore Security Rules", () => {
 before(async () => {
   const rules = fs.readFileSync("./firestore.rules", "utf8");
   testEnv = await initializeTestEnvironment({
@@ -442,4 +443,5 @@ test("Owner can delete own task and run all Kotlin repository queries", async ()
 
   // Delete own task
   await assertSucceeds(tasksCol.doc(TASK_ID_2).delete());
+});
 });

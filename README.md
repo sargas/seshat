@@ -64,11 +64,15 @@ For the full package layout, persistence/security contracts, architectural guard
 
 ## Continuous Integration
 
-Continuous integration runs on **GitHub Actions** (`.github/workflows/ci.yml`) on every push or pull request to `main` (and via manual `workflow_dispatch`):
+Continuous integration runs on **GitHub Actions** across three modular workflows:
 
-- **Zero-Secret Reproducible Builds**: Validates the committed Gradle Wrapper and pinned Gradle distribution checksum, then generates a disposable debug keystore and synthetic placeholder `app/google-services.json` on the fly so CI requires zero repository secrets.
-- **Build, Quality Gates & Tests**: Builds the debug APK and runs `./gradlew :app:check`, executing Spotless formatting checks, Detekt + Compose Rules static analysis, strict Android Lint, and the full JUnit, Konsist, and Robolectric UI/screenshot test suite.
-- **Reports, Code Scanning & Live Screenshot Gallery**: Uploads Android Lint and Detekt SARIF reports to GitHub Code Scanning, attaches downloadable artifacts (debug APK, JUnit, Lint, Detekt, and UI screenshot gallery), and deploys an interactive Light/Dark UI screenshot gallery to GitHub Pages on pushes to `main`.
+- **Android CI (`.github/workflows/ci.yml`)** *(every push or PR to `main`, plus manual dispatch)*:
+  - **Zero-Secret Reproducible Builds**: Validates the committed Gradle Wrapper and pinned Gradle distribution checksum, then generates disposable keystores and a synthetic placeholder `app/google-services.json` on the fly so CI requires zero repository secrets.
+  - **Debug Quality Gates, Tests & UI Screenshots**: Runs `./gradlew :app:assembleDebug :app:check` with Gradle build caching enabled (with UI screenshots tracked as a declared task output and a targeted screenshot-only fallback instead of blanket `--rerun`), executing Spotless formatting checks, Detekt + Compose Rules static analysis, strict Android Lint, and the full JUnit, Konsist, and Robolectric UI/screenshot test suite.
+  - **Parallel Release Build Verification**: Runs a concurrent job with an ephemeral per-run upload keystore to build both the minified, resource-shrunk release APK (`:app:assembleRelease`) and Android App Bundle (`:app:bundleRelease`), verifying R8/ProGuard and resource-shrinking health and reporting output sizes in the Job Summary without uploading ephemeral release artifacts.
+  - **GitHub Checks, Code Scanning & Live Screenshot Gallery**: Publishes Android unit and Robolectric JUnit XML results as a dedicated GitHub Check run on both Pull Requests and `main`-branch commits, uploads Lint and Detekt SARIF reports to GitHub Code Scanning, attaches downloadable debug/report artifacts, and deploys the interactive Light/Dark UI screenshot gallery to GitHub Pages on pushes to `main`.
+- **Firestore Security Rules (`.github/workflows/firestore-rules.yml`)** *(parallel on every push or PR to `main`, plus manual dispatch)*: Runs `firestore.test.js` against the local Firebase Firestore Emulator (zero cloud credentials) and publishes the JUnit XML results as a dedicated GitHub Check run on both Pull Requests and `main`-branch commits.
+- **Dependency Submission (`.github/workflows/dependency-submission.yml`)** *(pushes to `main` and manual dispatch)*: Submits the resolved Gradle dependency graph via `gradle/actions/dependency-submission` to power GitHub Dependency Graph insights and security alerts.
 
 See [`AGENTS.md`](./AGENTS.md) for detailed CI, testing, and screenshot coverage rules.
 
@@ -78,10 +82,11 @@ See [`AGENTS.md`](./AGENTS.md) for detailed CI, testing, and screenshot coverage
 
 Single unified todo list (unprioritized; engineering work includes dedicated unit/Robolectric tests as part of its scope):
 
+- **Onboard Dependabot for GitHub Actions & Grouped Gradle Updates**: Add `.github/dependabot.yml` to automate GitHub Actions workflow bumps and carefully grouped Gradle Version Catalog (`gradle/libs.versions.toml`) updates—grouping tightly coupled toolchains (such as Kotlin + KSP + Serialization, Compose BOM + AndroidX, Firebase BOM, and static-analysis plugins) while keeping major AGP and Gradle Wrapper upgrades isolated or manually gated so CI verifies compatibility without noisy broken PRs.
 - **Edge-Case UI & State Resilience Tests**: Add unit and Robolectric tests for remaining edge cases such as rapid multi-tap snackbar replacement timing, repeated rotation across all secondary screens, and multi-year archive scroll/state resilience.
 - **Tablet & Foldable Adaptive Layouts**: Detect Material 3 Window Size Classes (`Compact`, `Medium`, `Expanded`), switch bottom `NavigationBar` to side `NavigationRail` on wider displays, upgrade Past Months Archive to a canonical two-pane List-Detail layout, and adapt Monthly Reflection triage cards for wide screens.
 - **Narrow `androidTest` Integration Suite for Real Devices & Google Services**: Add a focused instrumented `androidTest` suite executed against real Android devices/emulators (separate from the fast, fully mocked JVM/Robolectric CI suite) to verify end-to-end Credential Manager Google Sign-In, live Firebase Auth + Firestore cross-device sync, offline persistence/reconnection, and live security-rule enforcement.
-- **Commit Executable Bit (`100755`) on `gradlew`**: Run `git update-index --chmod=+x gradlew` from a local clone (and remove the temporary `chmod +x gradlew` workaround in `.github/workflows/ci.yml`) so fresh checkouts can invoke `./gradlew` directly without losing permissions during GitHub sync.
+- **Commit Executable Bit (`100755`) on `gradlew`**: Run `git update-index --chmod=+x gradlew` from a local clone (and remove the temporary `chmod +x gradlew` workarounds in `.github/workflows/ci.yml` and `.github/workflows/dependency-submission.yml`) so fresh checkouts can invoke `./gradlew` directly without losing permissions during GitHub sync.
 - **Two-Way Plain-Text Sync**: Support two-way sync with human-readable plain-text files compatible with **Obsidian** (`.md`) or **Emacs Org-mode** (`.org`).
 - **Home-Screen Widget (Jetpack Glance)**: Display open task count, quick-add trigger, and recent open items.
 - **Gentle Daily Review Nudge**: Optional morning notification to prompt top-down reflection on non-commute days.

@@ -71,16 +71,20 @@ android {
         unitTests {
             isIncludeAndroidResources = true
             all {
+                val screenshotsDir =
+                    if (it.name == "testDebugUnitTest") {
+                        layout.buildDirectory.dir("reports/ui-screenshots")
+                    } else {
+                        layout.buildDirectory.dir("reports/ui-screenshots-${it.name}")
+                    }
+                it.outputs.dir(screenshotsDir).withPropertyName("uiScreenshotsDir")
                 it.systemProperty(
                     "robolectric.dependency.repo.url",
                     "https://maven-central.storage-download.googleapis.com/maven2",
                 )
                 it.systemProperty(
                     "seshat.screenshotDir",
-                    layout.buildDirectory
-                        .dir("reports/ui-screenshots")
-                        .get()
-                        .asFile.absolutePath,
+                    screenshotsDir.get().asFile.absolutePath,
                 )
             }
         }

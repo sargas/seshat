@@ -22,6 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      checks: write
       security-events: write
 
     steps:
@@ -108,7 +109,38 @@ jobs:
         id: gradle_build
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleDebug :app:check --rerun --stacktrace
+          ./gradlew :app:assembleDebug :app:check --stacktrace
+
+      - name: Publish Android unit & Robolectric test results to GitHub Checks
+        if: ${{ !cancelled() && hashFiles('app/build/test-results/testDebugUnitTest/TEST-*.xml') != '' }}
+        uses: mikepenz/action-junit-report@v6
+        with:
+          report_paths: app/build/test-results/testDebugUnitTest/TEST-*.xml
+          check_name: Android Unit & Robolectric Tests
+          commit: ${{ github.event.pull_request.head.sha || github.sha }}
+          token: ${{ github.token }}
+          fail_on_failure: true
+          comment: false
+          job_summary: true
+          detailed_summary: true
+          annotate_only: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork == true }}
+
+      - name: Upload JUnit HTML test report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: seshat-unit-test-report
+          path: app/build/reports/tests/testDebugUnitTest/
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Ensure UI screenshots are present (targeted screenshot-only fallback)
+        if: ${{ success() && hashFiles('app/build/reports/ui-screenshots/manifest.json') == '' }}
+        run: |
+          ./gradlew :app:testDebugUnitTest \
+            --tests "net.neoturbine.seshat.presentation.screenshots.SeshatScreenshotFlowRobolectricTest" \
+            --rerun \
+            --stacktrace
 
       - name: Publish screenshot summary
         if: ${{ !cancelled() }}
@@ -197,15 +229,6 @@ jobs:
           retention-days: 30
           if-no-files-found: warn
 
-      - name: Upload JUnit HTML test report
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v6
-        with:
-          name: seshat-unit-test-report
-          path: app/build/reports/tests/testDebugUnitTest/
-          retention-days: 30
-          if-no-files-found: warn
-
       - name: Upload debug APK
         if: success()
         uses: actions/upload-artifact@v6
@@ -249,6 +272,133 @@ jobs:
         with:
           path: app/build/reports/ui-screenshots/
 
+  verify-release-build:
+    name: Verify Release Build (R8 & Resource Shrinking)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Accept Android SDK licenses
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          if [ -n "$SDK_ROOT" ] && [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          fi
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          validate-wrappers: true
+          cache-provider: basic
+
+      - name: Generate ephemeral release keystore
+        run: |
+          KEYSTORE_PATH="$RUNNER_TEMP/seshat-ci-release.jks"
+          EPHEMERAL_PASSWORD="$(openssl rand -hex 24)"
+          echo "::add-mask::$EPHEMERAL_PASSWORD"
+          rm -f "$KEYSTORE_PATH"
+          keytool -genkeypair \
+            -keystore "$KEYSTORE_PATH" \
+            -storetype PKCS12 \
+            -storepass "$EPHEMERAL_PASSWORD" \
+            -keypass "$EPHEMERAL_PASSWORD" \
+            -alias upload \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 1 \
+            -dname "CN=Seshat CI Ephemeral Release,O=Seshat CI,C=US"
+          {
+            echo "KEYSTORE_PATH=$KEYSTORE_PATH"
+            echo "STORE_PASSWORD=$EPHEMERAL_PASSWORD"
+            echo "KEY_PASSWORD=$EPHEMERAL_PASSWORD"
+          } >> "$GITHUB_ENV"
+
+      - name: Generate placeholder google-services.json
+        run: |
+          cat <<'EOF' > app/google-services.json
+          {
+            "project_info": {
+              "project_number": "000000000000",
+              "project_id": "seshat-ci-placeholder",
+              "storage_bucket": "seshat-ci-placeholder.firebasestorage.app"
+            },
+            "client": [
+              {
+                "client_info": {
+                  "mobilesdk_app_id": "1:000000000000:android:0000000000000000000000",
+                  "android_client_info": {
+                    "package_name": "net.neoturbine.seshat"
+                  }
+                },
+                "oauth_client": [
+                  {
+                    "client_id": "000000000000-ciplaceholder.apps.googleusercontent.com",
+                    "client_type": 3
+                  }
+                ],
+                "api_key": [
+                  {
+                    "current_key": "AIzaSyCiPlaceholderKeyForUnitTestsOnly0000"
+                  }
+                ],
+                "services": {
+                  "appinvite_service": {
+                    "other_platform_oauth_client": [
+                      {
+                        "client_id": "000000000000-ciplaceholder.apps.googleusercontent.com",
+                        "client_type": 3
+                      }
+                    ]
+                  }
+                }
+              }
+            ],
+            "configuration_version": "1"
+          }
+          EOF
+
+      - name: Build release APK & AAB (R8 minification & resource shrinking)
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assembleRelease :app:bundleRelease --stacktrace
+
+      - name: Clean up ephemeral release keystore
+        if: always()
+        run: rm -f "$KEYSTORE_PATH"
+
+      - name: Publish release build size summary
+        if: success()
+        run: |
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          from pathlib import Path
+
+          apk = Path("app/build/outputs/apk/release/app-release.apk")
+          aab = Path("app/build/outputs/bundle/release/app-release.aab")
+
+          def fmt_size(path: Path) -> str:
+              if not path.exists():
+                  return "missing"
+              size_bytes = path.stat().st_size
+              return f"{size_bytes / (1024 * 1024):.2f} MiB ({size_bytes:,} bytes)"
+
+          print("## Release Build Verification (R8 & Resource Shrinking)\n")
+          print("Built with a disposable per-run CI keystore (artifacts intentionally not uploaded).\n")
+          print("| Output | Status | Size |")
+          print("| :--- | :---: | ---: |")
+          print(f"| Release APK (`assembleRelease`) | {'Verified' if apk.exists() else 'Missing'} | {fmt_size(apk)} |")
+          print(f"| Release AAB (`bundleRelease`) | {'Verified' if aab.exists() else 'Missing'} | {fmt_size(aab)} |")
+          PY
+
   deploy-screenshots-page:
     name: Publish Screenshot Gallery to GitHub Pages
     needs: build-and-test
@@ -277,4 +427,3 @@ jobs:
             echo ""
             echo "- **Gallery URL:** ${{ steps.deployment.outputs.page_url }}"
           } >> "$GITHUB_STEP_SUMMARY"
-

@@ -103,11 +103,17 @@ app/src/main/java/net/neoturbine/seshat/
 
 ## Continuous Integration (GitHub Actions)
 
-`.github/workflows/ci.yml` runs on every push or pull request to `main` (and via `workflow_dispatch`):
+Seshat uses three GitHub Actions workflows, all zero-secret and least-privilege:
 
-- Validates the committed Gradle Wrapper JAR via `gradle/actions/setup-gradle@v6` (`validate-wrappers: true`) and verifies the pinned Gradle 9.3.1 distribution SHA-256 (`distributionSha256Sum`) via `gradle/wrapper/gradle-wrapper.properties`.
-- Generates a disposable debug keystore via `keytool` and a deterministic placeholder `app/google-services.json` on the fly so builds and tests require zero repository secrets.
-- Runs `./gradlew :app:assembleDebug :app:check --rerun --stacktrace`, which executes Spotless formatting checks, Detekt + Compose Rules static analysis, strict Android Lint, and the full unit, Konsist, and Robolectric screenshot test suite.
-- **GitHub Code Scanning (SARIF)**: Uploads Android Lint (`android-lint`) and Detekt (`detekt`) SARIF reports via `github/codeql-action/upload-sarif@v4` (non-blocking if Code Scanning is unavailable on the repository).
-- **Live Screenshot Gallery (GitHub Pages, `main` only)**: Deploys the interactive Light/Dark HTML screenshot gallery (theme filter tabs, section jump pills, touch-swipeable lightbox) to GitHub Pages and posts a direct link in the Job Summary.
-- Uploads five workflow artifacts retained for 30 days: **`seshat-ui-screenshots`**, **`seshat-unit-test-report`**, **`seshat-android-lint-report`**, **`seshat-detekt-report`**, and **`seshat-debug-apk`**.
+1. **Android CI (`.github/workflows/ci.yml`)** *(every push or pull request to `main`, plus `workflow_dispatch`)*:
+   - Validates the committed Gradle Wrapper JAR via `gradle/actions/setup-gradle@v6` (`validate-wrappers: true`) and verifies the pinned Gradle 9.3.1 distribution SHA-256 (`distributionSha256Sum`) via `gradle/wrapper/gradle-wrapper.properties`.
+   - **`build-and-test` job**: Generates a disposable debug keystore via `keytool` and a deterministic placeholder `app/google-services.json`, then runs `./gradlew :app:assembleDebug :app:check --stacktrace` (with Gradle caching enabled and `app/build/reports/ui-screenshots` registered as a declared task output of `testDebugUnitTest`, plus a targeted screenshot-only `--rerun` fallback if `manifest.json` is ever missing after a cache restore—never clobbering the full JUnit reports).
+   - **GitHub Checks Test Reporting**: Publishes `app/build/test-results/testDebugUnitTest/TEST-*.xml` via `mikepenz/action-junit-report@v6` (`Android Unit & Robolectric Tests`, bound to `${{ github.event.pull_request.head.sha || github.sha }}` with `annotate_only` fallback on fork PRs) so test results appear on both PR Checks tabs and `main`-branch commit checks.
+   - **GitHub Code Scanning (SARIF)**: Uploads Android Lint (`android-lint`) and Detekt (`detekt`) SARIF reports via `github/codeql-action/upload-sarif@v4` (non-blocking if Code Scanning is unavailable on the repository).
+   - **`verify-release-build` job (parallel)**: Generates an ephemeral RSA upload keystore under `$RUNNER_TEMP` (cleaned up with `if: always()`) and runs `./gradlew :app:assembleRelease :app:bundleRelease --stacktrace` to verify R8 minification, `proguard-rules.pro`, and resource shrinking, logging output APK/AAB sizes to the Job Summary without uploading ephemeral release artifacts.
+   - **Live Screenshot Gallery (`deploy-screenshots-page`, `main` only)**: Deploys the interactive Light/Dark HTML screenshot gallery (theme filter tabs, section jump pills, touch-swipeable lightbox) to GitHub Pages and posts a direct link in the Job Summary.
+   - Uploads five workflow artifacts retained for 30 days: **`seshat-ui-screenshots`**, **`seshat-unit-test-report`**, **`seshat-android-lint-report`**, **`seshat-detekt-report`**, and **`seshat-debug-apk`**.
+2. **Firestore Security Rules (`.github/workflows/firestore-rules.yml`)** *(parallel on every push or pull request to `main`, plus `workflow_dispatch`)*:
+   - Installs `firebase-tools` and `@firebase/rules-unit-testing` into `$RUNNER_TEMP` (keeping the Android repo root free of Node manifests), caches `~/.cache/firebase/emulators`, runs `firestore.test.js` against the local Firestore Emulator (`--project demo-no-project --only firestore`) using Node 22's dual `spec` + `junit` reporters, and publishes `build/reports/firestore-rules/junit.xml` as a dedicated GitHub Check (`Firestore Security Rules Tests`) on both PRs and `main` commits.
+3. **Dependency Submission (`.github/workflows/dependency-submission.yml`)** *(pushes to `main` and `workflow_dispatch` only)*:
+   - Runs with isolated `permissions: contents: write` (keeping write permissions out of PR workflows) and submits the resolved Gradle dependency graph via `gradle/actions/dependency-submission@v6` (`validate-wrappers: true`, `cache-provider: basic`).
