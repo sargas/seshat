@@ -78,7 +78,7 @@ app/src/main/java/net/neoturbine/seshat/
    - Keep sync and navigation chrome quiet: show the offline pill only when offline (never flash "Syncing…" on online edits), keep header actions inside a single overflow menu (`⋮`) for **Past Months Archive** and **Settings**, name only the new month in the rollover banner without calling out missed months, and keep the Daily Reflection banner identical regardless of how many days have elapsed since the last reflection.
    - Preserve minimum `48dp × 48dp` touch targets (`minimumInteractiveComponentSize()`), meaningful `contentDescription` semantics, and stable `Modifier.testTag(...)` identifiers.
 5. **Modern Android First (Zero Legacy Shims)**:
-   - Target modern Pixel Android (`minSdk = 35`, `compileSdk = 36`, `targetSdk = 36`) using native `java.time` and Material You APIs without desugaring or legacy version branches.
+   - Target modern Pixel Android (`minSdk = 35`, `compileSdk = 37`, `targetSdk = 36`) using native `java.time` and Material You APIs without desugaring or legacy version branches.
    - Keep Gradle dependencies minimal—remove unused dependencies rather than commenting them out.
 6. **Formatting, Static Analysis & Lint (Zero-Baseline, Gradle-First)**:
    - **Formatting (Spotless + ktlint)**: All Kotlin source files and Gradle Kotlin DSL scripts follow `ktlint_official` 4-space style (`.editorconfig`, max 120 chars). Auto-format with `./gradlew spotlessApply` and verify with `./gradlew spotlessCheck`.

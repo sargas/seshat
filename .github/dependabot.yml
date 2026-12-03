@@ -110,8 +110,12 @@ updates:
           - "androidx.test*"
           - "org.jetbrains.kotlinx.kover*"
 
-      # Transitive security-constraint pins (Guava, Bouncy Castle).
+      # Transitive security-constraint pins (app/test runtime & buildscript).
       security-constraints:
         patterns:
           - "com.google.guava:guava"
           - "org.bouncycastle:*"
+          - "org.bitbucket.b_c:jose4j"
+          - "org.jdom:jdom2"
+          - "org.apache.commons:commons-lang3"
+          - "org.freemarker:freemarker"

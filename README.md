@@ -20,7 +20,7 @@
 ### Prerequisites
 
 - **JDK 21**
-- **Android SDK 36** (`minSdk = 35`, `compileSdk = 36`, `targetSdk = 36`)
+- **Android SDK 37** (`minSdk = 35`, `compileSdk = 37`, `targetSdk = 36`)
 - A **Firebase project** with Authentication (Google Sign-In enabled) and a named Cloud Firestore database (required for running the app against a live backend; not required for local unit/Robolectric tests)
 
 ### Local Setup

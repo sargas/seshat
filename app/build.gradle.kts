@@ -14,7 +14,7 @@ plugins {
 
 android {
     namespace = "net.neoturbine.seshat"
-    compileSdk { version = release(36) { minorApiLevel = 1 } }
+    compileSdk { version = release(37) }
 
     defaultConfig {
         applicationId = "net.neoturbine.seshat"
@@ -187,11 +187,10 @@ tasks
 
 dependencies {
     constraints {
-        implementation(libs.guava.android) {
-            because("Fix CVE-2026-102554 in transitive Firebase Firestore Guava dependency")
-        }
-        testImplementation(libs.guava.jre) {
-            because("Fix CVE-2026-102554 in transitive Robolectric Guava dependency")
+        // Inherited by testImplementation (Robolectric); Guava's Gradle Module Metadata handles
+        // Android vs. JVM variant selection automatically from this single -android pin.
+        implementation(libs.guava) {
+            because("Fix CVE-2026-102554 in transitive Firebase Firestore and Robolectric Guava dependencies")
         }
         testImplementation(libs.bouncycastle.bcprov) {
             because(
