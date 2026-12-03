@@ -1,5 +1,6 @@
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
 import dev.detekt.gradle.Detekt
+import dev.detekt.gradle.report.ReportMergeTask
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -134,10 +135,23 @@ detekt {
     basePath.set(rootProject.projectDir)
 }
 
+val detektReportMergeSarif =
+    tasks.register<ReportMergeTask>("detektReportMergeSarif") {
+        output.set(layout.buildDirectory.file("reports/detekt/merged.sarif"))
+        input.from(
+            layout.buildDirectory.file("reports/detekt/detekt.sarif"),
+            layout.buildDirectory.file("reports/detekt/debug.sarif"),
+        )
+        mustRunAfter(tasks.withType<Detekt>().matching { it.name == "detekt" || it.name == "detektDebug" })
+    }
+
 tasks.withType<Detekt>().configureEach {
     reports {
         html.required.set(true)
         sarif.required.set(true)
+    }
+    if (name == "detekt" || name == "detektDebug") {
+        finalizedBy(detektReportMergeSarif)
     }
 }
 

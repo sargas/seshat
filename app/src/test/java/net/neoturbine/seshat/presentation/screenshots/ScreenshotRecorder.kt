@@ -231,7 +231,11 @@ object ScreenshotRecorder {
     "heightPx": ${entry.heightPx}
   }"""
             }
-        return "[\n$rows\n]\n"
+        return buildString {
+            appendLine("[")
+            appendLine(rows)
+            appendLine("]")
+        }
     }
 
     private fun buildGalleryHtml(items: List<ScreenshotEntry>): String {

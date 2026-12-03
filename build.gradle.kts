@@ -57,5 +57,5 @@ spotless {
 tasks.register("qualityCheck") {
     group = "verification"
     description = "Runs Spotless formatting check, type-resolved Detekt static analysis, and Android + Compose Lint."
-    dependsOn("spotlessCheck", ":app:detektDebug", ":app:lintDebug")
+    dependsOn("spotlessCheck", ":app:detekt", ":app:detektDebug", ":app:lintDebug")
 }
