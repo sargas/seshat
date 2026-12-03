@@ -104,51 +104,56 @@ fun Task.toFirestoreCreateMap(): Map<String, Any> {
 }
 
 /**
- * Builds an action-scoped partial update payload matching `firestore.rules` update actions
+ * Builds ordered action-scoped partial update payloads matching `firestore.rules` update actions
  * while preserving immutable creation fields (`createdAt`, `loggedDate`, `activeMonth`, etc.).
+ *
+ * When both details and status change together, emits Action 1 (details) before Action 2 (status)
+ * so transitioning into terminal `MIGRATED` never locks out the simultaneous details update.
  */
-fun buildFirestoreTaskUpdateMap(
+fun buildFirestoreTaskUpdateMaps(
     existing: Task,
     updated: Task,
-): Map<String, Any>? {
-    val statusChanged = updated.status != existing.status || updated.resolvedAt != existing.resolvedAt
+): List<Map<String, Any>> {
     val detailsChanged =
         updated.title != existing.title ||
             updated.targetDate != existing.targetDate ||
             updated.sortOrder != existing.sortOrder
+    val statusChanged = updated.status != existing.status || updated.resolvedAt != existing.resolvedAt
 
-    if (statusChanged) {
-        val map =
-            mutableMapOf<String, Any>(
-                "status" to updated.status.name,
-                "updatedAt" to FieldValue.serverTimestamp(),
-            )
-        if (updated.resolvedAt != null) {
-            map["resolvedAtEpochMillis"] = updated.resolvedAt.toEpochMilli().coerceAtLeast(0L)
-        } else if (existing.resolvedAt != null) {
-            map["resolvedAtEpochMillis"] = FieldValue.delete()
-        }
-        return map
-    }
+    val updates = mutableListOf<Map<String, Any>>()
 
     if (detailsChanged) {
         val safeTitle = updated.title.trim().take(Task.MAX_TITLE_LENGTH)
         require(safeTitle.isNotEmpty()) { "Task title must not be blank" }
-        val map =
+        val detailsMap =
             mutableMapOf<String, Any>(
                 "title" to safeTitle,
                 "sortOrder" to updated.sortOrder.coerceIn(0, 1_000_000).toLong(),
                 "updatedAt" to FieldValue.serverTimestamp(),
             )
         if (updated.targetDate != null) {
-            map["targetDate"] = updated.targetDate.toString()
+            detailsMap["targetDate"] = updated.targetDate.toString()
         } else if (existing.targetDate != null) {
-            map["targetDate"] = FieldValue.delete()
+            detailsMap["targetDate"] = FieldValue.delete()
         }
-        return map
+        updates.add(detailsMap)
     }
 
-    return null
+    if (statusChanged) {
+        val statusMap =
+            mutableMapOf<String, Any>(
+                "status" to updated.status.name,
+                "updatedAt" to FieldValue.serverTimestamp(),
+            )
+        if (updated.resolvedAt != null) {
+            statusMap["resolvedAtEpochMillis"] = updated.resolvedAt.toEpochMilli().coerceAtLeast(0L)
+        } else if (existing.resolvedAt != null) {
+            statusMap["resolvedAtEpochMillis"] = FieldValue.delete()
+        }
+        updates.add(statusMap)
+    }
+
+    return updates
 }
 
 fun buildRolloverCloseUpdateMap(closingTask: Task): Map<String, Any> {

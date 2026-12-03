@@ -308,6 +308,20 @@ class ArchitectureKonsistTest {
     }
 
     @Test
+    fun `firestore error handler never logs user email or uid PII`() {
+        val errorHandlerFile =
+            mainScope
+                .files
+                .first { it.nameWithExtension == "FirestoreErrorHandler.kt" }
+
+        val forbiddenPiiAccess = Regex("""\.(email|uid)\b""")
+        assertTrue(
+            "FirestoreErrorHandler must not access user .email or .uid properties",
+            !forbiddenPiiAccess.containsMatchIn(errorHandlerFile.text),
+        )
+    }
+
+    @Test
     fun `composition root uses unified viewModelFactory DSL and registers every ViewModel`() {
         val manualFactoryPattern = Regex("""object\s*:\s*ViewModelProvider\.Factory""")
 

@@ -9,9 +9,9 @@ import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.Source
-import com.google.firebase.firestore.WriteBatch
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -22,13 +22,16 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 import net.neoturbine.seshat.R
+import net.neoturbine.seshat.data.remote.DEFAULT_MAX_ROLLOVER_BATCH_OPS
 import net.neoturbine.seshat.data.remote.FirestoreJournalMetaDto
 import net.neoturbine.seshat.data.remote.FirestoreTaskDto
 import net.neoturbine.seshat.data.remote.OperationType
-import net.neoturbine.seshat.data.remote.buildFirestoreTaskUpdateMap
+import net.neoturbine.seshat.data.remote.RolloverWriteOp
+import net.neoturbine.seshat.data.remote.buildFirestoreTaskUpdateMaps
 import net.neoturbine.seshat.data.remote.buildRolloverCloseUpdateMap
 import net.neoturbine.seshat.data.remote.findFirestoreException
 import net.neoturbine.seshat.data.remote.handleFirestoreError
+import net.neoturbine.seshat.data.remote.planRolloverBatches
 import net.neoturbine.seshat.data.remote.toDomainOrNull
 import net.neoturbine.seshat.data.remote.toFirestoreCreateMap
 import net.neoturbine.seshat.domain.model.JournalMeta
@@ -236,8 +239,8 @@ class FirestoreTaskRepository(
         val uid = requireUserId()
         val docRef = tasksCollection(uid).document(id)
         return runFirestoreRead(OperationType.GET, docRef.path) {
-            val snapshot = getDocumentSnapshot(docRef)
-            if (!snapshot.exists()) return@runFirestoreRead null
+            val snapshot = getDocumentSnapshotOrNull(docRef)
+            if (snapshot == null || !snapshot.exists()) return@runFirestoreRead null
             snapshot
                 .toObject(
                     FirestoreTaskDto::class.java,
@@ -290,8 +293,8 @@ class FirestoreTaskRepository(
         val docPath = docRef.path
         setPath(docPath)
 
-        val updatePayload = buildFirestoreTaskUpdateMap(existing, updated)
-        if (updatePayload != null) {
+        val updatePayloads = buildFirestoreTaskUpdateMaps(existing, updated)
+        updatePayloads.forEach { updatePayload ->
             commitWrite(docRef.update(updatePayload), OperationType.UPDATE, docPath)
         }
     }
@@ -308,9 +311,9 @@ class FirestoreTaskRepository(
             val docPath = docRef.path
             setPath(docPath)
 
-            val existingSnapshot = getDocumentSnapshot(docRef)
+            val existingSnapshot = getDocumentSnapshotOrNull(docRef)
             val existingTask =
-                if (existingSnapshot.exists()) {
+                if (existingSnapshot != null && existingSnapshot.exists()) {
                     existingSnapshot
                         .toObject(
                             FirestoreTaskDto::class.java,
@@ -341,8 +344,8 @@ class FirestoreTaskRepository(
                     commitWrite(docRef.set(createPayload), OperationType.CREATE, docPath)
                 }
             } else {
-                val updatePayload = buildFirestoreTaskUpdateMap(existingTask, task)
-                if (updatePayload != null) {
+                val updatePayloads = buildFirestoreTaskUpdateMaps(existingTask, task)
+                updatePayloads.forEach { updatePayload ->
                     commitWrite(docRef.update(updatePayload), OperationType.UPDATE, docPath)
                 }
             }
@@ -376,45 +379,51 @@ class FirestoreTaskRepository(
         setPath(path)
         val metaExists = checkMetaExists(metaRef)
 
-        val operations = mutableListOf<(WriteBatch) -> Unit>()
-        updatedClosingTasks.forEach { closingTask ->
-            val ref = tasksCol.document(closingTask.id)
-            val updateMap = buildRolloverCloseUpdateMap(closingTask)
-            operations.add { batch -> batch.update(ref, updateMap) }
-        }
-        insertedTargetTasks.forEach { targetTask ->
-            val ref = tasksCol.document(targetTask.id)
-            val createMap = targetTask.toFirestoreCreateMap()
-            operations.add { batch -> batch.set(ref, createMap) }
-        }
-        operations.add { batch ->
-            if (metaExists) {
-                batch.update(
-                    metaRef,
-                    mapOf(
-                        FIELD_ACTIVE_YEAR_MONTH to targetMonth.toString(),
-                        FIELD_LAST_DAILY_REFLECTION_DATE to dailyReflectionDate.toString(),
-                        FIELD_UPDATED_AT to FieldValue.serverTimestamp(),
-                    ),
-                )
-            } else {
-                batch.set(
-                    metaRef,
-                    mapOf(
-                        FIELD_ACTIVE_YEAR_MONTH to targetMonth.toString(),
-                        FIELD_LAST_DAILY_REFLECTION_DATE to dailyReflectionDate.toString(),
-                        FIELD_CREATED_AT to FieldValue.serverTimestamp(),
-                        FIELD_UPDATED_AT to FieldValue.serverTimestamp(),
-                    ),
-                )
-            }
-        }
+        val plannedBatches =
+            planRolloverBatches(
+                updatedClosingTasks = updatedClosingTasks,
+                insertedTargetTasks = insertedTargetTasks,
+                maxOpsPerBatch = DEFAULT_MAX_ROLLOVER_BATCH_OPS,
+            )
 
-        // Chunk commits safely under Firestore's 500-operation batch limit, keeping
-        // activeYearMonth advancement in the final batch.
-        operations.chunked(MAX_BATCH_OPS).forEach { chunk ->
+        plannedBatches.forEach { chunk ->
             val batch = db.batch()
-            chunk.forEach { applyOp -> applyOp(batch) }
+            chunk.forEach { op ->
+                when (op) {
+                    is RolloverWriteOp.CloseTask -> {
+                        val ref = tasksCol.document(op.task.id)
+                        batch.update(ref, buildRolloverCloseUpdateMap(op.task))
+                    }
+
+                    is RolloverWriteOp.CreateTargetTask -> {
+                        val ref = tasksCol.document(op.task.id)
+                        batch.set(ref, op.task.toFirestoreCreateMap())
+                    }
+
+                    RolloverWriteOp.AdvanceMeta -> {
+                        if (metaExists) {
+                            batch.update(
+                                metaRef,
+                                mapOf(
+                                    FIELD_ACTIVE_YEAR_MONTH to targetMonth.toString(),
+                                    FIELD_LAST_DAILY_REFLECTION_DATE to dailyReflectionDate.toString(),
+                                    FIELD_UPDATED_AT to FieldValue.serverTimestamp(),
+                                ),
+                            )
+                        } else {
+                            batch.set(
+                                metaRef,
+                                mapOf(
+                                    FIELD_ACTIVE_YEAR_MONTH to targetMonth.toString(),
+                                    FIELD_LAST_DAILY_REFLECTION_DATE to dailyReflectionDate.toString(),
+                                    FIELD_CREATED_AT to FieldValue.serverTimestamp(),
+                                    FIELD_UPDATED_AT to FieldValue.serverTimestamp(),
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
             commitWrite(batch.commit(), OperationType.WRITE, path)
         }
         metaDocKnownToExist = true
@@ -521,30 +530,42 @@ class FirestoreTaskRepository(
 
     private suspend fun checkMetaExists(metaRef: DocumentReference): Boolean {
         if (metaDocKnownToExist) return true
-        val exists = runCatching { getDocumentSnapshot(metaRef).exists() }.getOrDefault(false)
+        val exists =
+            try {
+                getDocumentSnapshotOrNull(metaRef)?.exists() == true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: FirebaseException) {
+                false
+            }
         if (exists) {
             metaDocKnownToExist = true
         }
         return exists
     }
 
-    private suspend fun getDocumentSnapshot(docRef: DocumentReference): DocumentSnapshot {
+    private suspend fun getDocumentSnapshotOrNull(docRef: DocumentReference): DocumentSnapshot? {
         if (connectivityRepository.isCurrentlyOffline()) {
-            return runCatching { docRef.get(Source.CACHE).await() }
-                .getOrElse { docRef.get().await() }
+            return try {
+                docRef.get(Source.CACHE).await()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: FirebaseFirestoreException) {
+                if (e.code == FirebaseFirestoreException.Code.UNAVAILABLE) {
+                    null
+                } else {
+                    throw e
+                }
+            }
         }
-        return runCatching { docRef.get(Source.CACHE).await() }
-            .getOrNull()
-            ?.takeIf { it.exists() }
-            ?: docRef.get().await()
+        return docRef.get(Source.DEFAULT).await()
     }
 
     private suspend fun getQuerySnapshot(query: Query) =
         if (connectivityRepository.isCurrentlyOffline()) {
-            runCatching { query.get(Source.CACHE).await() }
-                .getOrElse { query.get().await() }
+            query.get(Source.CACHE).await()
         } else {
-            query.get().await()
+            query.get(Source.DEFAULT).await()
         }
 
     private suspend fun commitWrite(
@@ -590,7 +611,5 @@ class FirestoreTaskRepository(
         const val FIELD_LAST_DAILY_REFLECTION_DATE = "lastDailyReflectionDate"
         const val FIELD_CREATED_AT = "createdAt"
         const val FIELD_UPDATED_AT = "updatedAt"
-
-        const val MAX_BATCH_OPS = 450
     }
 }
