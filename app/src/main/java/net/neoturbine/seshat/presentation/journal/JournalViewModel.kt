@@ -41,11 +41,11 @@ import java.util.UUID
 @OptIn(ExperimentalCoroutinesApi::class)
 class JournalViewModel(
     private val taskRepository: TaskRepository,
-    private val buildMonthFeedUseCase: BuildMonthFeedUseCase,
+    buildMonthFeedUseCase: BuildMonthFeedUseCase,
     private val clockProvider: ClockProvider,
     private val idGenerator: () -> String = { UUID.randomUUID().toString() },
     private val connectivityRepository: ConnectivityRepository? = null,
-    private val dispatcherProvider: DispatcherProvider = DefaultDispatcherProvider(),
+    dispatcherProvider: DispatcherProvider = DefaultDispatcherProvider(),
 ) : ViewModel() {
     // Kept outside `uiState`'s combine pipeline so typing in Quick Capture never re-runs
     // BuildMonthFeedUseCase or recomposes the Feed/Reflection LazyColumn.

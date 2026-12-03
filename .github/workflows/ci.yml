@@ -20,6 +20,7 @@ jobs:
   build-and-test:
     name: Build, Quality Checks, Test & Capture UI Screenshots
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
       checks: write
@@ -27,7 +28,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
       - name: Set up Android CI environment
         uses: ./.github/actions/setup-android-ci
@@ -45,15 +46,15 @@ jobs:
             -validity 1 \
             -dname "CN=Android Debug,O=Android,C=US"
 
-      - name: Build debug APK, run quality checks, and run unit & screenshot tests
+      - name: Build debug APK, run quality checks, and run unit, coverage & screenshot tests
         id: gradle_build
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleDebug :app:check --stacktrace
+          ./gradlew :app:assembleDebug :app:check :app:koverHtmlReportDebug :app:koverXmlReportDebug --stacktrace
 
       - name: Publish Android unit & Robolectric test results to GitHub Checks
         if: ${{ !cancelled() && hashFiles('app/build/test-results/testDebugUnitTest/TEST-*.xml') != '' }}
-        uses: mikepenz/action-junit-report@v6
+        uses: mikepenz/action-junit-report@a16be3a69023e9bd7e748ede768b3282ea7b30ce # v6
         with:
           report_paths: app/build/test-results/testDebugUnitTest/TEST-*.xml
           check_name: Android Unit & Robolectric Tests
@@ -67,10 +68,19 @@ jobs:
 
       - name: Upload JUnit HTML test report
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: seshat-unit-test-report
           path: app/build/reports/tests/testDebugUnitTest/
+          retention-days: 30
+          if-no-files-found: warn
+
+      - name: Upload Kover coverage report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: seshat-coverage-report
+          path: app/build/reports/kover/
           retention-days: 30
           if-no-files-found: warn
 
@@ -90,15 +100,33 @@ jobs:
           python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
           import json
           import os
+          import xml.etree.ElementTree as ET
           from collections import OrderedDict
           from pathlib import Path
 
           outcome = os.environ.get("GRADLE_OUTCOME", "unknown")
           status_label = "Passed" if outcome == "success" else f"Failed ({outcome})"
           manifest_path = Path("app/build/reports/ui-screenshots/manifest.json")
+          kover_xml_path = Path("app/build/reports/kover/reportDebug.xml")
 
           print("## Seshat Android CI Summary\n")
-          print(f"- **Build, Quality Checks & Tests:** {status_label}\n")
+          print(f"- **Build, Quality Checks & Tests:** {status_label}")
+          if kover_xml_path.exists():
+              root = ET.parse(kover_xml_path).getroot()
+              counters = {
+                  c.attrib["type"]: (int(c.attrib["covered"]), int(c.attrib["missed"]))
+                  for c in root.findall("counter")
+              }
+              parts = []
+              for key, label in (("LINE", "Line"), ("BRANCH", "Branch")):
+                  if key in counters:
+                      covered, missed = counters[key]
+                      total = covered + missed
+                      pct = (covered / total * 100.0) if total else 0.0
+                      parts.append(f"{label} **{pct:.1f}%** ({covered}/{total})")
+              if parts:
+                  print(f"- **Kover Coverage (`debug`):** {' · '.join(parts)}")
+          print()
           if not manifest_path.exists():
               print("No UI screenshot manifest was produced during this run.")
           else:
@@ -128,7 +156,7 @@ jobs:
 
       - name: Upload UI screenshot gallery artifact
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: seshat-ui-screenshots
           path: app/build/reports/ui-screenshots/
@@ -138,22 +166,22 @@ jobs:
       - name: Upload Android Lint SARIF to GitHub Code Scanning
         if: ${{ !cancelled() && hashFiles('app/build/reports/lint-results-debug.sarif') != '' }}
         continue-on-error: true
-        uses: github/codeql-action/upload-sarif@v4
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           sarif_file: app/build/reports/lint-results-debug.sarif
           category: android-lint
 
       - name: Upload Detekt SARIF to GitHub Code Scanning
-        if: ${{ !cancelled() && hashFiles('app/build/reports/detekt/detekt.sarif') != '' }}
+        if: ${{ !cancelled() && hashFiles('app/build/reports/detekt/debug.sarif') != '' }}
         continue-on-error: true
-        uses: github/codeql-action/upload-sarif@v4
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
-          sarif_file: app/build/reports/detekt/detekt.sarif
+          sarif_file: app/build/reports/detekt/debug.sarif
           category: detekt
 
       - name: Upload Android Lint HTML report
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: seshat-android-lint-report
           path: app/build/reports/lint-results-debug.html
@@ -162,16 +190,16 @@ jobs:
 
       - name: Upload Detekt HTML report
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: seshat-detekt-report
-          path: app/build/reports/detekt/detekt.html
+          path: app/build/reports/detekt/debug.html
           retention-days: 30
           if-no-files-found: warn
 
       - name: Upload debug APK
         if: success()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: seshat-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
@@ -208,19 +236,20 @@ jobs:
 
       - name: Upload GitHub Pages artifact (main only)
         if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && success() }}
-        uses: actions/upload-pages-artifact@v4
+        uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
         with:
           path: app/build/reports/ui-screenshots/
 
   verify-release-build:
-    name: Verify Release Build (R8 & Resource Shrinking)
+    name: Verify Release Build (Lint Vital, R8 & Resource Shrinking)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       contents: read
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
       - name: Set up Android CI environment
         uses: ./.github/actions/setup-android-ci
@@ -247,10 +276,10 @@ jobs:
             echo "KEY_PASSWORD=$EPHEMERAL_PASSWORD"
           } >> "$GITHUB_ENV"
 
-      - name: Build release APK & AAB (R8 minification & resource shrinking)
+      - name: Run release vital lint and build release APK & AAB (R8 minification & resource shrinking)
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleRelease :app:bundleRelease --stacktrace
+          ./gradlew :app:lintVitalRelease :app:assembleRelease :app:bundleRelease --stacktrace
 
       - name: Clean up ephemeral release keystore
         if: always()
@@ -284,6 +313,7 @@ jobs:
     needs: build-and-test
     if: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && success() }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       pages: write
       id-token: write
@@ -296,7 +326,7 @@ jobs:
     steps:
       - name: Deploy screenshot gallery to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
 
       - name: Publish live gallery link
         run: |

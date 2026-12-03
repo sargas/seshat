@@ -77,6 +77,8 @@ updates:
           - "org.jetbrains.kotlin*"
           - "org.jetbrains.kotlinx:kotlinx-serialization-*"
           - "org.jetbrains.kotlinx:kotlinx-coroutines-*"
+        exclude-patterns:
+          - "org.jetbrains.kotlinx.kover*"
 
       # Compose BOM and runtime AndroidX libraries.
       androidx-and-compose:
@@ -99,13 +101,14 @@ updates:
           - "dev.detekt*"
           - "io.nlopez.compose.rules:*"
 
-      # Unit, architecture, and Robolectric/AndroidX test libraries.
+      # Unit, architecture, coverage, and Robolectric/AndroidX test libraries.
       testing:
         patterns:
           - "junit:*"
           - "org.robolectric:*"
           - "com.lemonappdev:konsist"
           - "androidx.test*"
+          - "org.jetbrains.kotlinx.kover*"
 
       # Transitive security-constraint pins (Guava, Bouncy Castle).
       security-constraints:

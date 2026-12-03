@@ -12,5 +12,6 @@ interface DispatcherProvider {
 }
 
 class DefaultDispatcherProvider : DispatcherProvider {
+    @Suppress("InjectDispatcher")
     override val default: CoroutineDispatcher = Dispatchers.Default
 }

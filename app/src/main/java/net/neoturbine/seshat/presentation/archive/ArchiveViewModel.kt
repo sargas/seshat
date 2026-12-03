@@ -25,10 +25,10 @@ import java.time.YearMonth
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ArchiveViewModel(
-    private val taskRepository: TaskRepository,
-    private val buildArchiveUseCase: BuildArchiveUseCase,
-    private val clockProvider: ClockProvider,
-    private val dispatcherProvider: DispatcherProvider = DefaultDispatcherProvider(),
+    taskRepository: TaskRepository,
+    buildArchiveUseCase: BuildArchiveUseCase,
+    clockProvider: ClockProvider,
+    dispatcherProvider: DispatcherProvider = DefaultDispatcherProvider(),
 ) : ViewModel() {
     private val selectedMonthFlow = MutableStateFlow<YearMonth?>(null)
 

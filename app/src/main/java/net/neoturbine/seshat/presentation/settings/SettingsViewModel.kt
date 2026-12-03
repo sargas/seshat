@@ -17,8 +17,8 @@ import net.neoturbine.seshat.domain.port.JournalPreferencesRepository
 
 class SettingsViewModel(
     private val preferencesRepository: JournalPreferencesRepository,
-    private val authSessionRepository: AuthSessionRepository? = null,
-    private val connectivityRepository: ConnectivityRepository? = null,
+    authSessionRepository: AuthSessionRepository? = null,
+    connectivityRepository: ConnectivityRepository? = null,
 ) : ViewModel() {
     private val accountFlow: Flow<UserAccount?> =
         authSessionRepository?.observeSignedInAccount() ?: flowOf(null)

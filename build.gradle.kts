@@ -37,6 +37,7 @@ plugins {
     alias(libs.plugins.google.services) apply false
     alias(libs.plugins.spotless)
     alias(libs.plugins.detekt) apply false
+    alias(libs.plugins.kover) apply false
 }
 
 spotless {
@@ -55,6 +56,6 @@ spotless {
 
 tasks.register("qualityCheck") {
     group = "verification"
-    description = "Runs Spotless formatting check, Detekt static analysis, and Android + Compose Lint."
-    dependsOn("spotlessCheck", ":app:detekt", ":app:lintDebug")
+    description = "Runs Spotless formatting check, type-resolved Detekt static analysis, and Android + Compose Lint."
+    dependsOn("spotlessCheck", ":app:detektDebug", ":app:lintDebug")
 }

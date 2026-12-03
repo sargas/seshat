@@ -27,6 +27,7 @@ spotless = "8.12.0"
 ktlint = "1.8.0"
 detekt = "2.0.0-alpha.6"
 composeRulesDetekt = "0.6.8"
+kover = "0.9.11"
 guavaAndroid = "33.7.2-android"
 guavaJre = "33.7.2-jre"
 bouncycastle = "1.85"
@@ -80,3 +81,4 @@ kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", versi
 google-services = { id = "com.google.gms.google-services", version.ref = "googleServices" }
 spotless = { id = "com.diffplug.spotless", version.ref = "spotless" }
 detekt = { id = "dev.detekt", version.ref = "detekt" }
+kover = { id = "org.jetbrains.kotlinx.kover", version.ref = "kover" }

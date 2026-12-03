@@ -76,11 +76,11 @@ class FirestoreTaskRepository(
 
     private fun requireUserId(): String {
         val currentUid = auth.currentUser?.uid
-        if (currentUid.isNullOrBlank()) {
-            throw IllegalStateException("User must be signed in with Google before accessing Firestore.")
+        check(!currentUid.isNullOrBlank()) {
+            "User must be signed in with Google before accessing Firestore."
         }
-        if (scopedUserId != null && scopedUserId != currentUid) {
-            throw IllegalStateException("Signed-in user changed; refusing cross-user Firestore operation.")
+        check(scopedUserId == null || scopedUserId == currentUid) {
+            "Signed-in user changed; refusing cross-user Firestore operation."
         }
         return currentUid
     }
@@ -548,7 +548,7 @@ class FirestoreTaskRepository(
         }
 
     private suspend fun commitWrite(
-        task: com.google.android.gms.tasks.Task<Void>,
+        task: com.google.android.gms.tasks.Task<*>,
         operationType: OperationType,
         path: String,
     ) {

@@ -8,6 +8,7 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.google.services)
     alias(libs.plugins.detekt)
+    alias(libs.plugins.kover)
 }
 
 android {
@@ -100,7 +101,7 @@ android {
     lint {
         abortOnError = true
         warningsAsErrors = true
-        checkReleaseBuilds = false
+        checkReleaseBuilds = true
         checkDependencies = false
         checkTestSources = false
         htmlReport = true
@@ -140,11 +141,35 @@ tasks.withType<Detekt>().configureEach {
     }
 }
 
+kover {
+    reports {
+        filters {
+            excludes {
+                androidGeneratedClasses()
+                classes("*.BuildConfig", "*.R", "*.R$*")
+                annotatedBy("androidx.compose.ui.tooling.preview.Preview")
+            }
+        }
+    }
+}
+
 tasks.named("check") {
-    dependsOn(":spotlessCheck", tasks.named("detekt"))
+    dependsOn(":spotlessCheck", tasks.named("detektDebug"))
 }
 
 googleServices { missingGoogleServicesStrategy = MissingGoogleServicesStrategy.WARN }
+
+tasks
+    .matching {
+        it.name in setOf("assembleRelease", "bundleRelease", "packageRelease", "packageReleaseBundle")
+    }.configureEach {
+        val configFile = layout.projectDirectory.file("google-services.json").asFile
+        doFirst {
+            check(configFile.isFile) {
+                "Missing app/google-services.json — release builds require a valid Firebase configuration."
+            }
+        }
+    }
 
 dependencies {
     constraints {

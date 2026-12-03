@@ -30,12 +30,14 @@ fun handleFirestoreError(
         }
 
     val providerInfoList =
-        currentUser?.providerData?.map { provider ->
-            JSONObject().apply {
-                put("providerId", provider.providerId)
-                put("email", provider.email)
-            }
-        } ?: emptyList()
+        currentUser
+            ?.providerData
+            ?.map { provider ->
+                JSONObject().apply {
+                    put("providerId", provider.providerId)
+                    put("email", provider.email)
+                }
+            }.orEmpty()
 
     val authInfoJson =
         JSONObject().apply {
