@@ -68,7 +68,7 @@ jobs:
 
       - name: Upload JUnit HTML test report
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: seshat-unit-test-report
           path: app/build/reports/tests/testDebugUnitTest/
@@ -77,7 +77,7 @@ jobs:
 
       - name: Upload Kover coverage report
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: seshat-coverage-report
           path: app/build/reports/kover/
@@ -156,7 +156,7 @@ jobs:
 
       - name: Upload UI screenshot gallery artifact
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: seshat-ui-screenshots
           path: app/build/reports/ui-screenshots/
@@ -181,7 +181,7 @@ jobs:
 
       - name: Upload Android Lint HTML report
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: seshat-android-lint-report
           path: app/build/reports/lint-results-debug.html
@@ -190,7 +190,7 @@ jobs:
 
       - name: Upload Detekt HTML report
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: seshat-detekt-report
           path: app/build/reports/detekt/debug.html
@@ -199,7 +199,7 @@ jobs:
 
       - name: Upload debug APK
         if: success()
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: seshat-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
