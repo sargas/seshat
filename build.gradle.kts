@@ -5,16 +5,16 @@ buildscript {
     }
     dependencies {
         constraints {
-            classpath("org.bouncycastle:bcprov-jdk18on:1.85") {
+            classpath("org.bouncycastle:bcprov-jdk18on:1.87") {
                 because("Fix CVE-2026-8763, CVE-2026-13506, CVE-2026-5598, CVE-2026-0636 in AGP buildscript")
             }
-            classpath("org.bouncycastle:bcpkix-jdk18on:1.85") {
+            classpath("org.bouncycastle:bcpkix-jdk18on:1.87") {
                 because("Align Bouncy Castle PKIX module and fix medium-severity advisory in AGP buildscript")
             }
-            classpath("org.bouncycastle:bcutil-jdk18on:1.85") {
+            classpath("org.bouncycastle:bcutil-jdk18on:1.87") {
                 because("Keep Bouncy Castle modules version-aligned with bcprov/bcpkix 1.85")
             }
-            classpath("com.google.guava:guava:33.7.2-jre") {
+            classpath("com.google.guava:guava:33.8.0-android") {
                 because("Fix CVE-2026-102554 in AGP buildscript")
             }
             classpath("org.bitbucket.b_c:jose4j:0.9.7") {

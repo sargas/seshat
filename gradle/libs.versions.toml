@@ -28,9 +28,9 @@ ktlint = "1.8.0"
 detekt = "2.0.0-alpha.7"
 composeRulesDetekt = "0.6.10"
 kover = "0.9.11"
-guavaAndroid = "33.7.2-android"
-guavaJre = "33.7.2-jre"
-bouncycastle = "1.85"
+guavaAndroid = "33.8.0-android"
+guavaJre = "33.8.0-android"
+bouncycastle = "1.87"
 profileinstaller = "1.4.1"
 
 
