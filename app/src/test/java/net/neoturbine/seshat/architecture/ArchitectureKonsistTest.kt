@@ -19,18 +19,30 @@ import org.junit.Test
 class ArchitectureKonsistTest {
     @Test
     fun `clean architecture layer boundaries are strictly enforced`() {
-        mainScope.assertArchitecture {
-            val domain = Layer("Domain", "net.neoturbine.seshat.domain..")
-            val data = Layer("Data", "net.neoturbine.seshat.data..")
-            val presentation = Layer("Presentation", "net.neoturbine.seshat.presentation..")
-            val theme = Layer("Theme", "net.neoturbine.seshat.ui.theme..")
-            val app = Layer("App", "net.neoturbine.seshat.app..")
+        // MainActivity resides in the root Android namespace package shared with generated R and
+        // BuildConfig classes, so exclude it from package-based layer assertions and guard it separately.
+        mainScope
+            .files
+            .filterNot { it.nameWithExtension == "MainActivity.kt" }
+            .assertArchitecture {
+                val domain = Layer("Domain", "net.neoturbine.seshat.domain..")
+                val data = Layer("Data", "net.neoturbine.seshat.data..")
+                val presentation = Layer("Presentation", "net.neoturbine.seshat.presentation..")
+                val theme = Layer("Theme", "net.neoturbine.seshat.ui.theme..")
+                val app = Layer("App", "net.neoturbine.seshat.app..")
 
-            domain.dependsOnNothing()
-            data.dependsOn(domain)
-            presentation.dependsOn(domain, theme)
-            app.dependsOn(domain, data, presentation)
-        }
+                domain.dependsOnNothing()
+                data.dependsOn(domain)
+                presentation.dependsOn(domain, theme)
+                app.dependsOn(domain, data, presentation)
+            }
+
+        mainScope
+            .files
+            .filter { it.nameWithExtension == "MainActivity.kt" }
+            .assertFalse { file ->
+                file.imports.any { import -> import.name.startsWith("net.neoturbine.seshat.data.") }
+            }
     }
 
     @Test
@@ -145,7 +157,7 @@ class ArchitectureKonsistTest {
                 .withParentNamed("ViewModel")
 
         viewModels.assertTrue { koClass ->
-            koClass.resideInPackage("net.neoturbine.seshat.presentation..") &&
+            koClass.residesInPackage("net.neoturbine.seshat.presentation..") &&
                 koClass.name.endsWith("ViewModel")
         }
 
