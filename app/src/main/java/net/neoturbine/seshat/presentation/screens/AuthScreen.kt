@@ -10,6 +10,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -40,6 +41,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
@@ -112,9 +114,12 @@ fun AuthScreen(
     onContinueWithGoogle: () -> Unit,
     onDismissError: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenPrivacyPolicy: (() -> Unit)? = null,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val ruleColor = colorScheme.outlineVariant.copy(alpha = 0.35f)
+    val uriHandler = LocalUriHandler.current
+    val privacyPolicyUrl = stringResource(R.string.privacy_policy_url)
 
     Box(
         modifier =
@@ -284,11 +289,38 @@ fun AuthScreen(
                 }
             }
 
-            Text(
-                text = stringResource(R.string.auth_privacy_note),
-                style = MaterialTheme.typography.bodySmall,
-                color = colorScheme.onSurfaceVariant,
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = stringResource(R.string.auth_privacy_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colorScheme.onSurfaceVariant,
+                )
+
+                TextButton(
+                    onClick = {
+                        if (onOpenPrivacyPolicy != null) {
+                            onOpenPrivacyPolicy()
+                        } else {
+                            try {
+                                uriHandler.openUri(privacyPolicyUrl)
+                            } catch (_: IllegalArgumentException) {
+                                // No browser available on device to handle the link.
+                            }
+                        }
+                    },
+                    contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
+                    modifier =
+                        Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("auth_privacy_policy_button"),
+                ) {
+                    Text(
+                        text = stringResource(R.string.privacy_policy_label),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colorScheme.primary,
+                    )
+                }
+            }
 
             Spacer(modifier = Modifier.height(8.dp))
         }

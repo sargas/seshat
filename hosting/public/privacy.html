@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy Policy — Seshat</title>
+  <meta name="description" content="Privacy Policy for the Seshat Android app, explaining what data is collected, how it is used, and how to delete your data.">
+  <style>
+    :root {
+      --bg: #FAF6F0;
+      --surface: #F4EFE6;
+      --ink: #241F1A;
+      --muted: #625A50;
+      --border: #DDD5C8;
+      --accent: #7A4B2A;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #171512;
+        --surface: #211E1A;
+        --ink: #EDE6DC;
+        --muted: #B0A699;
+        --border: #35302A;
+        --accent: #D7A078;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+    main {
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 3rem 1.5rem 4rem;
+    }
+    .back {
+      display: inline-block;
+      margin-bottom: 1.5rem;
+      font-size: 0.9rem;
+      color: var(--accent);
+      text-decoration: none;
+    }
+    .back:hover { text-decoration: underline; }
+    h1 {
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 2rem;
+      font-weight: 600;
+      margin: 0 0 0.5rem;
+      letter-spacing: -0.01em;
+    }
+    .meta {
+      color: var(--muted);
+      font-size: 0.9rem;
+      margin: 0 0 2rem;
+    }
+    h2 {
+      font-size: 1.15rem;
+      font-weight: 600;
+      margin: 2rem 0 0.6rem;
+      padding-top: 0.25rem;
+    }
+    p, li {
+      color: var(--ink);
+      font-size: 0.98rem;
+    }
+    ul {
+      padding-left: 1.35rem;
+      margin: 0.5rem 0 1rem;
+    }
+    li { margin-bottom: 0.45rem; }
+    a { color: var(--accent); }
+    .callout {
+      margin: 1.5rem 0;
+      padding: 1rem 1.25rem;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+    }
+    .callout p { margin: 0; }
+    footer {
+      margin-top: 3rem;
+      padding-top: 1.25rem;
+      border-top: 1px solid var(--border);
+      font-size: 0.875rem;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <a class="back" href="/">&larr; Seshat</a>
+    <h1>Privacy Policy</h1>
+    <p class="meta">
+      Applies to: <strong>Seshat</strong> (Android app, package <code>net.neoturbine.seshat</code>)<br>
+      Developer: Joseph Booker &middot; Last updated: December 4, 2026
+    </p>
+
+    <div class="callout">
+      <p>
+        <strong>Summary:</strong> Seshat uses Google Sign-In and Google Cloud Firestore solely to
+        authenticate you and privately sync your bullet journal across your devices. We do not run
+        ads, analytics, or third-party trackers, and we never sell or share your personal data.
+      </p>
+    </div>
+
+    <h2>1. Information We Collect</h2>
+    <ul>
+      <li>
+        <strong>Google Account Information:</strong> When you sign in with Google via Android
+        Credential Manager and Firebase Authentication, Seshat receives your Firebase user ID,
+        email address, and display name. This information is used only to identify your account,
+        display your signed-in status in Settings, and isolate your private journal data.
+      </li>
+      <li>
+        <strong>Journal Entries and Metadata:</strong> The tasks and journal data you create in
+        Seshat—including task text, completion/migration status, logged dates, active months,
+        optional target dates, rollover history, sort order, timestamps, and daily reflection
+        dates—are stored in Google Cloud Firestore under your user account and cached locally on
+        your device for offline access.
+      </li>
+      <li>
+        <strong>Local Device Preferences:</strong> Your display preferences (theme choice and
+        Material You dynamic color setting) are stored locally on your device using Android
+        DataStore and may be included in encrypted Android Auto Backup if enabled on your device.
+      </li>
+    </ul>
+
+    <h2>2. Information We Do Not Collect</h2>
+    <p>
+      Seshat does <strong>not</strong> include advertising SDKs, analytics frameworks (such as
+      Firebase Analytics), crash-reporting telemetry SDKs, or third-party trackers. Seshat requests
+      only network permissions (<code>INTERNET</code> and <code>ACCESS_NETWORK_STATE</code>) to
+      sync your journal and display an offline indicator.
+    </p>
+
+    <h2>3. How We Use Information</h2>
+    <ul>
+      <li>Authenticate your Google account and keep you signed in across sessions.</li>
+      <li>Store and sync your journal entries and archives across devices signed into your account.</li>
+      <li>Keep your journal usable offline and reconcile edits when connectivity returns.</li>
+    </ul>
+
+    <h2>4. Third-Party Service Providers</h2>
+    <p>
+      Seshat relies solely on <strong>Google LLC (Firebase Authentication and Cloud Firestore)</strong>
+      as its cloud infrastructure provider to authenticate accounts and store your journal data.
+      We do not sell your data or share it with advertisers, data brokers, or any other third
+      parties. You can review Google's Privacy Policy at
+      <a href="https://policies.google.com/privacy" rel="noopener noreferrer">https://policies.google.com/privacy</a>.
+    </p>
+
+    <h2>5. Data Security</h2>
+    <p>
+      All data transmitted between Seshat and Firebase is encrypted in transit using HTTPS/TLS.
+      Cloud Firestore access is restricted by per-user security rules so that only your
+      authenticated account can read or modify your journal entries.
+    </p>
+
+    <h2 id="data-deletion">6. Data Retention and Deletion</h2>
+    <p>
+      Your journal data is retained in Cloud Firestore while your account remains active so it
+      stays available across your devices.
+    </p>
+    <ul>
+      <li>
+        <strong>Delete individual entries:</strong> You can delete tasks directly inside the Seshat
+        app at any time.
+      </li>
+      <li>
+        <strong>Sign out:</strong> You can sign out in Settings at any time to disconnect the app
+        from your account on that device.
+      </li>
+      <li>
+        <strong>Delete your account and all cloud data:</strong> To permanently delete your
+        Firebase Authentication account and all associated journal entries and metadata stored in
+        Cloud Firestore, email
+        <a href="mailto:joe@neoturbine.net?subject=Seshat%20Account%20and%20Data%20Deletion%20Request">joe@neoturbine.net</a>
+        from (or specifying) the Google account email address associated with your Seshat journal.
+        Deletion requests are processed promptly, and all associated cloud records are permanently
+        removed.
+      </li>
+    </ul>
+
+    <h2>7. Children's Privacy</h2>
+    <p>
+      Seshat is not directed to children under 13 (or the applicable age of digital consent in your
+      jurisdiction), and we do not knowingly collect personal information from children.
+    </p>
+
+    <h2>8. Changes to This Policy</h2>
+    <p>
+      If this Privacy Policy changes, we will post the updated version on this page and update the
+      &ldquo;Last updated&rdquo; date above.
+    </p>
+
+    <h2>9. Contact</h2>
+    <p>
+      If you have questions about this Privacy Policy or your data, contact Joseph Booker at
+      <a href="mailto:joe@neoturbine.net">joe@neoturbine.net</a>.
+    </p>
+
+    <footer>
+      &copy; 2026 Joseph Booker &middot; Seshat
+    </footer>
+  </main>
+</body>
+</html>

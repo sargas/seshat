@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Seshat — Rolling Monthly Bullet Journal</title>
+  <meta name="description" content="Seshat is a calm, rolling monthly bullet journal for Android with private cloud sync and offline support.">
+  <style>
+    :root {
+      --bg: #FAF6F0;
+      --surface: #F4EFE6;
+      --ink: #241F1A;
+      --muted: #625A50;
+      --border: #DDD5C8;
+      --accent: #7A4B2A;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #171512;
+        --surface: #211E1A;
+        --ink: #EDE6DC;
+        --muted: #B0A699;
+        --border: #35302A;
+        --accent: #D7A078;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Georgia, serif;
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+    main {
+      max-width: 640px;
+      margin: 0 auto;
+      padding: 4rem 1.5rem;
+    }
+    .eyebrow {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 0.75rem;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin: 0 0 0.75rem;
+    }
+    h1 {
+      font-size: 2.25rem;
+      font-weight: 600;
+      margin: 0 0 1rem;
+      letter-spacing: -0.02em;
+    }
+    p {
+      margin: 0 0 1.25rem;
+      color: var(--muted);
+      font-size: 1.05rem;
+    }
+    .card {
+      margin-top: 2rem;
+      padding: 1.25rem 1.5rem;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    .card a {
+      color: var(--accent);
+      font-weight: 600;
+      text-decoration: none;
+    }
+    .card a:hover {
+      text-decoration: underline;
+    }
+    footer {
+      margin-top: 3rem;
+      padding-top: 1.25rem;
+      border-top: 1px solid var(--border);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 0.875rem;
+      color: var(--muted);
+    }
+    footer a { color: var(--accent); }
+  </style>
+</head>
+<body>
+  <main>
+    <p class="eyebrow">Rolling Bullet Journal for Android</p>
+    <h1>Seshat</h1>
+    <p>
+      A calm, rolling monthly bullet journal that keeps your daily logs, monthly spread,
+      and past-month archives privately synced across your Android devices with full offline support.
+    </p>
+
+    <div class="card">
+      <a href="/privacy">Privacy Policy &amp; Data Deletion</a>
+    </div>
+
+    <footer>
+      Developed by Joseph Booker &middot; <a href="mailto:joe@neoturbine.net">joe@neoturbine.net</a>
+    </footer>
+  </main>
+</body>
+</html>

@@ -502,6 +502,7 @@ class SeshatUiRobolectricTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("settings_about_brand_mark").assertIsDisplayed()
         composeTestRule.onNodeWithTag("settings_about_version").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_privacy_policy_button").assertIsDisplayed()
 
         // 5. Navigate back to Feed
         composeTestRule.onNodeWithTag("settings_back_button").performClick()
@@ -512,6 +513,7 @@ class SeshatUiRobolectricTest {
     @Test
     fun `welcome and session restore screens display three-mark brand emblem`() {
         var showWelcome by mutableStateOf(false)
+        var privacyPolicyOpened by mutableStateOf(false)
         composeTestRule.setContent {
             SeshatTheme {
                 if (showWelcome) {
@@ -520,6 +522,7 @@ class SeshatUiRobolectricTest {
                         errorMessage = null,
                         onContinueWithGoogle = {},
                         onDismissError = {},
+                        onOpenPrivacyPolicy = { privacyPolicyOpened = true },
                     )
                 } else {
                     AuthCheckingScreen()
@@ -534,6 +537,10 @@ class SeshatUiRobolectricTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("auth_screen").assertIsDisplayed()
         composeTestRule.onNodeWithTag("auth_brand_mark").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("auth_privacy_policy_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("auth_privacy_policy_button").performClick()
+        composeTestRule.waitForIdle()
+        assertTrue(privacyPolicyOpened)
     }
 
     @Test

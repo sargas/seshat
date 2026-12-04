@@ -32,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -54,9 +55,12 @@ fun SettingsScreen(
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
     onSignOut: () -> Unit = {},
+    onOpenPrivacyPolicy: (() -> Unit)? = null,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val displayPrefs = uiState.displayPreferences
+    val uriHandler = LocalUriHandler.current
+    val privacyPolicyUrl = stringResource(R.string.privacy_policy_url)
     var showSignOutConfirm by remember { mutableStateOf(false) }
 
     Column(
@@ -272,6 +276,31 @@ fun SettingsScreen(
                                 color = colorScheme.onSurfaceVariant,
                             )
                         }
+                    }
+
+                    TextButton(
+                        onClick = {
+                            if (onOpenPrivacyPolicy != null) {
+                                onOpenPrivacyPolicy()
+                            } else {
+                                try {
+                                    uriHandler.openUri(privacyPolicyUrl)
+                                } catch (_: IllegalArgumentException) {
+                                    // No browser available on device to handle the link.
+                                }
+                            }
+                        },
+                        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
+                        modifier =
+                            Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("settings_privacy_policy_button"),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.privacy_policy_label),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = colorScheme.primary,
+                        )
                     }
                 }
             }

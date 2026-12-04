@@ -160,6 +160,10 @@
     <string name="settings_about_version">Seshat v%1$s</string>
     <string name="settings_about_note">A calm rolling monthly bullet journal synced with your Google account.</string>
 
+    <!-- Privacy Policy -->
+    <string name="privacy_policy_label">Privacy Policy</string>
+    <string name="privacy_policy_url" translatable="false">https://seshat-neoturbine.web.app/privacy</string>
+
     <!-- Offline Indicator -->
     <string name="sync_offline_pill">Offline · changes saved locally</string>
 

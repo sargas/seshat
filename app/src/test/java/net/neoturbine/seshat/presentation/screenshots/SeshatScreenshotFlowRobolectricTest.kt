@@ -125,6 +125,7 @@ class SeshatScreenshotFlowRobolectricTest {
         val sectionAuth = "1. Google Sign-In & Sync Gate"
 
         composeTestRule.onNodeWithTag("auth_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("auth_privacy_policy_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("auth_google_sign_in_button").assertIsDisplayed()
         snap(
             section = sectionAuth,
@@ -667,6 +668,7 @@ class SeshatScreenshotFlowRobolectricTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("settings_account_sync_card").assertIsDisplayed()
         composeTestRule.onNodeWithTag("settings_sync_status_pill").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_privacy_policy_button").assertIsDisplayed()
         snap(
             section = sectionSettings,
             stepKey = "settings_account_sync_online",
@@ -708,6 +710,7 @@ class SeshatScreenshotFlowRobolectricTest {
         composeTestRule.onNodeWithTag("settings_sign_out_confirm_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("auth_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("auth_privacy_policy_button").assertIsDisplayed()
     }
 
     private fun quickCapture(title: String) {

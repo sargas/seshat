@@ -1,11 +1,21 @@
 {
   "firestore": [
     {
-      "database": "ai-studio-android-seshat-31dfb010-2040-42a0-976c-fc1469eba6dd",
+      "database": "(default)",
       "rules": "firestore.rules",
       "indexes": "firestore.indexes.json"
     }
   ],
+  "hosting": {
+    "public": "hosting/public",
+    "cleanUrls": true,
+    "trailingSlash": false,
+    "ignore": [
+      "firebase.json",
+      "**/.*",
+      "**/node_modules/**"
+    ]
+  },
   "emulators": {
     "firestore": {
       "host": "127.0.0.1",

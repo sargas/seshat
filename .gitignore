@@ -16,5 +16,7 @@
 local.properties
 .env
 debug.keystore
+app/google-services.json
+.firebase/
 *-debug.log
 /public/assets/aistudio/
