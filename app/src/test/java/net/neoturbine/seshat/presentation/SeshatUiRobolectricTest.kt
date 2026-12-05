@@ -45,6 +45,7 @@ import net.neoturbine.seshat.presentation.screens.AuthCheckingScreen
 import net.neoturbine.seshat.presentation.screens.AuthScreen
 import net.neoturbine.seshat.presentation.settings.SettingsViewModel
 import net.neoturbine.seshat.testutil.FakeClockProvider
+import net.neoturbine.seshat.testutil.FakeRolloverDraftRepository
 import net.neoturbine.seshat.testutil.FakeTaskRepository
 import net.neoturbine.seshat.ui.theme.SeshatTheme
 import org.junit.Assert.assertEquals
@@ -74,6 +75,7 @@ class SeshatUiRobolectricTest {
                 initialMonth = initialActiveMonth,
                 initialTasks = initialTasks,
             )
+        val rolloverDraftRepo = FakeRolloverDraftRepository()
         val displayPrefs = MutableStateFlow(DisplayPreferences())
         val isOffline = MutableStateFlow(false)
         val signedInAccount =
@@ -130,6 +132,7 @@ class SeshatUiRobolectricTest {
                 buildMonthFeedUseCase = BuildMonthFeedUseCase(),
                 clockProvider = clock,
                 connectivityRepository = connectivityRepo,
+                rolloverDraftRepository = rolloverDraftRepo,
                 idGenerator = { "ui-${nextId++}" },
                 dispatcherProvider = dispatchers,
             )
@@ -151,6 +154,7 @@ class SeshatUiRobolectricTest {
                         buildRolloverQueueUseCase = queueUseCase,
                         executeMonthlyReflectionUseCase = executeUseCase,
                         clockProvider = clock,
+                        rolloverDraftRepository = rolloverDraftRepo,
                     )
                 }
                 initializer {
@@ -689,5 +693,138 @@ class SeshatUiRobolectricTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("reflection_screen").assertIsDisplayed()
         composeTestRule.onNodeWithTag("daily_reflection_complete_button").assertDoesNotExist()
+    }
+
+    @Test
+    fun `monthly reflection quietly saves draft updates banner to continue and auto-refreshes on sync conflict`() {
+        val nov = YearMonth.of(2026, 11)
+        val harness =
+            TestHarness(
+                initialActiveMonth = nov,
+                today = LocalDate.of(2026, 12, 2),
+                initialTasks =
+                    listOf(
+                        Task(
+                            id = "nov-open-1",
+                            title = "Update portfolio",
+                            status = TaskStatus.OPEN,
+                            loggedDate = LocalDate.of(2026, 11, 5),
+                            activeMonth = nov,
+                            targetDate = LocalDate.of(2026, 12, 18),
+                            createdAt = Instant.ofEpochMilli(100L),
+                        ),
+                        Task(
+                            id = "nov-open-2",
+                            title = "Pay water bill",
+                            status = TaskStatus.OPEN,
+                            loggedDate = LocalDate.of(2026, 11, 14),
+                            activeMonth = nov,
+                            createdAt = Instant.ofEpochMilli(200L),
+                        ),
+                    ),
+            )
+
+        composeTestRule.setContent {
+            SeshatTheme {
+                SeshatApp(
+                    viewModelFactory = harness.viewModelFactory,
+                    viewModel = harness.journalViewModel,
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // 1. Fresh rollover banner shows "Start Rollover"
+        composeTestRule
+            .onNodeWithTag("rollover_banner_action", useUnmergedTree = true)
+            .assertTextContains("Start Rollover")
+        composeTestRule.onNodeWithTag("rollover_banner").performClick()
+        composeTestRule.waitForIdle()
+
+        // 2. Edit first task, clear its upcoming target date, and navigate back without any dialog
+        composeTestRule.onNodeWithTag("rollover_choice_edit_nov-open-1").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("rollover_edit_input_nov-open-1").performTextClearance()
+        composeTestRule
+            .onNodeWithTag("rollover_edit_input_nov-open-1")
+            .performTextInput("Publish updated case studies")
+        composeTestRule
+            .onNodeWithTag("rollover_edit_clear_date_button_nov-open-1")
+            .performScrollTo()
+            .performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("rollover_back_button").performClick()
+        composeTestRule.waitForIdle()
+
+        // 3. Feed immediately displays "Continue" on the rollover banner
+        composeTestRule.onNodeWithTag("feed_screen").assertIsDisplayed()
+        composeTestRule
+            .onNodeWithTag("rollover_banner_action", useUnmergedTree = true)
+            .assertTextContains("Continue")
+
+        // 4. Re-open Monthly Reflection -> saved choice, edited title, and cleared target date are restored
+        composeTestRule.onNodeWithTag("rollover_banner").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("monthly_reflection_screen").assertIsDisplayed()
+        composeTestRule
+            .onNodeWithTag("rollover_edit_input_nov-open-1")
+            .assertTextContains("Publish updated case studies")
+        composeTestRule
+            .onNodeWithTag("rollover_edit_target_date_button_nov-open-1")
+            .performScrollTo()
+            .assertTextContains("Set target date")
+        composeTestRule.onNodeWithTag("rollover_edit_clear_date_button_nov-open-1").assertDoesNotExist()
+
+        // 5. Decide second task so commit becomes enabled
+        composeTestRule
+            .onNodeWithTag("rollover_checklist")
+            .performScrollToKey("rollover_item_nov-open-2")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("rollover_choice_done_nov-open-2").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("rollover_commit_button").assertIsEnabled()
+
+        // 6. Another device syncs an open prior-month task right before commit
+        val syncedTask =
+            Task(
+                id = "nov-synced-3",
+                title = "Mail passport renewal",
+                status = TaskStatus.OPEN,
+                loggedDate = LocalDate.of(2026, 11, 20),
+                activeMonth = nov,
+                createdAt = Instant.ofEpochMilli(300L),
+            )
+        harness.taskRepo.store.value = harness.taskRepo.store.value + (syncedTask.id to syncedTask)
+
+        composeTestRule.onNodeWithTag("rollover_commit_button").performClick()
+        composeTestRule.waitForIdle()
+
+        // 7. Auto-refreshes queue with calm notice, keeps prior choices, and adds the new undecided task
+        composeTestRule.onNodeWithTag("monthly_reflection_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("rollover_sync_notice_banner").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("rollover_commit_button").assertIsNotEnabled()
+
+        composeTestRule
+            .onNodeWithTag("rollover_checklist")
+            .performScrollToKey("rollover_item_nov-synced-3")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Mail passport renewal").assertIsDisplayed()
+        composeTestRule
+            .onNodeWithTag("rollover_choice_cross_nov-synced-3")
+            .performScrollTo()
+            .performClick()
+        composeTestRule.waitForIdle()
+
+        // 8. Deciding the newly synced task clears the notice and enables commit
+        composeTestRule.onNodeWithTag("rollover_sync_notice_banner").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("rollover_commit_button").assertIsEnabled()
+        composeTestRule.onNodeWithTag("rollover_commit_button").performClick()
+        composeTestRule.waitForIdle()
+
+        // 9. Feed advances to December with the refined carried-over wording and cleared local draft
+        composeTestRule.onNodeWithTag("feed_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("feed_month_header").assertTextContains("December 2026")
+        composeTestRule.onNodeWithText("Publish updated case studies").assertIsDisplayed()
+        assertTrue(harness.rolloverDraftRepo.draftFlow.value.isEmpty)
     }
 }

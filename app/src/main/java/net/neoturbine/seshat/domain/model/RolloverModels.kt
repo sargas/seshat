@@ -33,3 +33,61 @@ data class RolloverOutcome(
     val markedDoneCount: Int,
     val crossedOutCount: Int,
 )
+
+/**
+ * Uncommitted triage selection stored quietly while Monthly Reflection is in progress.
+ */
+enum class RolloverDraftChoice {
+    CARRY_OVER,
+    EDIT_AND_CARRY,
+    MARK_DONE,
+    CROSS_OUT,
+}
+
+/**
+ * Saved draft state for a single prior-month task during Monthly Reflection.
+ *
+ * When [choice] is [RolloverDraftChoice.EDIT_AND_CARRY], [editedTargetDate] is authoritative
+ * even when null so an explicitly cleared target date stays cleared on resume.
+ */
+data class RolloverDraftEntry(
+    val choice: RolloverDraftChoice,
+    val editedTitle: String? = null,
+    val editedTargetDate: LocalDate? = null,
+)
+
+/**
+ * Per-user collection of uncommitted Monthly Reflection triage decisions keyed by task ID.
+ *
+ * Intentionally decoupled from a single target calendar month so decisions survive across
+ * month boundaries for tasks that remain open.
+ */
+data class RolloverDraft(
+    val entries: Map<String, RolloverDraftEntry> = emptyMap(),
+) {
+    val isEmpty: Boolean
+        get() = entries.isEmpty()
+
+    companion object {
+        val EMPTY: RolloverDraft = RolloverDraft()
+    }
+}
+
+/**
+ * Typed outcome for executing a Monthly Reflection rollover, distinguishing normal
+ * multi-device sync conflicts from storage/network failures.
+ */
+sealed interface RolloverExecutionResult {
+    data class Completed(
+        val outcome: RolloverOutcome,
+    ) : RolloverExecutionResult
+
+    data class QueueOutdated(
+        val refreshedQueue: List<Task>,
+        val closingMonth: YearMonth,
+    ) : RolloverExecutionResult
+
+    data class AlreadyUpToDate(
+        val activeYearMonth: YearMonth,
+    ) : RolloverExecutionResult
+}

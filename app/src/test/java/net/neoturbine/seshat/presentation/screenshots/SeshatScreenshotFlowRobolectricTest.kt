@@ -13,6 +13,8 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import net.neoturbine.seshat.domain.model.Task
+import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.model.ThemePreference
 import net.neoturbine.seshat.presentation.journal.JournalIntent
 import org.junit.AfterClass
@@ -26,7 +28,9 @@ import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.time.Duration
+import java.time.Instant
 import java.time.LocalDate
+import java.time.YearMonth
 
 /**
  * End-to-end JVM user-flow tests that walk through every screen, modal, snackbar, sync state,
@@ -422,6 +426,34 @@ class SeshatScreenshotFlowRobolectricTest {
             .onNodeWithTag("rollover_edit_target_date_button_task-2")
             .assertTextContains("by Nov 18, 2026")
 
+        // Step back mid-triage -> draft is quietly saved and Feed banner shifts to "Continue"
+        composeTestRule.onNodeWithTag("rollover_back_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("feed_screen").assertIsDisplayed()
+        composeTestRule
+            .onNodeWithTag("rollover_banner_action", useUnmergedTree = true)
+            .assertTextContains("Continue")
+        snap(
+            section = sectionFirstRollover,
+            stepKey = "feed_rollover_banner_continue",
+            title = "Feed — Rollover Banner (Continue Draft)",
+            description =
+                "Stepping away from Monthly Reflection quietly saves choices locally and updates " +
+                    "the banner CTA to 'Continue' with zero counts or discard prompts.",
+        )
+
+        // Resume Monthly Reflection -> saved Edit & Carry choice and wording restore seamlessly
+        composeTestRule.onNodeWithTag("rollover_banner").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("monthly_reflection_screen").assertIsDisplayed()
+        composeTestRule
+            .onNodeWithTag("rollover_checklist")
+            .performScrollToKey("rollover_item_task-2")
+        composeTestRule.waitForIdle()
+        composeTestRule
+            .onNodeWithTag("rollover_edit_input_task-2")
+            .assertTextContains("Outline 3 key Q4 findings")
+
         // Open Edit & Carry on task-4 to verify past Oct 20 date defaults to no target (no guilt)
         composeTestRule
             .onNodeWithTag("rollover_checklist")
@@ -463,7 +495,39 @@ class SeshatScreenshotFlowRobolectricTest {
                     "preserved, live tallies, and enabled commit button.",
         )
 
-        // Commit rollover -> wait for navigation back to November Feed with completion snackbar visible
+        // Simulate a previously offline device syncing a prior-month open task just before commit
+        val lateSyncedTask =
+            Task(
+                id = "task-late-sync",
+                title = "Mail spare house key",
+                status = TaskStatus.OPEN,
+                loggedDate = LocalDate.of(2026, 10, 14),
+                activeMonth = YearMonth.of(2026, 10),
+                createdAt = Instant.parse("2026-10-14T15:00:00Z"),
+            )
+        harness.store.value = harness.store.value + (lateSyncedTask.id to lateSyncedTask)
+
+        composeTestRule.onNodeWithTag("rollover_commit_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("rollover_sync_notice_banner").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("rollover_commit_button").assertIsNotEnabled()
+        composeTestRule
+            .onNodeWithTag("rollover_checklist")
+            .performScrollToKey("rollover_item_task-late-sync")
+        composeTestRule.waitForIdle()
+        snap(
+            section = sectionFirstRollover,
+            stepKey = "monthly_reflection_sync_refresh_notice",
+            title = "Monthly Reflection — Synced Task Auto-Refresh Notice",
+            description =
+                "If another device syncs a prior-month task mid-triage, the queue refreshes automatically " +
+                    "while keeping all saved choices intact and surfacing a calm notice above Commit.",
+        )
+
+        // Decide the newly synced task (cross out so November carryovers stay unchanged) and commit
+        composeTestRule.onNodeWithTag("rollover_choice_cross_task-late-sync").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("rollover_commit_button").assertIsEnabled()
         composeTestRule.onNodeWithTag("rollover_commit_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("feed_month_header").assertTextContains("November 2026")

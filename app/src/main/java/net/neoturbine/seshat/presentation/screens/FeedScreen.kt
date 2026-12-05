@@ -136,6 +136,7 @@ fun FeedScreen(
                 RolloverBanner(
                     targetMonth = targetMonth,
                     onStartRollover = onOpenRollover,
+                    hasDraftInProgress = uiState.hasRolloverDraftInProgress,
                     modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp),
                 )
             }

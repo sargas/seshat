@@ -1,5 +1,10 @@
 package net.neoturbine.seshat.presentation.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -27,10 +32,11 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import net.neoturbine.seshat.R
+import net.neoturbine.seshat.presentation.rollover.RolloverSyncNotice
 
 /**
  * Sticky bottom commit footer for Monthly Reflection showing inline commit errors,
- * live triage progress counts, and the commit CTA for the target calendar month.
+ * calm sync-refresh notices, live triage progress counts, and the commit CTA for the target calendar month.
  */
 @Composable
 fun RolloverCommitBar(
@@ -46,6 +52,8 @@ fun RolloverCommitBar(
     onDismissError: () -> Unit,
     onCommit: () -> Unit,
     modifier: Modifier = Modifier,
+    syncNotice: RolloverSyncNotice? = null,
+    onDismissSyncNotice: () -> Unit = {},
 ) {
     val colorScheme = MaterialTheme.colorScheme
 
@@ -66,6 +74,51 @@ fun RolloverCommitBar(
                         .padding(horizontal = 20.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                AnimatedVisibility(
+                    visible = syncNotice != null,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut(),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = colorScheme.secondaryContainer,
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .testTag("rollover_sync_notice_banner"),
+                    ) {
+                        Row(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = stringResource(R.string.rollover_notice_queue_refreshed),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colorScheme.onSecondaryContainer,
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(
+                                onClick = onDismissSyncNotice,
+                                modifier =
+                                    Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("rollover_sync_notice_dismiss_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Close,
+                                    contentDescription = stringResource(R.string.action_dismiss),
+                                    tint = colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+
                 if (hasCommitError) {
                     Surface(
                         shape = RoundedCornerShape(10.dp),

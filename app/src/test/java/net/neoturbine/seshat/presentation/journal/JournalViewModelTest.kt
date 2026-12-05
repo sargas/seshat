@@ -12,11 +12,15 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import net.neoturbine.seshat.domain.model.RolloverDraft
+import net.neoturbine.seshat.domain.model.RolloverDraftChoice
+import net.neoturbine.seshat.domain.model.RolloverDraftEntry
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.port.DispatcherProvider
 import net.neoturbine.seshat.domain.usecase.BuildMonthFeedUseCase
 import net.neoturbine.seshat.testutil.FakeClockProvider
+import net.neoturbine.seshat.testutil.FakeRolloverDraftRepository
 import net.neoturbine.seshat.testutil.FakeTaskRepository
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -587,6 +591,57 @@ class JournalViewModelTest {
             assertTrue(vm.uiState.value.feed === initialFeed)
             assertTrue(vm.uiState.value.reflectionFeed === initialReflectionFeed)
             assertEquals(dispatchesAfterCapture, trackingDispatcher.dispatchCount)
+        }
+
+    @Test
+    fun `tracks rollover draft in progress for open prior-month tasks without re-sorting feeds`() =
+        runTest {
+            val draftRepo = FakeRolloverDraftRepository()
+            val trackingDispatcher = TrackingDispatcher(testDispatcher)
+            val vm =
+                JournalViewModel(
+                    taskRepository = fakeTaskRepo,
+                    buildMonthFeedUseCase = BuildMonthFeedUseCase(),
+                    clockProvider = fakeClock,
+                    idGenerator = { "draft-task-1" },
+                    rolloverDraftRepository = draftRepo,
+                    dispatcherProvider = TestDispatcherProvider(trackingDispatcher),
+                )
+            backgroundScope.launch { vm.uiState.collect {} }
+            advanceUntilIdle()
+
+            // Log a November open task and advance clock into December
+            vm.onIntent(JournalIntent.CaptureTextChanged("November open item"))
+            vm.onIntent(JournalIntent.SubmitCapture)
+            advanceUntilIdle()
+
+            fakeClock.today = LocalDate.of(2026, 12, 2)
+            vm.onIntent(JournalIntent.RefreshClock)
+            advanceUntilIdle()
+
+            assertTrue(vm.uiState.value.hasPendingRollover)
+            assertFalse(vm.uiState.value.hasRolloverDraftInProgress)
+
+            val feedBeforeDraft = vm.uiState.value.feed
+            val dispatchesBeforeDraft = trackingDispatcher.dispatchCount
+
+            // Saving a local draft flips hasRolloverDraftInProgress true without re-sorting feed
+            draftRepo.saveDraft(
+                RolloverDraft(
+                    mapOf("draft-task-1" to RolloverDraftEntry(choice = RolloverDraftChoice.CARRY_OVER)),
+                ),
+            )
+            advanceUntilIdle()
+
+            assertTrue(vm.uiState.value.hasRolloverDraftInProgress)
+            assertTrue(vm.uiState.value.feed === feedBeforeDraft)
+            assertEquals(dispatchesBeforeDraft, trackingDispatcher.dispatchCount)
+
+            // Completing that task directly from Feed clears hasRolloverDraftInProgress automatically
+            vm.onIntent(JournalIntent.ToggleTaskDone("draft-task-1"))
+            advanceUntilIdle()
+
+            assertFalse(vm.uiState.value.hasRolloverDraftInProgress)
         }
 
     private class TestDispatcherProvider(

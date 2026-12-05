@@ -1,6 +1,8 @@
 package net.neoturbine.seshat.domain.usecase
 
+import kotlinx.coroutines.flow.first
 import net.neoturbine.seshat.domain.model.RolloverDecision
+import net.neoturbine.seshat.domain.model.RolloverExecutionResult
 import net.neoturbine.seshat.domain.model.RolloverOutcome
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
@@ -15,6 +17,8 @@ import java.util.UUID
  * Executes an atomic Monthly Reflection rollover using the append-only monthly snapshot model.
  *
  * - Enforces that [targetMonth] is strictly later than [closingMonth] (no early rollover).
+ * - Detects when another device has already advanced `activeYearMonth` ([RolloverExecutionResult.AlreadyUpToDate])
+ *   or synced additional prior-month open tasks ([RolloverExecutionResult.QueueOutdated]) before writing.
  * - Triages all OPEN tasks from months strictly before [targetMonth], leaving tasks already
  *   captured in [targetMonth] untouched in Daily Logs (`carryoverCount == 0`).
  * - Advances directly across single or multi-month gaps (e.g., Sep -> Dec or Dec -> Jan) in one pass.
@@ -34,13 +38,25 @@ class ExecuteMonthlyReflectionUseCase(
         closingMonth: YearMonth,
         targetMonth: YearMonth,
         decisions: Map<String, RolloverDecision>,
-    ): RolloverOutcome {
+    ): RolloverExecutionResult {
         require(targetMonth.isAfter(closingMonth)) {
             "Cannot roll over from $closingMonth into $targetMonth; target month must be later."
         }
 
+        val currentActiveMonth = taskRepository.observeJournalMeta().first().activeYearMonth
+        if (!targetMonth.isAfter(currentActiveMonth)) {
+            return RolloverExecutionResult.AlreadyUpToDate(activeYearMonth = currentActiveMonth)
+        }
+
         val priorOpenTasks = taskRepository.getOpenTasksBeforeMonth(beforeMonth = targetMonth)
         val openQueue = buildRolloverQueueUseCase(targetMonth = targetMonth, tasks = priorOpenTasks)
+
+        if (openQueue.any { task -> task.id !in decisions }) {
+            return RolloverExecutionResult.QueueOutdated(
+                refreshedQueue = openQueue,
+                closingMonth = currentActiveMonth,
+            )
+        }
 
         val now = clockProvider.now()
         val today = clockProvider.today()
@@ -51,10 +67,7 @@ class ExecuteMonthlyReflectionUseCase(
         var crossedOutCount = 0
 
         openQueue.forEach { task ->
-            val decision =
-                requireNotNull(decisions[task.id]) {
-                    "Missing rollover decision for open task ${task.id}."
-                }
+            val decision = decisions.getValue(task.id)
             when (
                 applyDecision(
                     task = task,
@@ -80,12 +93,14 @@ class ExecuteMonthlyReflectionUseCase(
             dailyReflectionDate = today,
         )
 
-        return RolloverOutcome(
-            closingMonth = closingMonth,
-            targetMonth = targetMonth,
-            carriedOverCount = carriedCount,
-            markedDoneCount = doneCount,
-            crossedOutCount = crossedOutCount,
+        return RolloverExecutionResult.Completed(
+            RolloverOutcome(
+                closingMonth = currentActiveMonth,
+                targetMonth = targetMonth,
+                carriedOverCount = carriedCount,
+                markedDoneCount = doneCount,
+                crossedOutCount = crossedOutCount,
+            ),
         )
     }
 

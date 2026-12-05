@@ -73,7 +73,9 @@
     <!-- Rollover Banner (Guilt-Free: target month only) -->
     <string name="rollover_banner_title">%1$s is here</string>
     <string name="rollover_banner_action">Start Rollover</string>
+    <string name="rollover_banner_action_continue">Continue</string>
     <string name="rollover_banner_cd">%1$s is here. Start Rollover.</string>
+    <string name="rollover_banner_continue_cd">%1$s is here. Continue Rollover.</string>
 
     <!-- Daily Reflection Prompt & Completion (Guilt-Free: identical across any gap of days) -->
     <string name="daily_reflection_banner_title">Time for your daily reflection</string>
@@ -111,6 +113,7 @@
     <string name="rollover_error_load_title">Could not load reflection</string>
     <string name="rollover_error_load_body">Something prevented reading your open tasks. Your entries are safe.</string>
     <string name="rollover_error_commit">Could not complete rollover. Nothing was changed — please try again.</string>
+    <string name="rollover_notice_queue_refreshed">New tasks synced from another device. Review them before completing rollover.</string>
     <string name="snackbar_rollover_completed">Rolled over into %1$s</string>
 
     <!-- Past Months Archive -->

@@ -26,6 +26,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,6 +37,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import net.neoturbine.seshat.R
 import net.neoturbine.seshat.presentation.components.EditorialTopBar
 import net.neoturbine.seshat.presentation.components.EmptyJournalState
@@ -69,6 +73,20 @@ fun MonthlyReflectionScreen(
             formatMonthName(uiState.targetYearMonth)
         }
     var datePickerTaskId by rememberSaveable { mutableStateOf<String?>(null) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    DisposableEffect(lifecycleOwner, onIntent) {
+        val observer =
+            LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_STOP) {
+                    onIntent(MonthlyReflectionIntent.FlushDraft)
+                }
+            }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
 
     Column(
         modifier =
@@ -82,7 +100,10 @@ fun MonthlyReflectionScreen(
         EditorialTopBar(
             title = targetMonthHeader,
             subtitle = stringResource(R.string.rollover_subtitle),
-            onNavigateBack = onNavigateBack,
+            onNavigateBack = {
+                onIntent(MonthlyReflectionIntent.FlushDraft)
+                onNavigateBack()
+            },
             backContentDescription = stringResource(R.string.rollover_back_cd),
             backButtonTestTag = "rollover_back_button",
             titleTestTag = "rollover_month_header",
@@ -248,6 +269,8 @@ fun MonthlyReflectionScreen(
                 targetMonthName = targetMonthName,
                 onDismissError = { onIntent(MonthlyReflectionIntent.DismissError) },
                 onCommit = { onIntent(MonthlyReflectionIntent.CommitRollover) },
+                syncNotice = uiState.syncNotice,
+                onDismissSyncNotice = { onIntent(MonthlyReflectionIntent.DismissSyncNotice) },
             )
         }
     }

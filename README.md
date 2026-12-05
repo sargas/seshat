@@ -107,5 +107,6 @@ Single unified todo list (unprioritized; engineering work includes dedicated uni
 - **In-App Account & Cloud Data Deletion**: Add a Settings flow (aligned with Google Play's Account Deletion Policy) to delete all user tasks and `journal_meta/state` (updating `firestore.rules` accordingly) and delete the Firebase Auth account.
 - **Cross-Month Journal Search**: Support fast local search across active and archived months to find past tasks without opening closed months one by one.
 - **Remove Task Counts from UI**: Remove visible task counts from the UI so seeing a large number of tasks carrying over never feels overwhelming.
-- **Unsaved Monthly Reflection Triage Guard**: Show a calm discard confirmation dialog when navigating back from `MonthlyReflectionScreen` with unsaved triage choices (`decidedCount > 0`).
 - **Re-Tap Active Tab to Scroll to Top**: Smooth-scroll the active `Feed` or `Daily Reflection` list back to the top when re-tapping its currently selected bottom navigation tab.
+- **Late-Synced Prior-Month Open Tasks Recovery**: Surface or re-prompt for prior-month open tasks synced from a previously offline device after a monthly rollover has already advanced `activeYearMonth`, so they do not wait unseen in a closed archive month until the next calendar month.
+- **Quiet Local Auto-Save for Quick Capture Drafts**: Persist unfinished Quick Capture text locally per signed-in user (using typed Jetpack DataStore) so interruptions such as incoming calls, app eviction, or device restarts never lose an in-progress capture.

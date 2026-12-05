@@ -8,6 +8,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import net.neoturbine.seshat.R
 import net.neoturbine.seshat.data.repository.AndroidConnectivityRepository
 import net.neoturbine.seshat.data.repository.DataStorePreferencesRepository
+import net.neoturbine.seshat.data.repository.DataStoreRolloverDraftRepository
 import net.neoturbine.seshat.data.repository.FirebaseAuthSessionRepository
 import net.neoturbine.seshat.data.repository.FirestoreTaskRepository
 import net.neoturbine.seshat.domain.port.AuthSessionRepository
@@ -16,6 +17,7 @@ import net.neoturbine.seshat.domain.port.ConnectivityRepository
 import net.neoturbine.seshat.domain.port.DefaultDispatcherProvider
 import net.neoturbine.seshat.domain.port.DispatcherProvider
 import net.neoturbine.seshat.domain.port.JournalPreferencesRepository
+import net.neoturbine.seshat.domain.port.RolloverDraftRepository
 import net.neoturbine.seshat.domain.port.SystemClockProvider
 import net.neoturbine.seshat.domain.port.TaskRepository
 import net.neoturbine.seshat.domain.usecase.BuildArchiveUseCase
@@ -85,6 +87,13 @@ class SeshatContainer(
             )
         }
 
+        val rolloverDraftRepository: RolloverDraftRepository by lazy {
+            DataStoreRolloverDraftRepository(
+                context = appContext,
+                userId = userId,
+            )
+        }
+
         val executeMonthlyReflectionUseCase: ExecuteMonthlyReflectionUseCase by lazy {
             ExecuteMonthlyReflectionUseCase(
                 taskRepository = taskRepository,
@@ -101,6 +110,7 @@ class SeshatContainer(
                         buildMonthFeedUseCase = buildMonthFeedUseCase,
                         clockProvider = clockProvider,
                         connectivityRepository = connectivityRepository,
+                        rolloverDraftRepository = rolloverDraftRepository,
                         dispatcherProvider = dispatcherProvider,
                     )
                 }
@@ -110,6 +120,7 @@ class SeshatContainer(
                         buildRolloverQueueUseCase = buildRolloverQueueUseCase,
                         executeMonthlyReflectionUseCase = executeMonthlyReflectionUseCase,
                         clockProvider = clockProvider,
+                        rolloverDraftRepository = rolloverDraftRepository,
                     )
                 }
                 initializer {

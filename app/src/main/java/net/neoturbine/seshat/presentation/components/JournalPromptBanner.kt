@@ -38,6 +38,7 @@ internal fun JournalPromptBanner(
     titleTestTag: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    actionTestTag: String? = null,
 ) {
     val colorScheme = MaterialTheme.colorScheme
 
@@ -95,6 +96,12 @@ internal fun JournalPromptBanner(
                             fontWeight = FontWeight.SemiBold,
                         ),
                     color = colorScheme.primary,
+                    modifier =
+                        if (actionTestTag != null) {
+                            Modifier.testTag(actionTestTag)
+                        } else {
+                            Modifier
+                        },
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Icon(

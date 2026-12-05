@@ -11,6 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import net.neoturbine.seshat.domain.model.DisplayPreferences
+import net.neoturbine.seshat.domain.model.RolloverDraft
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.ThemePreference
 import net.neoturbine.seshat.domain.model.UserAccount
@@ -30,6 +31,7 @@ import net.neoturbine.seshat.presentation.journal.JournalViewModel
 import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionViewModel
 import net.neoturbine.seshat.presentation.screens.AuthScreen
 import net.neoturbine.seshat.presentation.settings.SettingsViewModel
+import net.neoturbine.seshat.testutil.FakeRolloverDraftRepository
 import net.neoturbine.seshat.testutil.FakeTaskRepository
 import net.neoturbine.seshat.ui.theme.SeshatTheme
 import java.time.Instant
@@ -110,6 +112,7 @@ class TimeTravelTestHarness(
             initialMonth = YearMonth.from(initialDate),
             initialTasks = initialTasks,
         )
+    val rolloverDraftRepository = FakeRolloverDraftRepository()
     val store: MutableStateFlow<Map<String, Task>> get() = taskRepository.store
     val activeMonth: MutableStateFlow<YearMonth> get() = taskRepository.activeMonth
     val lastDailyReflectionDate: MutableStateFlow<LocalDate?> get() = taskRepository.lastDailyReflectionDate
@@ -168,6 +171,7 @@ class TimeTravelTestHarness(
             buildMonthFeedUseCase = BuildMonthFeedUseCase(),
             clockProvider = clock,
             connectivityRepository = connectivityRepository,
+            rolloverDraftRepository = rolloverDraftRepository,
             idGenerator = { "task-${nextTaskNumber++}" },
             dispatcherProvider = dispatchers,
         )
@@ -189,6 +193,7 @@ class TimeTravelTestHarness(
                     buildRolloverQueueUseCase = queueUseCase,
                     executeMonthlyReflectionUseCase = executeUseCase,
                     clockProvider = clock,
+                    rolloverDraftRepository = rolloverDraftRepository,
                 )
             }
             initializer {
@@ -260,6 +265,7 @@ class TimeTravelTestHarness(
                     viewModelFactory = viewModelFactory,
                     viewModel = journalViewModel,
                     onSignOut = {
+                        rolloverDraftRepository.draftFlow.value = RolloverDraft.EMPTY
                         authErrorMessage.value = null
                         signedInAccount.value = null
                     },

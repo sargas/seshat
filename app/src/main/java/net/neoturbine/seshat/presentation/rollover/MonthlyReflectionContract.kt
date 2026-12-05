@@ -2,6 +2,7 @@ package net.neoturbine.seshat.presentation.rollover
 
 import androidx.compose.runtime.Immutable
 import net.neoturbine.seshat.domain.model.RolloverDecision
+import net.neoturbine.seshat.domain.model.RolloverDraftChoice
 import net.neoturbine.seshat.domain.model.Task
 import java.time.LocalDate
 import java.time.YearMonth
@@ -17,6 +18,26 @@ enum class RolloverError {
     LOAD_FAILED,
     COMMIT_FAILED,
 }
+
+enum class RolloverSyncNotice {
+    NEW_TASKS_SYNCED,
+}
+
+internal fun RolloverChoice.toDraftChoice(): RolloverDraftChoice =
+    when (this) {
+        RolloverChoice.CARRY_OVER -> RolloverDraftChoice.CARRY_OVER
+        RolloverChoice.EDIT_AND_CARRY -> RolloverDraftChoice.EDIT_AND_CARRY
+        RolloverChoice.MARK_DONE -> RolloverDraftChoice.MARK_DONE
+        RolloverChoice.CROSS_OUT -> RolloverDraftChoice.CROSS_OUT
+    }
+
+internal fun RolloverDraftChoice.toUiChoice(): RolloverChoice =
+    when (this) {
+        RolloverDraftChoice.CARRY_OVER -> RolloverChoice.CARRY_OVER
+        RolloverDraftChoice.EDIT_AND_CARRY -> RolloverChoice.EDIT_AND_CARRY
+        RolloverDraftChoice.MARK_DONE -> RolloverChoice.MARK_DONE
+        RolloverDraftChoice.CROSS_OUT -> RolloverChoice.CROSS_OUT
+    }
 
 @Immutable
 data class RolloverTriageItem(
@@ -123,6 +144,7 @@ data class MonthlyReflectionUiState(
     val isLoading: Boolean = true,
     val isCommitting: Boolean = false,
     val error: RolloverError? = null,
+    val syncNotice: RolloverSyncNotice? = null,
 ) {
     val summary: RolloverTriageSummary = RolloverTriageSummary.from(items)
 
@@ -171,6 +193,10 @@ sealed interface MonthlyReflectionIntent {
     data object RetryLoad : MonthlyReflectionIntent
 
     data object DismissError : MonthlyReflectionIntent
+
+    data object DismissSyncNotice : MonthlyReflectionIntent
+
+    data object FlushDraft : MonthlyReflectionIntent
 }
 
 sealed interface MonthlyReflectionEffect {

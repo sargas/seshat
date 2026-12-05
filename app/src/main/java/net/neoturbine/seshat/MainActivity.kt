@@ -21,7 +21,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import net.neoturbine.seshat.app.GoogleCredentialAuthController
 import net.neoturbine.seshat.app.SeshatApplication
 import net.neoturbine.seshat.app.SeshatContainer
@@ -184,7 +186,10 @@ private fun SeshatAuthenticatedRoot(
                     onSignOut = {
                         authErrorMessage = null
                         coroutineScope.launch {
-                            GoogleCredentialAuthController.signOut(activity)
+                            withContext(NonCancellable) {
+                                runCatching { userScope.rolloverDraftRepository.clearDraft() }
+                                GoogleCredentialAuthController.signOut(activity)
+                            }
                         }
                     },
                 )

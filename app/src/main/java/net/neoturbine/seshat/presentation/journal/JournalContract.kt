@@ -17,6 +17,7 @@ data class JournalUiState(
     val activeYearMonth: YearMonth,
     val today: LocalDate,
     val pendingRolloverTarget: YearMonth? = null,
+    val hasRolloverDraftInProgress: Boolean = false,
     val lastDailyReflectionDate: LocalDate? = null,
     val feed: MonthFeed,
     val reflectionFeed: MonthFeed,

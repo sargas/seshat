@@ -19,17 +19,31 @@ fun RolloverBanner(
     targetMonth: YearMonth,
     onStartRollover: () -> Unit,
     modifier: Modifier = Modifier,
+    hasDraftInProgress: Boolean = false,
 ) {
     val locale = Locale.getDefault()
     val monthName = remember(targetMonth, locale) { formatMonthName(targetMonth) }
+    val actionLabel =
+        if (hasDraftInProgress) {
+            stringResource(R.string.rollover_banner_action_continue)
+        } else {
+            stringResource(R.string.rollover_banner_action)
+        }
+    val contentDescription =
+        if (hasDraftInProgress) {
+            stringResource(R.string.rollover_banner_continue_cd, monthName)
+        } else {
+            stringResource(R.string.rollover_banner_cd, monthName)
+        }
 
     JournalPromptBanner(
         leadingIcon = ImageVector.vectorResource(R.drawable.ic_event_repeat),
         title = stringResource(R.string.rollover_banner_title, monthName),
-        actionLabel = stringResource(R.string.rollover_banner_action),
-        contentDescription = stringResource(R.string.rollover_banner_cd, monthName),
+        actionLabel = actionLabel,
+        contentDescription = contentDescription,
         bannerTestTag = "rollover_banner",
         titleTestTag = "rollover_banner_title",
+        actionTestTag = "rollover_banner_action",
         onClick = onStartRollover,
         modifier = modifier,
     )

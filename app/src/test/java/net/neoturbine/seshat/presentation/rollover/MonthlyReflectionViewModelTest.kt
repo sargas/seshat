@@ -9,11 +9,15 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import net.neoturbine.seshat.domain.model.RolloverDraft
+import net.neoturbine.seshat.domain.model.RolloverDraftChoice
+import net.neoturbine.seshat.domain.model.RolloverDraftEntry
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.usecase.BuildRolloverQueueUseCase
 import net.neoturbine.seshat.domain.usecase.ExecuteMonthlyReflectionUseCase
 import net.neoturbine.seshat.testutil.FakeClockProvider
+import net.neoturbine.seshat.testutil.FakeRolloverDraftRepository
 import net.neoturbine.seshat.testutil.FakeTaskRepository
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -330,5 +334,319 @@ class MonthlyReflectionViewModelTest {
 
             assertFalse(viewModel.uiState.value.isRolloverEligible)
             assertFalse(viewModel.uiState.value.canCommit)
+        }
+
+    @Test
+    fun `quietly saves choices edited titles and cleared target dates then restores and clears on commit`() =
+        runTest(testDispatcher) {
+            val nov = YearMonth.of(2026, 11)
+            val dec = YearMonth.of(2026, 12)
+            val task1 =
+                Task(
+                    id = "t-1",
+                    title = "Renew AWS certs",
+                    status = TaskStatus.OPEN,
+                    loggedDate = LocalDate.of(2026, 11, 2),
+                    activeMonth = nov,
+                    targetDate = LocalDate.of(2026, 12, 18),
+                    createdAt = Instant.ofEpochMilli(100L),
+                )
+            val task2 =
+                Task(
+                    id = "t-2",
+                    title = "Wash winter coat",
+                    status = TaskStatus.OPEN,
+                    loggedDate = LocalDate.of(2026, 11, 18),
+                    activeMonth = nov,
+                    createdAt = Instant.ofEpochMilli(200L),
+                )
+            val repo = FakeTaskRepository(initialMonth = nov, initialTasks = listOf(task1, task2))
+            val draftRepo = FakeRolloverDraftRepository()
+            val clock = FakeClockProvider(LocalDate.of(2026, 12, 1))
+            val queueUseCase = BuildRolloverQueueUseCase()
+            val executeUseCase =
+                ExecuteMonthlyReflectionUseCase(
+                    taskRepository = repo,
+                    buildRolloverQueueUseCase = queueUseCase,
+                    clockProvider = clock,
+                )
+
+            // First session: select Edit & Carry, clear target date, type edited title, flush immediately
+            val firstVm =
+                MonthlyReflectionViewModel(
+                    taskRepository = repo,
+                    buildRolloverQueueUseCase = queueUseCase,
+                    executeMonthlyReflectionUseCase = executeUseCase,
+                    clockProvider = clock,
+                    rolloverDraftRepository = draftRepo,
+                )
+            advanceUntilIdle()
+
+            firstVm.onIntent(MonthlyReflectionIntent.SelectChoice("t-1", RolloverChoice.EDIT_AND_CARRY))
+            firstVm.onIntent(MonthlyReflectionIntent.UpdateEditedTargetDate("t-1", null))
+            firstVm.onIntent(MonthlyReflectionIntent.UpdateEditedTitle("t-1", "Book AWS exam"))
+            firstVm.onIntent(MonthlyReflectionIntent.FlushDraft)
+            advanceUntilIdle()
+
+            assertEquals(1, draftRepo.currentDraft.entries.size)
+            assertEquals(
+                "Book AWS exam",
+                draftRepo.currentDraft.entries
+                    .getValue("t-1")
+                    .editedTitle,
+            )
+            assertNull(
+                draftRepo.currentDraft.entries
+                    .getValue("t-1")
+                    .editedTargetDate,
+            )
+
+            // Reopen fresh ViewModel -> restores choice, edited title, and explicitly cleared null target date
+            val resumedVm =
+                MonthlyReflectionViewModel(
+                    taskRepository = repo,
+                    buildRolloverQueueUseCase = queueUseCase,
+                    executeMonthlyReflectionUseCase = executeUseCase,
+                    clockProvider = clock,
+                    rolloverDraftRepository = draftRepo,
+                )
+            advanceUntilIdle()
+
+            val restoredItem =
+                resumedVm.uiState.value.items
+                    .first { it.task.id == "t-1" }
+            assertEquals(RolloverChoice.EDIT_AND_CARRY, restoredItem.selectedChoice)
+            assertEquals("Book AWS exam", restoredItem.editedTitle)
+            assertNull(restoredItem.editedTargetDate)
+            assertNull(
+                resumedVm.uiState.value.items
+                    .first { it.task.id == "t-2" }
+                    .selectedChoice,
+            )
+
+            // Complete remaining item and commit -> local draft clears cleanly
+            resumedVm.onIntent(MonthlyReflectionIntent.SelectChoice("t-2", RolloverChoice.MARK_DONE))
+            resumedVm.onIntent(MonthlyReflectionIntent.CommitRollover)
+            advanceUntilIdle()
+
+            assertEquals(dec, repo.currentMonth)
+            assertTrue(draftRepo.currentDraft.isEmpty)
+        }
+
+    @Test
+    fun `keeps saved draft choices across month boundaries for still-open tasks and prunes resolved ones`() =
+        runTest(testDispatcher) {
+            val mar = YearMonth.of(2026, 3)
+            val apr = YearMonth.of(2026, 4)
+            val stillOpenMar =
+                Task(
+                    id = "mar-open",
+                    title = "Schedule eye exam",
+                    status = TaskStatus.OPEN,
+                    loggedDate = LocalDate.of(2026, 3, 10),
+                    activeMonth = mar,
+                    createdAt = Instant.ofEpochMilli(100L),
+                )
+            val resolvedMar =
+                Task(
+                    id = "mar-done",
+                    title = "Done on Feed",
+                    status = TaskStatus.DONE,
+                    loggedDate = LocalDate.of(2026, 3, 12),
+                    activeMonth = mar,
+                    resolvedAt = Instant.ofEpochMilli(150L),
+                    createdAt = Instant.ofEpochMilli(110L),
+                )
+            val newOpenApr =
+                Task(
+                    id = "apr-open",
+                    title = "File state return",
+                    status = TaskStatus.OPEN,
+                    loggedDate = LocalDate.of(2026, 4, 8),
+                    activeMonth = apr,
+                    createdAt = Instant.ofEpochMilli(200L),
+                )
+            val repo =
+                FakeTaskRepository(
+                    initialMonth = mar,
+                    initialTasks = listOf(stillOpenMar, resolvedMar, newOpenApr),
+                )
+            val draftRepo =
+                FakeRolloverDraftRepository(
+                    initialDraft =
+                        RolloverDraft(
+                            mapOf(
+                                "mar-open" to RolloverDraftEntry(choice = RolloverDraftChoice.CARRY_OVER),
+                                "mar-done" to RolloverDraftEntry(choice = RolloverDraftChoice.CROSS_OUT),
+                            ),
+                        ),
+                )
+            // Clock has now moved to May (started draft in April, reopened in May)
+            val clock = FakeClockProvider(LocalDate.of(2026, 5, 2))
+            val queueUseCase = BuildRolloverQueueUseCase()
+            val executeUseCase =
+                ExecuteMonthlyReflectionUseCase(
+                    taskRepository = repo,
+                    buildRolloverQueueUseCase = queueUseCase,
+                    clockProvider = clock,
+                )
+
+            val viewModel =
+                MonthlyReflectionViewModel(
+                    taskRepository = repo,
+                    buildRolloverQueueUseCase = queueUseCase,
+                    executeMonthlyReflectionUseCase = executeUseCase,
+                    clockProvider = clock,
+                    rolloverDraftRepository = draftRepo,
+                )
+            advanceUntilIdle()
+
+            val itemsById =
+                viewModel.uiState.value.items
+                    .associateBy { it.task.id }
+            assertEquals(setOf("mar-open", "apr-open"), itemsById.keys)
+            assertEquals(RolloverChoice.CARRY_OVER, itemsById.getValue("mar-open").selectedChoice)
+            assertNull(itemsById.getValue("apr-open").selectedChoice)
+            // Resolved March task pruned from persisted draft
+            assertEquals(setOf("mar-open"), draftRepo.currentDraft.entries.keys)
+        }
+
+    @Test
+    fun `auto-refreshes queue and preserves draft choices when late-synced task arrives before commit`() =
+        runTest(testDispatcher) {
+            val nov = YearMonth.of(2026, 11)
+            val dec = YearMonth.of(2026, 12)
+            val task1 =
+                Task(
+                    id = "t-1",
+                    title = "Organize tax folder",
+                    status = TaskStatus.OPEN,
+                    loggedDate = LocalDate.of(2026, 11, 5),
+                    activeMonth = nov,
+                    createdAt = Instant.ofEpochMilli(100L),
+                )
+            val repo = FakeTaskRepository(initialMonth = nov, initialTasks = listOf(task1))
+            val draftRepo = FakeRolloverDraftRepository()
+            val clock = FakeClockProvider(LocalDate.of(2026, 12, 2))
+            val queueUseCase = BuildRolloverQueueUseCase()
+            val executeUseCase =
+                ExecuteMonthlyReflectionUseCase(
+                    taskRepository = repo,
+                    buildRolloverQueueUseCase = queueUseCase,
+                    clockProvider = clock,
+                )
+
+            val viewModel =
+                MonthlyReflectionViewModel(
+                    taskRepository = repo,
+                    buildRolloverQueueUseCase = queueUseCase,
+                    executeMonthlyReflectionUseCase = executeUseCase,
+                    clockProvider = clock,
+                    rolloverDraftRepository = draftRepo,
+                )
+            val effects = mutableListOf<MonthlyReflectionEffect>()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                viewModel.effects.collect { effects += it }
+            }
+            advanceUntilIdle()
+
+            // Decide t-1 with Edit & Carry
+            viewModel.onIntent(MonthlyReflectionIntent.SelectChoice("t-1", RolloverChoice.EDIT_AND_CARRY))
+            viewModel.onIntent(MonthlyReflectionIntent.UpdateEditedTitle("t-1", "Scan W-2 and 1099s"))
+            advanceUntilIdle()
+
+            // Offline device reconnects and syncs an older November task right before user taps Commit
+            val lateSynced =
+                Task(
+                    id = "t-late",
+                    title = "Mail spare key",
+                    status = TaskStatus.OPEN,
+                    loggedDate = LocalDate.of(2026, 11, 20),
+                    activeMonth = nov,
+                    createdAt = Instant.ofEpochMilli(200L),
+                )
+            repo.createTask(lateSynced)
+
+            viewModel.onIntent(MonthlyReflectionIntent.CommitRollover)
+            advanceUntilIdle()
+
+            val refreshed = viewModel.uiState.value
+            assertFalse(refreshed.isCommitting)
+            assertNull(refreshed.error)
+            assertEquals(RolloverSyncNotice.NEW_TASKS_SYNCED, refreshed.syncNotice)
+            assertFalse(refreshed.canCommit)
+            assertEquals(listOf("t-1", "t-late"), refreshed.items.map { it.task.id })
+            // Existing draft choice & edited title preserved
+            val preserved = refreshed.items.first { it.task.id == "t-1" }
+            assertEquals(RolloverChoice.EDIT_AND_CARRY, preserved.selectedChoice)
+            assertEquals("Scan W-2 and 1099s", preserved.editedTitle)
+            assertNull(refreshed.items.first { it.task.id == "t-late" }.selectedChoice)
+            assertEquals(nov, repo.currentMonth)
+
+            // Deciding the late-synced task auto-clears the calm notice and enables commit
+            viewModel.onIntent(MonthlyReflectionIntent.SelectChoice("t-late", RolloverChoice.CROSS_OUT))
+            assertNull(viewModel.uiState.value.syncNotice)
+            assertTrue(viewModel.uiState.value.canCommit)
+
+            viewModel.onIntent(MonthlyReflectionIntent.CommitRollover)
+            advanceUntilIdle()
+
+            assertEquals(dec, repo.currentMonth)
+            assertTrue(draftRepo.currentDraft.isEmpty)
+            assertEquals(listOf(MonthlyReflectionEffect.RolloverCompleted(dec)), effects)
+        }
+
+    @Test
+    fun `clears obsolete draft and transitions cleanly when another device already committed rollover`() =
+        runTest(testDispatcher) {
+            val nov = YearMonth.of(2026, 11)
+            val dec = YearMonth.of(2026, 12)
+            val task =
+                Task(
+                    id = "t-1",
+                    title = "Call insurer",
+                    status = TaskStatus.OPEN,
+                    loggedDate = LocalDate.of(2026, 11, 10),
+                    activeMonth = nov,
+                    createdAt = Instant.ofEpochMilli(100L),
+                )
+            val repo = FakeTaskRepository(initialMonth = nov, initialTasks = listOf(task))
+            val draftRepo = FakeRolloverDraftRepository()
+            val clock = FakeClockProvider(LocalDate.of(2026, 12, 2))
+            val queueUseCase = BuildRolloverQueueUseCase()
+            val executeUseCase =
+                ExecuteMonthlyReflectionUseCase(
+                    taskRepository = repo,
+                    buildRolloverQueueUseCase = queueUseCase,
+                    clockProvider = clock,
+                )
+
+            val viewModel =
+                MonthlyReflectionViewModel(
+                    taskRepository = repo,
+                    buildRolloverQueueUseCase = queueUseCase,
+                    executeMonthlyReflectionUseCase = executeUseCase,
+                    clockProvider = clock,
+                    rolloverDraftRepository = draftRepo,
+                )
+            advanceUntilIdle()
+
+            viewModel.onIntent(MonthlyReflectionIntent.SelectChoice("t-1", RolloverChoice.MARK_DONE))
+            advanceUntilIdle()
+            assertFalse(draftRepo.currentDraft.isEmpty)
+
+            // Another device finishes December rollover
+            repo.setActiveMonth(dec)
+
+            viewModel.onIntent(MonthlyReflectionIntent.CommitRollover)
+            advanceUntilIdle()
+
+            assertFalse(viewModel.uiState.value.isRolloverEligible)
+            assertTrue(
+                viewModel.uiState.value.items
+                    .isEmpty(),
+            )
+            assertNull(viewModel.uiState.value.error)
+            assertTrue(draftRepo.currentDraft.isEmpty)
         }
 }

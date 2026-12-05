@@ -27,14 +27,17 @@ import kotlinx.coroutines.launch
 import net.neoturbine.seshat.domain.model.FeedOrdering
 import net.neoturbine.seshat.domain.model.JournalMeta
 import net.neoturbine.seshat.domain.model.MonthFeed
+import net.neoturbine.seshat.domain.model.RolloverDraft
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.port.ClockProvider
 import net.neoturbine.seshat.domain.port.ConnectivityRepository
 import net.neoturbine.seshat.domain.port.DefaultDispatcherProvider
 import net.neoturbine.seshat.domain.port.DispatcherProvider
+import net.neoturbine.seshat.domain.port.RolloverDraftRepository
 import net.neoturbine.seshat.domain.port.TaskRepository
 import net.neoturbine.seshat.domain.usecase.BuildMonthFeedUseCase
+import java.time.LocalDate
 import java.time.YearMonth
 import java.util.UUID
 
@@ -45,6 +48,7 @@ class JournalViewModel(
     private val clockProvider: ClockProvider,
     private val idGenerator: () -> String = { UUID.randomUUID().toString() },
     private val connectivityRepository: ConnectivityRepository? = null,
+    rolloverDraftRepository: RolloverDraftRepository? = null,
     dispatcherProvider: DispatcherProvider = DefaultDispatcherProvider(),
 ) : ViewModel() {
     // Kept outside `uiState`'s combine pipeline so typing in Quick Capture never re-runs
@@ -60,6 +64,9 @@ class JournalViewModel(
 
     private val offlineFlow: Flow<Boolean> =
         connectivityRepository?.observeIsOffline() ?: flowOf(false)
+
+    private val rolloverDraftFlow: Flow<RolloverDraft> =
+        rolloverDraftRepository?.observeDraft() ?: flowOf(RolloverDraft.EMPTY)
 
     // Single shared metadata stream so both Feed/Reflection UI and mutations (Daily Reflection,
     // Undo guards) reuse one Firestore snapshot listener instead of attaching transient `.first()` ones.
@@ -132,23 +139,43 @@ class JournalViewModel(
         )
     }
 
+    private val reflectionMetaAndDraftFlow: Flow<ReflectionMetaAndDraft> =
+        combine(
+            journalMetaFlow.map { it.lastDailyReflectionDate }.distinctUntilChanged(),
+            rolloverDraftFlow,
+        ) { lastDailyReflectionDate, rolloverDraft ->
+            ReflectionMetaAndDraft(
+                lastDailyReflectionDate = lastDailyReflectionDate,
+                rolloverDraft = rolloverDraft,
+            )
+        }
+
     val uiState: StateFlow<JournalUiState> =
         combine(
             builtFeedsFlow,
-            journalMetaFlow.map { it.lastDailyReflectionDate }.distinctUntilChanged(),
+            reflectionMetaAndDraftFlow,
             editingTaskId,
             clockRefreshTick,
             offlineFlow,
-        ) { builtFeeds, lastDailyReflectionDate, selectedEditId, _, isOffline ->
+        ) { builtFeeds, metaAndDraft, selectedEditId, _, isOffline ->
             val editingTask = selectedEditId?.let { id -> builtFeeds.tasks.firstOrNull { it.id == id } }
             val currentMonth = clockProvider.currentYearMonth()
             val pendingTarget = if (currentMonth.isAfter(builtFeeds.activeMonth)) currentMonth else null
+            val hasDraftInProgress =
+                pendingTarget != null &&
+                    !metaAndDraft.rolloverDraft.isEmpty &&
+                    builtFeeds.tasks.any { task ->
+                        task.activeMonth.isBefore(pendingTarget) &&
+                            task.status == TaskStatus.OPEN &&
+                            task.id in metaAndDraft.rolloverDraft.entries
+                    }
 
             JournalUiState(
                 activeYearMonth = builtFeeds.activeMonth,
                 today = clockProvider.today(),
                 pendingRolloverTarget = pendingTarget,
-                lastDailyReflectionDate = lastDailyReflectionDate,
+                hasRolloverDraftInProgress = hasDraftInProgress,
+                lastDailyReflectionDate = metaAndDraft.lastDailyReflectionDate,
                 feed = builtFeeds.feed,
                 reflectionFeed = builtFeeds.reflectionFeed,
                 editingTask = editingTask,
@@ -467,5 +494,10 @@ class JournalViewModel(
         val tasks: List<Task>,
         val feed: MonthFeed,
         val reflectionFeed: MonthFeed,
+    )
+
+    private data class ReflectionMetaAndDraft(
+        val lastDailyReflectionDate: LocalDate?,
+        val rolloverDraft: RolloverDraft,
     )
 }
