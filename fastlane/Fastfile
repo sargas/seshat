@@ -1,0 +1,21 @@
+default_platform(:android)
+
+platform :android do
+  desc "Upload a signed release AAB to the Google Play Internal Testing track"
+  lane :deploy_internal do |options|
+    aab_path = options[:aab] || "app/build/outputs/bundle/release/app-release.aab"
+    json_key_path = options[:json_key] || ENV["GOOGLE_APPLICATION_CREDENTIALS"]
+
+    upload_to_play_store(
+      track: "internal",
+      release_status: "completed",
+      aab: aab_path,
+      json_key: json_key_path,
+      skip_upload_apk: true,
+      skip_upload_metadata: true,
+      skip_upload_changelogs: true,
+      skip_upload_images: true,
+      skip_upload_screenshots: true,
+    )
+  end
+end

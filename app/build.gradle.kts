@@ -16,12 +16,29 @@ android {
     namespace = "net.neoturbine.seshat"
     compileSdk { version = release(37) }
 
+    val resolvedVersionCode =
+        providers
+            .environmentVariable("SESHAT_VERSION_CODE")
+            .map { value ->
+                requireNotNull(value.toIntOrNull()) {
+                    "SESHAT_VERSION_CODE must be a positive integer, was '$value'."
+                }.also { code ->
+                    require(code > 0) { "SESHAT_VERSION_CODE must be > 0, was $code." }
+                }
+            }.orElse(4)
+            .get()
+    val resolvedVersionName =
+        providers
+            .environmentVariable("SESHAT_VERSION_NAME")
+            .orElse("0.1.$resolvedVersionCode")
+            .get()
+
     defaultConfig {
         applicationId = "net.neoturbine.seshat"
         minSdk = 35
         targetSdk = 36
-        versionCode = 4
-        versionName = "4.0"
+        versionCode = resolvedVersionCode
+        versionName = resolvedVersionName
     }
 
     // Do not remove or modify these signingConfigs. They are necessary for building, installing,

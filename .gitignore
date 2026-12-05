@@ -16,6 +16,9 @@
 local.properties
 .env
 debug.keystore
+*.jks
+*.keystore
+upload_certificate.pem
 app/google-services.json
 .firebase/
 *-debug.log
