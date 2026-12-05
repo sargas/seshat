@@ -179,7 +179,7 @@ internal fun TargetDateSelectorRow(
                 } else {
                     colorScheme.surface
                 },
-            border = BorderStroke(1.dp, colorScheme.outlineVariant),
+            border = BorderStroke(1.dp, colorScheme.outline),
             modifier =
                 Modifier
                     .minimumInteractiveComponentSize()

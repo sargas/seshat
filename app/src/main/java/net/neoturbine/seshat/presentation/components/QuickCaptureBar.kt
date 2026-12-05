@@ -48,9 +48,9 @@ fun QuickCaptureBar(
                 width = 1.dp,
                 color =
                     if (canSubmit) {
-                        colorScheme.primary.copy(alpha = 0.45f)
+                        colorScheme.primary
                     } else {
-                        colorScheme.outlineVariant
+                        colorScheme.outline
                     },
             ),
     ) {
@@ -68,7 +68,7 @@ fun QuickCaptureBar(
                     if (canSubmit) {
                         colorScheme.primary
                     } else {
-                        colorScheme.onSurfaceVariant.copy(alpha = 0.55f)
+                        colorScheme.onSurfaceVariant
                     },
                 modifier = Modifier.padding(end = 12.dp),
             )
@@ -103,7 +103,7 @@ fun QuickCaptureBar(
                         Text(
                             text = stringResource(R.string.quick_capture_placeholder),
                             style = MaterialTheme.typography.bodyLarge,
-                            color = colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                            color = colorScheme.onSurfaceVariant,
                         )
                     }
                     innerTextField()

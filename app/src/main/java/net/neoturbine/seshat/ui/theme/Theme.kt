@@ -23,7 +23,7 @@ data class SeshatExtendedColors(
     val mutedActionIcon: Color,
 )
 
-private val LightSeshatExtendedColors =
+internal val LightSeshatExtendedColors =
     SeshatExtendedColors(
         resolvedInk = ResolvedInkLight,
         resolvedOutline = ResolvedOutlineLight,
@@ -31,7 +31,7 @@ private val LightSeshatExtendedColors =
         mutedActionIcon = MutedActionIconLight,
     )
 
-private val DarkSeshatExtendedColors =
+internal val DarkSeshatExtendedColors =
     SeshatExtendedColors(
         resolvedInk = ResolvedInkDark,
         resolvedOutline = ResolvedOutlineDark,
@@ -39,7 +39,7 @@ private val DarkSeshatExtendedColors =
         mutedActionIcon = MutedActionIconDark,
     )
 
-private fun dynamicExtendedColors(
+internal fun dynamicExtendedColors(
     colorScheme: ColorScheme,
     darkTheme: Boolean,
 ): SeshatExtendedColors =
@@ -62,7 +62,7 @@ object SeshatThemeTokens {
         get() = LocalSeshatExtendedColors.current
 }
 
-private val SeshatLightColorScheme =
+internal val SeshatLightColorScheme =
     lightColorScheme(
         primary = SlateInk,
         onPrimary = ParchmentBackground,
@@ -95,7 +95,7 @@ private val SeshatLightColorScheme =
         onErrorContainer = OnEditorialErrorContainerLight,
     )
 
-private val SeshatDarkColorScheme =
+internal val SeshatDarkColorScheme =
     darkColorScheme(
         primary = PeriwinkleSlate,
         onPrimary = OnPeriwinkleSlate,

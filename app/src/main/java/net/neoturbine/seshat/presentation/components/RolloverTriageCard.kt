@@ -214,7 +214,7 @@ fun RolloverTriageCard(
                         colors =
                             OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = colorScheme.primary,
-                                unfocusedBorderColor = colorScheme.outlineVariant,
+                                unfocusedBorderColor = colorScheme.outline,
                                 focusedContainerColor = colorScheme.surface,
                                 unfocusedContainerColor = colorScheme.surface,
                             ),
@@ -284,8 +284,8 @@ private fun RolloverDecisionChip(
             FilterChipDefaults.filterChipBorder(
                 enabled = true,
                 selected = selected,
-                borderColor = colorScheme.outlineVariant,
-                selectedBorderColor = colorScheme.primary.copy(alpha = 0.5f),
+                borderColor = colorScheme.outline,
+                selectedBorderColor = colorScheme.primary,
             ),
         modifier =
             Modifier

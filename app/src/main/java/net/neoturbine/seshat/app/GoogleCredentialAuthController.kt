@@ -1,5 +1,6 @@
 package net.neoturbine.seshat.app
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.content.res.Resources
@@ -142,10 +143,23 @@ object GoogleCredentialAuthController {
         }
     }
 
-    private fun resolveWebClientId(context: Context): String? =
-        try {
-            context.getString(R.string.default_web_client_id).takeIf { it.isNotBlank() }
+    // Resolved dynamically so debug builds still compile under MissingGoogleServicesStrategy.WARN
+    // when app/google-services.json is absent; res/raw/keep.xml preserves the generated string in release builds.
+    @SuppressLint("DiscouragedApi")
+    private fun resolveWebClientId(context: Context): String? {
+        val resourceId =
+            context.resources.getIdentifier(
+                DEFAULT_WEB_CLIENT_ID_RES_NAME,
+                "string",
+                context.packageName,
+            )
+        if (resourceId == 0) return null
+        return try {
+            context.getString(resourceId).takeIf { it.isNotBlank() }
         } catch (_: Resources.NotFoundException) {
             null
         }
+    }
+
+    private const val DEFAULT_WEB_CLIENT_ID_RES_NAME = "default_web_client_id"
 }

@@ -149,7 +149,7 @@ fun SettingsScreen(
                                                     activeBorderColor = colorScheme.outline,
                                                     inactiveContainerColor = colorScheme.surface,
                                                     inactiveContentColor = colorScheme.onSurfaceVariant,
-                                                    inactiveBorderColor = colorScheme.outlineVariant,
+                                                    inactiveBorderColor = colorScheme.outline,
                                                 ),
                                             modifier =
                                                 Modifier

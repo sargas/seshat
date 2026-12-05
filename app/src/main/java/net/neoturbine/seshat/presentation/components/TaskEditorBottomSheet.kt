@@ -151,7 +151,7 @@ fun TaskEditorBottomSheet(
                 OutlinedButton(
                     onClick = onToggleCrossOut,
                     shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, colorScheme.outlineVariant),
+                    border = BorderStroke(1.dp, colorScheme.outline),
                     modifier =
                         Modifier
                             .weight(1f)
@@ -178,7 +178,7 @@ fun TaskEditorBottomSheet(
                 OutlinedButton(
                     onClick = onDelete,
                     shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, colorScheme.error.copy(alpha = 0.45f)),
+                    border = BorderStroke(1.dp, colorScheme.error),
                     modifier =
                         Modifier
                             .weight(1f)

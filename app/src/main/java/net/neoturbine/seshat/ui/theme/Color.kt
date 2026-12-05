@@ -26,7 +26,7 @@ val TerracottaAccent = Color(0xFF8A4F33)
 val TerracottaWash = Color(0xFFF2DFD3)
 val OnTerracottaWash = Color(0xFF6E3B22)
 
-val SepiaOutline = Color(0xFF9A9285)
+val SepiaOutline = Color(0xFF867E72)
 val SepiaRule = Color(0xFFDDD5C8)
 
 val EditorialErrorLight = Color(0xFF9F3D34)
@@ -69,21 +69,23 @@ val EditorialErrorContainerDark = Color(0xFF662721)
 val OnEditorialErrorContainerDark = Color(0xFFFADAD6)
 
 // Calibrated resolved-item tokens for DONE (x), CROSSED_OUT (•), and Archive MIGRATED (>).
-// Tuned separately for Archival Parchment daylight scanning (~3.45:1) and Evening Desk OLED
-// legibility (~3.55:1) so resolved items stay softly receded without vanishing.
-val ResolvedInkLight = Color(0xFF8C857A)
+// Tuned separately for Archival Parchment (~5.03:1 on surface, ~4.65:1 on resolvedContainer) and
+// Evening Desk (~5.14:1 on surface, ~4.67:1 on resolvedContainer) so resolved items stay softly
+// receded behind open ink while meeting WCAG 2.1 AA (4.5:1) legibility.
+val ResolvedInkLight = Color(0xFF6F6A61)
 val ResolvedOutlineLight = Color(0xFFCFC7BA)
 val ResolvedContainerLight = Color(0xFFF3EEE6)
-val MutedActionIconLight = Color(0xFF7D776D)
+val MutedActionIconLight = Color(0xFF676259)
 
-val ResolvedInkDark = Color(0xFF6E6960)
+val ResolvedInkDark = Color(0xFF8E887E)
 val ResolvedOutlineDark = Color(0xFF3E3A34)
 val ResolvedContainerDark = Color(0xFF211F1C)
-val MutedActionIconDark = Color(0xFF857F75)
+val MutedActionIconDark = Color(0xFF969086)
 
-// Calibrated alphas used only when Material You Dynamic Color is active.
-const val DynamicResolvedInkLightAlpha = 0.46f
-const val DynamicResolvedInkDarkAlpha = 0.48f
+// Calibrated alphas used only when Material You Dynamic Color is active, keeping resolved ink
+// and muted action icons WCAG AA compliant while softly receded beneath primary ink.
+const val DynamicResolvedInkLightAlpha = 0.86f
+const val DynamicResolvedInkDarkAlpha = 0.84f
 const val DynamicResolvedOutlineAlpha = 0.45f
 const val DynamicResolvedContainerAlpha = 0.50f
-const val DynamicMutedActionIconAlpha = 0.62f
+const val DynamicMutedActionIconAlpha = 0.90f

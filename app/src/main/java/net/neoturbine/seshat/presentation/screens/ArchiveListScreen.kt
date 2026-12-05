@@ -129,7 +129,7 @@ private fun ArchivedMonthCard(
         onClick = onClick,
         shape = RoundedCornerShape(14.dp),
         color = colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, colorScheme.outlineVariant.copy(alpha = 0.75f)),
+        border = BorderStroke(1.dp, colorScheme.outline),
         modifier =
             modifier
                 .fillMaxWidth()

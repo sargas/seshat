@@ -156,7 +156,7 @@ fun AccountSyncCard(
                 OutlinedButton(
                     onClick = onSignOutClick,
                     shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, colorScheme.outlineVariant),
+                    border = BorderStroke(1.dp, colorScheme.outline),
                     modifier =
                         Modifier
                             .fillMaxWidth()
