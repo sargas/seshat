@@ -113,4 +113,62 @@ class FirestoreModelsTest {
         assertEquals(TaskStatus.OPEN.name, updates.single()["status"])
         assertEquals(FieldValue.delete(), updates.single()["resolvedAtEpochMillis"])
     }
+
+    @Test
+    fun `toFirestoreCreateMap serializes valid fresh, resolved, and carried-over tasks`() {
+        val freshMap = baseTask.toFirestoreCreateMap()
+        assertEquals("Draft monthly goals", freshMap["title"])
+        assertEquals(0L, freshMap["carryoverCount"])
+        assertFalse(freshMap.containsKey("originTaskId"))
+        assertFalse(freshMap.containsKey("id"))
+
+        val doneRestoreMap =
+            baseTask
+                .copy(
+                    status = TaskStatus.DONE,
+                    resolvedAt = Instant.ofEpochMilli(1_700_000_050_000L),
+                ).toFirestoreCreateMap()
+        assertEquals(TaskStatus.DONE.name, doneRestoreMap["status"])
+
+        val carriedMap =
+            baseTask
+                .copy(
+                    id = "task-2",
+                    carryoverCount = 1,
+                    originTaskId = "task-1",
+                ).toFirestoreCreateMap()
+        assertEquals(1L, carriedMap["carryoverCount"])
+        assertEquals("task-1", carriedMap["originTaskId"])
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `toFirestoreCreateMap rejects whitespace-only titles`() {
+        baseTask.copy(title = "  \t\n  ").toFirestoreCreateMap()
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `toFirestoreCreateMap rejects creating tasks directly in MIGRATED status`() {
+        baseTask.copy(status = TaskStatus.MIGRATED).toFirestoreCreateMap()
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `toFirestoreCreateMap rejects carryoverCount greater than zero without originTaskId`() {
+        baseTask.copy(carryoverCount = 1, originTaskId = null).toFirestoreCreateMap()
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `toFirestoreCreateMap rejects carryoverCount zero with originTaskId`() {
+        baseTask.copy(carryoverCount = 0, originTaskId = "task-origin").toFirestoreCreateMap()
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `toFirestoreCreateMap rejects self-referential originTaskId`() {
+        baseTask.copy(id = "task-1", carryoverCount = 1, originTaskId = "task-1").toFirestoreCreateMap()
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `buildFirestoreTaskUpdateMaps rejects updating terminal MIGRATED task`() {
+        val migrated = baseTask.copy(status = TaskStatus.MIGRATED)
+        buildFirestoreTaskUpdateMaps(migrated, migrated.copy(title = "Edited archived task"))
+    }
 }

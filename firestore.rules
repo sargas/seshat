@@ -53,7 +53,12 @@ service cloud.firestore {
              data.updatedAt <= request.time;
     }
 
-    function isValidTask(data) {
+    function hasValidCarryoverOrigin(data, taskId) {
+      return (data.carryoverCount == 0 && !('originTaskId' in data)) ||
+             (data.carryoverCount > 0 && 'originTaskId' in data && isValidId(data.originTaskId) && data.originTaskId != taskId);
+    }
+
+    function isValidTask(data, taskId) {
       return data.keys().hasAll([
                'title',
                'status',
@@ -82,6 +87,7 @@ service cloud.firestore {
              data.title is string &&
              data.title.size() >= 1 &&
              data.title.size() <= 500 &&
+             data.title.trim().size() >= 1 &&
              isValidTaskStatus(data.status) &&
              isValidLocalDate(data.loggedDate) &&
              isValidYearMonth(data.activeMonth) &&
@@ -89,7 +95,7 @@ service cloud.firestore {
              data.carryoverCount is int &&
              data.carryoverCount >= 0 &&
              data.carryoverCount <= 1000 &&
-             (!('originTaskId' in data) || isValidId(data.originTaskId)) &&
+             hasValidCarryoverOrigin(data, taskId) &&
              (!('resolvedAtEpochMillis' in data) || (data.resolvedAtEpochMillis is int && data.resolvedAtEpochMillis >= 0)) &&
              data.sortOrder is int &&
              data.sortOrder >= 0 &&
@@ -131,6 +137,7 @@ service cloud.firestore {
                        metaId == 'state' &&
                        isValidJournalMeta(incoming()) &&
                        incoming().createdAt == existing().createdAt &&
+                       incoming().activeYearMonth >= existing().activeYearMonth &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['activeYearMonth', 'lastDailyReflectionDate', 'updatedAt']);
 
       allow delete: if false;
@@ -147,13 +154,14 @@ service cloud.firestore {
       allow create: if isSignedIn() &&
                        isOwner(userId) &&
                        isValidId(taskId) &&
-                       isValidTask(incoming());
+                       isValidTask(incoming(), taskId) &&
+                       incoming().status != 'MIGRATED';
 
       // Action-based update with terminal MIGRATED state lock and immutable creation fields
       allow update: if isSignedIn() &&
                        isOwner(userId) &&
                        isValidId(taskId) &&
-                       isValidTask(incoming()) &&
+                       isValidTask(incoming(), taskId) &&
                        existing().status != 'MIGRATED' &&
                        hasImmutableTaskFieldsUnchanged() &&
                        (
@@ -163,7 +171,11 @@ service cloud.firestore {
                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'resolvedAtEpochMillis', 'updatedAt'])
                        );
 
-      allow delete: if isSignedIn() && isOwner(userId) && isValidId(taskId);
+      allow delete: if isSignedIn() &&
+                       isOwner(userId) &&
+                       isValidId(taskId) &&
+                       resource != null &&
+                       existing().status != 'MIGRATED';
     }
   }
 }

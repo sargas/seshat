@@ -215,10 +215,39 @@ test("Owner can create and update journal_meta/state including lastDailyReflecti
     })
   );
 
+  // Reject backward activeYearMonth rollback (update and full-doc set)
+  await assertFails(
+    metaRef.update({
+      activeYearMonth: "2026-11",
+      updatedAt: new Date(Date.now() - 700),
+    })
+  );
+  await assertFails(
+    metaRef.set({
+      activeYearMonth: "2026-11",
+      createdAt: initialCreatedAt,
+      updatedAt: new Date(Date.now() - 650),
+    })
+  );
+
+  // Valid year-boundary forward advance, followed by rejecting cross-year rollback
+  await assertSucceeds(
+    metaRef.update({
+      activeYearMonth: "2027-01",
+      updatedAt: new Date(Date.now() - 600),
+    })
+  );
+  await assertFails(
+    metaRef.update({
+      activeYearMonth: "2026-12",
+      updatedAt: new Date(Date.now() - 550),
+    })
+  );
+
   // Reject invalid month format
   await assertFails(
     metaRef.update({
-      activeYearMonth: "2026-13",
+      activeYearMonth: "2027-13",
       updatedAt: new Date(Date.now() - 500),
     })
   );
@@ -254,7 +283,7 @@ test("Owner can create and update journal_meta/state including lastDailyReflecti
   // Reject immutable createdAt mutation
   await assertFails(
     metaRef.update({
-      activeYearMonth: "2027-01",
+      activeYearMonth: "2027-02",
       createdAt: new Date(Date.now() - 500),
       updatedAt: new Date(Date.now() - 500),
     })
@@ -298,6 +327,63 @@ test("Owner can create valid Kotlin task payloads (with and without optional fie
     )
   );
 
+  // Undo restore of deleted DONE and CROSSED_OUT tasks remains allowed on create
+  await assertSucceeds(
+    tasksCol.doc("task-undo-done").set(
+      validTaskPayload({
+        status: "DONE",
+        resolvedAtEpochMillis: Date.now() - 1000,
+      })
+    )
+  );
+  await assertSucceeds(
+    tasksCol.doc("task-undo-crossed").set(
+      validTaskPayload({
+        status: "CROSSED_OUT",
+        resolvedAtEpochMillis: Date.now() - 1000,
+      })
+    )
+  );
+
+  // Reject creating tasks directly in MIGRATED status
+  await assertFails(
+    tasksCol.doc("task-create-migrated").set(
+      validTaskPayload({
+        status: "MIGRATED",
+        resolvedAtEpochMillis: Date.now() - 1000,
+      })
+    )
+  );
+
+  // Reject carryoverCount > 0 without originTaskId
+  await assertFails(
+    tasksCol.doc("task-carryover-no-origin").set(
+      validTaskPayload({
+        carryoverCount: 1,
+      })
+    )
+  );
+
+  // Reject carryoverCount == 0 with unexpected originTaskId
+  await assertFails(
+    tasksCol.doc("task-fresh-with-origin").set(
+      validTaskPayload({
+        carryoverCount: 0,
+        originTaskId: TASK_ID_1,
+      })
+    )
+  );
+
+  // Reject self-referential originTaskId == taskId
+  await assertFails(
+    tasksCol.doc("task-self-origin").set(
+      validTaskPayload({
+        carryoverCount: 1,
+        originTaskId: "task-self-origin",
+      })
+    )
+  );
+
   // Reject @DocumentId 'id' field inside body
   await assertFails(
     tasksCol
@@ -312,9 +398,17 @@ test("Owner can create valid Kotlin task payloads (with and without optional fie
       .set(validTaskPayload({ isVerified: true }))
   );
 
-  // Reject blank or oversized title (> 500 chars)
+  // Reject blank, whitespace-only, or oversized title (> 500 chars)
   await assertFails(
     tasksCol.doc("task-blank-title").set(validTaskPayload({ title: "" }))
+  );
+  await assertFails(
+    tasksCol.doc("task-spaces-title").set(validTaskPayload({ title: "   " }))
+  );
+  await assertFails(
+    tasksCol
+      .doc("task-tabs-newlines-title")
+      .set(validTaskPayload({ title: " \t\n " }))
   );
   await assertFails(
     tasksCol
@@ -342,11 +436,11 @@ test("Owner can create valid Kotlin task payloads (with and without optional fie
 
 test("Owner can perform Action 1 (edit details) and Action 2 (status transitions), while terminal MIGRATED and immutable fields stay locked", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-  const taskRef = aliceDb
+  const tasksCol = aliceDb
     .collection("users")
     .doc(ALICE_UID)
-    .collection("tasks")
-    .doc(TASK_ID_1);
+    .collection("tasks");
+  const taskRef = tasksCol.doc(TASK_ID_1);
 
   await assertSucceeds(taskRef.set(validTaskPayload()));
 
@@ -356,6 +450,32 @@ test("Owner can perform Action 1 (edit details) and Action 2 (status transitions
       title: "Refine Q4 goals",
       targetDate: "2026-12-03",
       updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Reject updating title to whitespace-only
+  await assertFails(
+    taskRef.update({
+      title: "   \t\n ",
+      updatedAt: new Date(Date.now() - 950),
+    })
+  );
+
+  // Carried-over task updates succeed while immutable carryover/origin stay intact
+  const carriedRef = tasksCol.doc(TASK_ID_2);
+  await assertSucceeds(
+    carriedRef.set(
+      validTaskPayload({
+        activeMonth: "2026-12",
+        carryoverCount: 1,
+        originTaskId: TASK_ID_1,
+      })
+    )
+  );
+  await assertSucceeds(
+    carriedRef.update({
+      title: "Updated carried task",
+      updatedAt: new Date(Date.now() - 920),
     })
   );
 
@@ -400,7 +520,7 @@ test("Owner can perform Action 1 (edit details) and Action 2 (status transitions
     })
   );
 
-  // Terminal state lock: MIGRATED tasks can never be modified again
+  // Terminal state lock: MIGRATED tasks can never be modified or deleted
   await assertFails(
     taskRef.update({
       status: "OPEN",
@@ -413,9 +533,10 @@ test("Owner can perform Action 1 (edit details) and Action 2 (status transitions
       updatedAt: new Date(Date.now() - 500),
     })
   );
+  await assertFails(taskRef.delete());
 });
 
-test("Owner can delete own task and run all Kotlin repository queries", async () => {
+test("Owner can delete non-migrated tasks, cannot delete MIGRATED or missing tasks, and can run all Kotlin repository queries", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const tasksCol = aliceDb
     .collection("users")
@@ -427,6 +548,22 @@ test("Owner can delete own task and run all Kotlin repository queries", async ()
   );
   await assertSucceeds(
     tasksCol.doc(TASK_ID_2).set(validTaskPayload({ activeMonth: "2026-11" }))
+  );
+  await assertSucceeds(
+    tasksCol.doc("task-done-del").set(
+      validTaskPayload({
+        status: "DONE",
+        resolvedAtEpochMillis: Date.now() - 1000,
+      })
+    )
+  );
+  await assertSucceeds(
+    tasksCol.doc("task-crossed-del").set(
+      validTaskPayload({
+        status: "CROSSED_OUT",
+        resolvedAtEpochMillis: Date.now() - 1000,
+      })
+    )
   );
 
   // Mirror Kotlin FirestoreTaskRepository queries
@@ -444,7 +581,22 @@ test("Owner can delete own task and run all Kotlin repository queries", async ()
   );
   await assertSucceeds(tasksCol.get());
 
-  // Delete own task
+  // Delete OPEN, DONE, and CROSSED_OUT tasks
   await assertSucceeds(tasksCol.doc(TASK_ID_2).delete());
+  await assertSucceeds(tasksCol.doc("task-done-del").delete());
+  await assertSucceeds(tasksCol.doc("task-crossed-del").delete());
+
+  // Reject deleting a non-existent document
+  await assertFails(tasksCol.doc("task-does-not-exist").delete());
+
+  // Transition TASK_ID_1 to MIGRATED and verify delete is rejected
+  await assertSucceeds(
+    tasksCol.doc(TASK_ID_1).update({
+      status: "MIGRATED",
+      resolvedAtEpochMillis: Date.now() - 500,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(tasksCol.doc(TASK_ID_1).delete());
 });
 });

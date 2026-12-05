@@ -76,6 +76,9 @@ fun FirestoreTaskDto.toDomainOrNull(): Task? {
     )
 }
 
+private const val MAX_CARRYOVER_COUNT = 1000
+private const val MAX_SORT_ORDER = 1_000_000
+
 /**
  * Serializes a [Task] into a Firestore create payload map aligned 1:1 with `firestore.rules`.
  * Never includes `@DocumentId` `"id"`, strips all `null` optional keys, and uses server timestamps.
@@ -83,6 +86,23 @@ fun FirestoreTaskDto.toDomainOrNull(): Task? {
 fun Task.toFirestoreCreateMap(): Map<String, Any> {
     val safeTitle = title.trim().take(Task.MAX_TITLE_LENGTH)
     require(safeTitle.isNotEmpty()) { "Task title must not be blank" }
+    require(status != TaskStatus.MIGRATED) { "Cannot create a task directly in MIGRATED status" }
+
+    val safeCarryoverCount = carryoverCount.coerceIn(0, MAX_CARRYOVER_COUNT)
+    val safeOriginTaskId = originTaskId?.takeIf { it.isNotBlank() }
+    if (safeCarryoverCount == 0) {
+        require(safeOriginTaskId == null) {
+            "Tasks with carryoverCount == 0 must not set originTaskId"
+        }
+    } else {
+        val requiredOriginTaskId =
+            requireNotNull(safeOriginTaskId) {
+                "Carried-over tasks must include an originTaskId"
+            }
+        require(requiredOriginTaskId != id) {
+            "Task originTaskId must differ from task id"
+        }
+    }
 
     val raw: Map<String, Any?> =
         mapOf(
@@ -91,10 +111,10 @@ fun Task.toFirestoreCreateMap(): Map<String, Any> {
             "loggedDate" to loggedDate.toString(),
             "activeMonth" to activeMonth.toString(),
             "targetDate" to targetDate?.toString(),
-            "carryoverCount" to carryoverCount.coerceIn(0, 1000).toLong(),
-            "originTaskId" to originTaskId?.takeIf { it.isNotBlank() },
+            "carryoverCount" to safeCarryoverCount.toLong(),
+            "originTaskId" to safeOriginTaskId,
             "resolvedAtEpochMillis" to resolvedAt?.toEpochMilli()?.coerceAtLeast(0L),
-            "sortOrder" to sortOrder.coerceIn(0, 1_000_000).toLong(),
+            "sortOrder" to sortOrder.coerceIn(0, MAX_SORT_ORDER).toLong(),
             "clientCreatedAtEpochMillis" to createdAt.toEpochMilli().coerceAtLeast(0L),
             "createdAt" to FieldValue.serverTimestamp(),
             "updatedAt" to FieldValue.serverTimestamp(),
@@ -114,6 +134,10 @@ fun buildFirestoreTaskUpdateMaps(
     existing: Task,
     updated: Task,
 ): List<Map<String, Any>> {
+    require(existing.status != TaskStatus.MIGRATED) {
+        "Cannot update a terminal MIGRATED task"
+    }
+
     val detailsChanged =
         updated.title != existing.title ||
             updated.targetDate != existing.targetDate ||
@@ -128,7 +152,7 @@ fun buildFirestoreTaskUpdateMaps(
         val detailsMap =
             mutableMapOf<String, Any>(
                 "title" to safeTitle,
-                "sortOrder" to updated.sortOrder.coerceIn(0, 1_000_000).toLong(),
+                "sortOrder" to updated.sortOrder.coerceIn(0, MAX_SORT_ORDER).toLong(),
                 "updatedAt" to FieldValue.serverTimestamp(),
             )
         if (updated.targetDate != null) {
