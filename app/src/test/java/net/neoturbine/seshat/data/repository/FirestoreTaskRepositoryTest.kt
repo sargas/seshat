@@ -1,6 +1,7 @@
 package net.neoturbine.seshat.data.repository
 
 import com.google.android.gms.tasks.Tasks
+import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.CollectionReference
@@ -102,6 +103,8 @@ class FirestoreTaskRepositoryTest {
                     resolvedAtEpochMillis = 1_795_976_400_000L,
                     sortOrder = 7,
                     clientCreatedAtEpochMillis = task.createdAt.toEpochMilli(),
+                    createdAt = Timestamp(1_700_000_000L, 0),
+                    updatedAt = Timestamp(1_700_000_100L, 0),
                 )
             Mockito.`when`(taskDocument.get(Source.CACHE)).thenReturn(Tasks.forResult(snapshot))
             Mockito.`when`(snapshot.exists()).thenReturn(true)
@@ -166,10 +169,15 @@ class FirestoreTaskRepositoryTest {
                         FirestoreTaskDto(
                             id = task.id,
                             title = task.title,
+                            status = TaskStatus.OPEN.name,
                             loggedDate = task.loggedDate.toString(),
                             activeMonth = task.activeMonth.toString(),
+                            carryoverCount = task.carryoverCount.toLong(),
+                            originTaskId = task.originTaskId,
                             clientCreatedAtEpochMillis = task.createdAt.toEpochMilli(),
                             sortOrder = task.sortOrder.toLong(),
+                            createdAt = Timestamp(1_700_000_000L, 0),
+                            updatedAt = Timestamp(1_700_000_100L, 0),
                         ),
                         FirestoreTaskDto(
                             id = "task_done",
@@ -177,7 +185,11 @@ class FirestoreTaskRepositoryTest {
                             status = TaskStatus.DONE.name,
                             loggedDate = task.loggedDate.toString(),
                             activeMonth = task.activeMonth.toString(),
+                            carryoverCount = 0L,
+                            sortOrder = task.sortOrder.toLong(),
                             clientCreatedAtEpochMillis = task.createdAt.toEpochMilli(),
+                            createdAt = Timestamp(1_700_000_000L, 0),
+                            updatedAt = Timestamp(1_700_000_100L, 0),
                         ),
                     ),
                 )
@@ -195,7 +207,7 @@ class FirestoreTaskRepositoryTest {
             repository().createTask(task.copy(title = "  Draft monthly goals  "))
 
             val payload = captureMap { captor -> Mockito.verify(taskDocument).set(captor.capture()) }
-            assertEquals("Draft monthly goals", payload["title"])
+            assertEquals("  Draft monthly goals  ", payload["title"])
             assertEquals("2026-11-29", payload["loggedDate"])
             assertEquals("2026-11", payload["activeMonth"])
             assertEquals(FieldValue.serverTimestamp(), payload["createdAt"])
@@ -316,8 +328,12 @@ class FirestoreTaskRepositoryTest {
                     status = TaskStatus.OPEN.name,
                     loggedDate = task.loggedDate.toString(),
                     activeMonth = task.activeMonth.toString(),
+                    carryoverCount = task.carryoverCount.toLong(),
+                    originTaskId = task.originTaskId,
                     sortOrder = task.sortOrder.toLong(),
                     clientCreatedAtEpochMillis = task.createdAt.toEpochMilli(),
+                    createdAt = Timestamp(1_700_000_000L, 0),
+                    updatedAt = Timestamp(1_700_000_100L, 0),
                 )
             val updatedDto = initialDto.copy(status = TaskStatus.DONE.name)
 

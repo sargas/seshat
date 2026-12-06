@@ -117,6 +117,7 @@ class BuildArchiveUseCaseTest {
         loggedDate = loggedDate,
         activeMonth = month,
         carryoverCount = carryoverCount,
+        originTaskId = if (carryoverCount > 0) "origin-$id" else null,
         createdAt = Instant.ofEpochMilli(createdEpoch),
     )
 }

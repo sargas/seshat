@@ -111,6 +111,7 @@ class SeshatAccessibilityRobolectricTest {
         activeMonth = sampleMonth,
         targetDate = targetDate,
         carryoverCount = carryoverCount,
+        originTaskId = if (carryoverCount > 0) "origin-$id" else null,
         createdAt = Instant.parse("2026-11-18T12:00:00Z"),
     )
 

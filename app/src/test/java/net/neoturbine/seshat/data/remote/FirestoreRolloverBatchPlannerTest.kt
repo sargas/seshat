@@ -90,7 +90,7 @@ class FirestoreRolloverBatchPlannerTest {
 
     @Test
     fun `unpaired orphan target tasks are still included before AdvanceMeta`() {
-        val orphan = targetTask("orphan-1", originTaskId = null)
+        val orphan = targetTask("orphan-1", originTaskId = "missing-close")
         val batches = planRolloverBatches(emptyList(), listOf(orphan), maxOpsPerBatch = 450)
 
         assertEquals(1, batches.size)

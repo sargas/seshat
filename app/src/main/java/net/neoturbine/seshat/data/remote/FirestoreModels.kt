@@ -23,61 +23,55 @@ data class FirestoreJournalMetaDto(
 )
 
 @Keep
-@IgnoreExtraProperties
 data class FirestoreTaskDto(
     @DocumentId val id: String = "",
     val title: String = "",
-    val status: String = TaskStatus.OPEN.name,
+    val status: String = "",
     val loggedDate: String = "",
     val activeMonth: String = "",
     val targetDate: String? = null,
-    val carryoverCount: Long = 0L,
+    val carryoverCount: Long = -1L,
     val originTaskId: String? = null,
     val resolvedAtEpochMillis: Long? = null,
-    val sortOrder: Long = 0L,
-    val clientCreatedAtEpochMillis: Long = 0L,
+    val sortOrder: Long = -1L,
+    val clientCreatedAtEpochMillis: Long = -1L,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
 )
 
 fun FirestoreTaskDto.toDomainOrNull(): Task? {
-    if (id.isBlank() || title.isBlank()) return null
+    if (carryoverCount !in 0L..Task.MAX_CARRYOVER_COUNT.toLong()) return null
+    if (sortOrder !in 0L..Task.MAX_SORT_ORDER.toLong()) return null
+    if (clientCreatedAtEpochMillis < 0L) return null
+    if (resolvedAtEpochMillis != null && resolvedAtEpochMillis < 0L) return null
+    if (createdAt == null || updatedAt == null) return null
+
+    val parsedStatus = TaskStatus.entries.firstOrNull { it.name == status } ?: return null
     val parsedLoggedDate = runCatching { LocalDate.parse(loggedDate) }.getOrNull() ?: return null
     val parsedActiveMonth = runCatching { YearMonth.parse(activeMonth) }.getOrNull() ?: return null
-    val parsedStatus = TaskStatus.entries.firstOrNull { it.name == status } ?: TaskStatus.OPEN
     val parsedTargetDate =
-        targetDate
-            ?.takeIf { it.isNotBlank() }
-            ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-    val parsedOriginTaskId = originTaskId?.takeIf { it.isNotBlank() }
-    val parsedResolvedAt =
-        resolvedAtEpochMillis
-            ?.takeIf { it >= 0L }
-            ?.let { Instant.ofEpochMilli(it) }
-    val createdInstant =
-        when {
-            clientCreatedAtEpochMillis > 0L -> Instant.ofEpochMilli(clientCreatedAtEpochMillis)
-            createdAt != null -> createdAt.toDate().toInstant()
-            else -> Instant.EPOCH
+        targetDate?.let { value ->
+            runCatching { LocalDate.parse(value) }.getOrNull() ?: return null
         }
+    val parsedResolvedAt = resolvedAtEpochMillis?.let(Instant::ofEpochMilli)
 
-    return Task(
-        id = id,
-        title = title,
-        status = parsedStatus,
-        loggedDate = parsedLoggedDate,
-        activeMonth = parsedActiveMonth,
-        targetDate = parsedTargetDate,
-        carryoverCount = carryoverCount.toInt().coerceAtLeast(0),
-        originTaskId = parsedOriginTaskId,
-        resolvedAt = parsedResolvedAt,
-        createdAt = createdInstant,
-        sortOrder = sortOrder.toInt().coerceAtLeast(0),
-    )
+    return runCatching {
+        Task(
+            id = id,
+            title = title,
+            status = parsedStatus,
+            loggedDate = parsedLoggedDate,
+            activeMonth = parsedActiveMonth,
+            targetDate = parsedTargetDate,
+            carryoverCount = carryoverCount.toInt(),
+            originTaskId = originTaskId,
+            resolvedAt = parsedResolvedAt,
+            createdAt = Instant.ofEpochMilli(clientCreatedAtEpochMillis),
+            sortOrder = sortOrder.toInt(),
+        )
+    }.getOrNull()
 }
 
-private const val MAX_CARRYOVER_COUNT = 1000
-private const val MAX_SORT_ORDER = 1_000_000
 private val FIRESTORE_DOCUMENT_ID_PATTERN = Regex("""^[a-zA-Z0-9_-]{1,128}$""")
 
 internal fun requireValidFirestoreDocumentId(id: String) {
@@ -92,39 +86,24 @@ internal fun requireValidFirestoreDocumentId(id: String) {
  */
 fun Task.toFirestoreCreateMap(): Map<String, Any> {
     requireValidFirestoreDocumentId(id)
-    val safeTitle = title.trim().take(Task.MAX_TITLE_LENGTH)
-    require(safeTitle.isNotEmpty()) { "Task title must not be blank" }
     require(status != TaskStatus.MIGRATED) { "Cannot create a task directly in MIGRATED status" }
 
-    val safeCarryoverCount = carryoverCount.coerceIn(0, MAX_CARRYOVER_COUNT)
-    val safeOriginTaskId = originTaskId?.takeIf { it.isNotBlank() }
-    if (safeCarryoverCount == 0) {
-        require(safeOriginTaskId == null) {
-            "Tasks with carryoverCount == 0 must not set originTaskId"
-        }
-    } else {
-        val requiredOriginTaskId =
-            requireNotNull(safeOriginTaskId) {
-                "Carried-over tasks must include an originTaskId"
-            }
-        requireValidFirestoreDocumentId(requiredOriginTaskId)
-        require(requiredOriginTaskId != id) {
-            "Task originTaskId must differ from task id"
-        }
-    }
+    originTaskId?.let(::requireValidFirestoreDocumentId)
+    val resolvedAtEpochMillis = resolvedAt?.toFirestoreEpochMillis("resolvedAt")
+    val clientCreatedAtEpochMillis = createdAt.toFirestoreEpochMillis("createdAt")
 
     val raw: Map<String, Any?> =
         mapOf(
-            "title" to safeTitle,
+            "title" to title,
             "status" to status.name,
             "loggedDate" to loggedDate.toString(),
             "activeMonth" to activeMonth.toString(),
             "targetDate" to targetDate?.toString(),
-            "carryoverCount" to safeCarryoverCount.toLong(),
-            "originTaskId" to safeOriginTaskId,
-            "resolvedAtEpochMillis" to resolvedAt?.toEpochMilli()?.coerceAtLeast(0L),
-            "sortOrder" to sortOrder.coerceIn(0, MAX_SORT_ORDER).toLong(),
-            "clientCreatedAtEpochMillis" to createdAt.toEpochMilli().coerceAtLeast(0L),
+            "carryoverCount" to carryoverCount.toLong(),
+            "originTaskId" to originTaskId,
+            "resolvedAtEpochMillis" to resolvedAtEpochMillis,
+            "sortOrder" to sortOrder.toLong(),
+            "clientCreatedAtEpochMillis" to clientCreatedAtEpochMillis,
             "createdAt" to FieldValue.serverTimestamp(),
             "updatedAt" to FieldValue.serverTimestamp(),
         )
@@ -158,12 +137,10 @@ fun buildFirestoreTaskUpdateMaps(
     val updates = mutableListOf<Map<String, Any>>()
 
     if (detailsChanged) {
-        val safeTitle = updated.title.trim().take(Task.MAX_TITLE_LENGTH)
-        require(safeTitle.isNotEmpty()) { "Task title must not be blank" }
         val detailsMap =
             mutableMapOf<String, Any>(
-                "title" to safeTitle,
-                "sortOrder" to updated.sortOrder.coerceIn(0, MAX_SORT_ORDER).toLong(),
+                "title" to updated.title,
+                "sortOrder" to updated.sortOrder.toLong(),
                 "updatedAt" to FieldValue.serverTimestamp(),
             )
         if (updated.targetDate != null) {
@@ -181,7 +158,7 @@ fun buildFirestoreTaskUpdateMaps(
                 "updatedAt" to FieldValue.serverTimestamp(),
             )
         if (updated.resolvedAt != null) {
-            statusMap["resolvedAtEpochMillis"] = updated.resolvedAt.toEpochMilli().coerceAtLeast(0L)
+            statusMap["resolvedAtEpochMillis"] = updated.resolvedAt.toFirestoreEpochMillis("resolvedAt")
         } else if (existing.resolvedAt != null) {
             statusMap["resolvedAtEpochMillis"] = FieldValue.delete()
         }
@@ -200,9 +177,14 @@ fun buildRolloverCloseUpdateMap(closingTask: Task): Map<String, Any> {
         )
     val resolvedAt = closingTask.resolvedAt
     if (resolvedAt != null) {
-        map["resolvedAtEpochMillis"] = resolvedAt.toEpochMilli().coerceAtLeast(0L)
+        map["resolvedAtEpochMillis"] = resolvedAt.toFirestoreEpochMillis("resolvedAt")
     } else {
         map["resolvedAtEpochMillis"] = FieldValue.delete()
     }
     return map
 }
+
+private fun Instant.toFirestoreEpochMillis(fieldName: String): Long =
+    toEpochMilli().also { epochMillis ->
+        require(epochMillis >= 0L) { "$fieldName must not be before the Unix epoch" }
+    }

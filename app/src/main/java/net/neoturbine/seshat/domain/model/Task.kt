@@ -23,6 +23,27 @@ data class Task(
     val createdAt: Instant,
     val sortOrder: Int = 0,
 ) {
+    init {
+        require(FIRESTORE_DOCUMENT_ID_PATTERN.matches(id)) {
+            "Task IDs must contain 1-128 letters, digits, underscores, or hyphens"
+        }
+        require(title.isNotBlank()) { "Task title must not be blank" }
+        require(title.length <= MAX_TITLE_LENGTH) { "Task title must not exceed $MAX_TITLE_LENGTH characters" }
+        require(carryoverCount in 0..MAX_CARRYOVER_COUNT) {
+            "Task carryoverCount must be between 0 and $MAX_CARRYOVER_COUNT"
+        }
+        if (carryoverCount == 0) {
+            require(originTaskId == null) { "Tasks with carryoverCount == 0 must not set originTaskId" }
+        } else {
+            val originId = requireNotNull(originTaskId) { "Carried-over tasks must include an originTaskId" }
+            require(FIRESTORE_DOCUMENT_ID_PATTERN.matches(originId)) {
+                "Task originTaskId must contain 1-128 letters, digits, underscores, or hyphens"
+            }
+            require(originId != id) { "Task originTaskId must differ from task id" }
+        }
+        require(sortOrder in 0..MAX_SORT_ORDER) { "Task sortOrder must be between 0 and $MAX_SORT_ORDER" }
+    }
+
     val isMonthlySpread: Boolean
         get() = carryoverCount >= 1
 
@@ -34,5 +55,9 @@ data class Task(
 
     companion object {
         const val MAX_TITLE_LENGTH: Int = 500
+        const val MAX_CARRYOVER_COUNT: Int = 1000
+        const val MAX_SORT_ORDER: Int = 1_000_000
+
+        private val FIRESTORE_DOCUMENT_ID_PATTERN = Regex("""^[a-zA-Z0-9_-]{1,128}$""")
     }
 }

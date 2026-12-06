@@ -28,6 +28,7 @@ class BuildMonthFeedUseCaseTest {
         loggedDate = loggedDate,
         activeMonth = activeMonth,
         carryoverCount = carryoverCount,
+        originTaskId = if (carryoverCount > 0) "origin_$id" else null,
         createdAt = Instant.ofEpochSecond(createdEpochSec),
     )
 

@@ -32,6 +32,7 @@ class ExecuteMonthlyReflectionUseCaseTest {
                     activeMonth = nov,
                     targetDate = LocalDate.of(2026, 12, 15),
                     carryoverCount = 1,
+                    originTaskId = "t-root",
                     createdAt = Instant.ofEpochMilli(100L),
                 )
             val tEdit =

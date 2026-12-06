@@ -44,6 +44,7 @@ class FirestoreModelsTest {
             sortOrder = 4L,
             clientCreatedAtEpochMillis = 1_700_000_000_000L,
             createdAt = Timestamp(1_600_000_000L, 0),
+            updatedAt = Timestamp(1_600_000_100L, 0),
         )
 
     // --- toDomainOrNull ---
@@ -72,30 +73,20 @@ class FirestoreModelsTest {
     }
 
     @Test
-    fun `toDomainOrNull falls back to server createdAt and then Instant EPOCH when clientCreatedAt is non-positive`() {
-        val fromServerTimestamp =
-            baseDto
-                .copy(
-                    clientCreatedAtEpochMillis = 0L,
-                    createdAt = Timestamp(1_650_000_000L, 0),
-                ).toDomainOrNull()
-        assertEquals(Instant.ofEpochSecond(1_650_000_000L), fromServerTimestamp?.createdAt)
+    fun `toDomainOrNull preserves a zero client creation timestamp`() {
+        val domain = baseDto.copy(clientCreatedAtEpochMillis = 0L).toDomainOrNull()
 
-        val fromEpochFallback =
-            baseDto
-                .copy(
-                    clientCreatedAtEpochMillis = -50L,
-                    createdAt = null,
-                ).toDomainOrNull()
-        assertEquals(Instant.EPOCH, fromEpochFallback?.createdAt)
+        assertEquals(Instant.EPOCH, domain?.createdAt)
     }
 
     @Test
     fun `toDomainOrNull returns null when required fields are blank or malformed`() {
         assertNull(baseDto.copy(id = "").toDomainOrNull())
         assertNull(baseDto.copy(id = "   ").toDomainOrNull())
+        assertNull(baseDto.copy(id = "task.with.dot").toDomainOrNull())
         assertNull(baseDto.copy(title = "").toDomainOrNull())
         assertNull(baseDto.copy(title = " \t ").toDomainOrNull())
+        assertNull(baseDto.copy(title = "a".repeat(Task.MAX_TITLE_LENGTH + 1)).toDomainOrNull())
         assertNull(baseDto.copy(loggedDate = "not-a-date").toDomainOrNull())
         assertNull(baseDto.copy(loggedDate = "2026-13-40").toDomainOrNull())
         assertNull(baseDto.copy(activeMonth = "2026-13").toDomainOrNull())
@@ -103,34 +94,29 @@ class FirestoreModelsTest {
     }
 
     @Test
-    fun `toDomainOrNull sanitizes unknown status blank or invalid optionals and negative counters`() {
-        val domain =
-            baseDto
-                .copy(
-                    status = "FUTURE_UNKNOWN_STATUS",
-                    targetDate = "not-a-date",
-                    originTaskId = "   ",
-                    resolvedAtEpochMillis = -1L,
-                    carryoverCount = -3L,
-                    sortOrder = -10L,
-                ).toDomainOrNull()
+    fun `toDomainOrNull rejects unknown status malformed optionals and out of range values`() {
+        assertNull(baseDto.copy(status = "FUTURE_UNKNOWN_STATUS").toDomainOrNull())
+        assertNull(baseDto.copy(status = "").toDomainOrNull())
+        assertNull(baseDto.copy(targetDate = "not-a-date").toDomainOrNull())
+        assertNull(baseDto.copy(targetDate = "  ").toDomainOrNull())
+        assertNull(baseDto.copy(originTaskId = "   ").toDomainOrNull())
+        assertNull(baseDto.copy(resolvedAtEpochMillis = -1L).toDomainOrNull())
+        assertNull(baseDto.copy(carryoverCount = -1L).toDomainOrNull())
+        assertNull(baseDto.copy(carryoverCount = 1001L).toDomainOrNull())
+        assertNull(baseDto.copy(sortOrder = -1L).toDomainOrNull())
+        assertNull(baseDto.copy(sortOrder = 1_000_001L).toDomainOrNull())
+        assertNull(baseDto.copy(clientCreatedAtEpochMillis = -1L).toDomainOrNull())
+        assertNull(baseDto.copy(createdAt = null).toDomainOrNull())
+        assertNull(baseDto.copy(updatedAt = null).toDomainOrNull())
+    }
 
-        assertNotNull(domain)
-        assertEquals(TaskStatus.OPEN, domain?.status)
-        assertNull(domain?.targetDate)
-        assertNull(domain?.originTaskId)
-        assertNull(domain?.resolvedAt)
-        assertEquals(0, domain?.carryoverCount)
-        assertEquals(0, domain?.sortOrder)
-
-        val blankTargetZeroResolved =
-            baseDto
-                .copy(
-                    targetDate = "  ",
-                    resolvedAtEpochMillis = 0L,
-                ).toDomainOrNull()
-        assertNull(blankTargetZeroResolved?.targetDate)
-        assertEquals(Instant.EPOCH, blankTargetZeroResolved?.resolvedAt)
+    @Test
+    fun `toDomainOrNull rejects missing required Firestore counters`() {
+        assertNull(baseDto.copy(carryoverCount = FirestoreTaskDto().carryoverCount).toDomainOrNull())
+        assertNull(baseDto.copy(sortOrder = FirestoreTaskDto().sortOrder).toDomainOrNull())
+        assertNull(
+            baseDto.copy(clientCreatedAtEpochMillis = FirestoreTaskDto().clientCreatedAtEpochMillis).toDomainOrNull(),
+        )
     }
 
     // --- toFirestoreCreateMap ---
@@ -175,36 +161,23 @@ class FirestoreModelsTest {
     }
 
     @Test
-    fun `toFirestoreCreateMap trims and truncates title clamps numeric bounds and treats blank origin as null`() {
-        val oversizedTitle = "  " + "a".repeat(Task.MAX_TITLE_LENGTH + 25) + "  "
-        val clampedFresh =
-            baseTask
-                .copy(
-                    title = oversizedTitle,
-                    carryoverCount = -5,
-                    originTaskId = "   ",
-                    sortOrder = -10,
-                    createdAt = Instant.ofEpochMilli(-500L),
-                    resolvedAt = Instant.ofEpochMilli(-100L),
-                ).toFirestoreCreateMap()
+    fun `toFirestoreCreateMap preserves valid title and rule boundary values`() {
+        val title = "  " + "a".repeat(Task.MAX_TITLE_LENGTH - 4) + "  "
+        val boundaryTask =
+            baseTask.copy(
+                id = "task-2",
+                title = title,
+                carryoverCount = 1000,
+                originTaskId = "task-1",
+                sortOrder = 1_000_000,
+            )
 
-        assertEquals(Task.MAX_TITLE_LENGTH, (clampedFresh["title"] as String).length)
-        assertEquals(0L, clampedFresh["carryoverCount"])
-        assertFalse(clampedFresh.containsKey("originTaskId"))
-        assertEquals(0L, clampedFresh["sortOrder"])
-        assertEquals(0L, clampedFresh["clientCreatedAtEpochMillis"])
-        assertEquals(0L, clampedFresh["resolvedAtEpochMillis"])
+        val map = boundaryTask.toFirestoreCreateMap()
 
-        val clampedMax =
-            baseTask
-                .copy(
-                    id = "task-2",
-                    carryoverCount = 5_000,
-                    originTaskId = "task-1",
-                    sortOrder = 9_999_999,
-                ).toFirestoreCreateMap()
-        assertEquals(1000L, clampedMax["carryoverCount"])
-        assertEquals(1_000_000L, clampedMax["sortOrder"])
+        assertEquals(title, map["title"])
+        assertEquals(1000L, map["carryoverCount"])
+        assertEquals("task-1", map["originTaskId"])
+        assertEquals(1_000_000L, map["sortOrder"])
     }
 
     @Test(expected = IllegalArgumentException::class)
@@ -273,7 +246,7 @@ class FirestoreModelsTest {
 
         assertEquals(1, updates.size)
         val detailsMap = updates.single()
-        assertEquals("Refine Q4 goals", detailsMap["title"])
+        assertEquals("  Refine Q4 goals  ", detailsMap["title"])
         assertEquals(3L, detailsMap["sortOrder"])
         assertEquals(FieldValue.delete(), detailsMap["targetDate"])
         assertEquals(FieldValue.serverTimestamp(), detailsMap["updatedAt"])
@@ -282,21 +255,19 @@ class FirestoreModelsTest {
     }
 
     @Test
-    fun `buildFirestoreTaskUpdateMaps truncates oversized title clamps sortOrder and omits null targetDate delete`() {
+    fun `buildFirestoreTaskUpdateMaps preserves valid boundary values and omits null targetDate delete`() {
         val noTargetBase = baseTask.copy(targetDate = null)
+        val title = "b".repeat(Task.MAX_TITLE_LENGTH)
         val updated =
             noTargetBase.copy(
-                title = "  " + "b".repeat(Task.MAX_TITLE_LENGTH + 40) + "  ",
-                sortOrder = 2_000_000,
+                title = title,
+                sortOrder = 1_000_000,
             )
 
         val detailsMap = buildFirestoreTaskUpdateMaps(noTargetBase, updated).single()
-        assertEquals(Task.MAX_TITLE_LENGTH, (detailsMap["title"] as String).length)
+        assertEquals(title, detailsMap["title"])
         assertEquals(1_000_000L, detailsMap["sortOrder"])
         assertFalse(detailsMap.containsKey("targetDate"))
-
-        val negativeSortMap = buildFirestoreTaskUpdateMaps(noTargetBase, noTargetBase.copy(sortOrder = -5)).single()
-        assertEquals(0L, negativeSortMap["sortOrder"])
     }
 
     @Test
@@ -316,14 +287,13 @@ class FirestoreModelsTest {
     }
 
     @Test
-    fun `buildFirestoreTaskUpdateMaps clamps negative resolvedAt and omits delete when resolvedAt stays null`() {
-        val negativeResolvedMap =
+    fun `buildFirestoreTaskUpdateMaps rejects negative resolvedAt and omits delete when resolvedAt stays null`() {
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
             buildFirestoreTaskUpdateMaps(
                 existing = baseTask,
                 updated = baseTask.copy(status = TaskStatus.DONE, resolvedAt = Instant.ofEpochMilli(-10L)),
-            ).single()
-        assertEquals(0L, negativeResolvedMap["resolvedAtEpochMillis"])
-
+            )
+        }
         val nullResolvedStatusMap =
             buildFirestoreTaskUpdateMaps(
                 existing = baseTask,
@@ -391,7 +361,7 @@ class FirestoreModelsTest {
     // --- buildRolloverCloseUpdateMap ---
 
     @Test
-    fun `buildRolloverCloseUpdateMap emits Action 2 fields with resolved timestamp and clamps negative timestamps`() {
+    fun `buildRolloverCloseUpdateMap emits Action 2 fields and rejects negative timestamps`() {
         val resolvedAt = Instant.ofEpochMilli(1_700_000_123_000L)
         val migratedMap =
             buildRolloverCloseUpdateMap(
@@ -406,15 +376,14 @@ class FirestoreModelsTest {
         assertEquals(resolvedAt.toEpochMilli(), migratedMap["resolvedAtEpochMillis"])
         assertEquals(FieldValue.serverTimestamp(), migratedMap["updatedAt"])
 
-        val clampedMap =
+        org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
             buildRolloverCloseUpdateMap(
                 baseTask.copy(
                     status = TaskStatus.CROSSED_OUT,
                     resolvedAt = Instant.ofEpochMilli(-250L),
                 ),
             )
-        assertEquals(TaskStatus.CROSSED_OUT.name, clampedMap["status"])
-        assertEquals(0L, clampedMap["resolvedAtEpochMillis"])
+        }
     }
 
     @Test
