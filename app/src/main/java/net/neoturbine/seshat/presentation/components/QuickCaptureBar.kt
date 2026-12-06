@@ -24,6 +24,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
@@ -39,6 +41,7 @@ fun QuickCaptureBar(
 ) {
     val canSubmit = value.trim().isNotEmpty()
     val colorScheme = MaterialTheme.colorScheme
+    val placeholderText = stringResource(R.string.quick_capture_placeholder)
 
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -88,11 +91,12 @@ fun QuickCaptureBar(
                     Modifier
                         .weight(1f)
                         .padding(vertical = 12.dp)
+                        .semantics { contentDescription = placeholderText }
                         .testTag("quick_capture_input"),
                 decorationBox = { innerTextField ->
                     if (value.isEmpty()) {
                         Text(
-                            text = stringResource(R.string.quick_capture_placeholder),
+                            text = placeholderText,
                             style = MaterialTheme.typography.bodyLarge,
                             color = colorScheme.onSurfaceVariant,
                         )

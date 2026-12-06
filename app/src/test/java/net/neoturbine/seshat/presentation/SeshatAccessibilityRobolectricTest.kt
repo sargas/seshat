@@ -15,6 +15,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.isFocusable
 import androidx.compose.ui.test.isFocused
 import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
@@ -43,8 +44,11 @@ import net.neoturbine.seshat.domain.model.UserAccount
 import net.neoturbine.seshat.presentation.archive.ArchiveUiState
 import net.neoturbine.seshat.presentation.components.ArchiveTaskRow
 import net.neoturbine.seshat.presentation.components.DailyReflectionBanner
+import net.neoturbine.seshat.presentation.components.EmptyJournalState
+import net.neoturbine.seshat.presentation.components.QuickCaptureBar
 import net.neoturbine.seshat.presentation.components.RolloverBanner
 import net.neoturbine.seshat.presentation.components.RolloverCommitBar
+import net.neoturbine.seshat.presentation.components.RolloverTriageCard
 import net.neoturbine.seshat.presentation.components.TaskEditorBottomSheet
 import net.neoturbine.seshat.presentation.components.TaskRow
 import net.neoturbine.seshat.presentation.journal.JournalUiState
@@ -890,5 +894,65 @@ class SeshatAccessibilityRobolectricTest {
             ).assertIsDisplayed()
             .assertTouchTargetAtLeast48dp()
         composeTestRule.onRoot().tryPerformAccessibilityChecks()
+    }
+
+    @Test
+    fun `quick capture input retains content description after text is entered`() {
+        composeTestRule.setContent {
+            SeshatTheme {
+                QuickCaptureBar(
+                    value = "Buy coffee beans",
+                    onValueChange = {},
+                    onSubmit = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule
+            .onNodeWithTag("quick_capture_input")
+            .assert(
+                SemanticsMatcher.expectValue(
+                    SemanticsProperties.ContentDescription,
+                    listOf("Capture into Today…"),
+                ),
+            )
+    }
+
+    @Test
+    fun `rollover choice row exposes selectable group semantics`() {
+        val task = sampleTask(id = "roll-a11y-1", title = "Review budget")
+        composeTestRule.setContent {
+            SeshatTheme {
+                RolloverTriageCard(
+                    item = RolloverTriageItem(task = task),
+                    today = sampleToday,
+                    onSelectChoice = {},
+                    onEditedTitleChange = {},
+                    onOpenDatePicker = {},
+                    onClearTargetDate = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule
+            .onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.SelectableGroup))
+            .assertExists()
+    }
+
+    @Test
+    fun `empty journal state supports vertical scrolling`() {
+        composeTestRule.setContent {
+            SeshatTheme {
+                EmptyJournalState(
+                    title = "Quiet month",
+                    body = "Start logging whenever you are ready.",
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNode(hasScrollAction()).assertExists()
     }
 }

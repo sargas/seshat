@@ -6,9 +6,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -71,7 +71,7 @@ fun ArchiveTaskRow(
         verticalAlignment = Alignment.Top,
     ) {
         Box(
-            modifier = Modifier.size(width = 40.dp, height = 40.dp),
+            modifier = Modifier.defaultMinSize(minWidth = 40.dp, minHeight = 40.dp),
             contentAlignment = Alignment.Center,
         ) {
             TaskBulletGlyph(
