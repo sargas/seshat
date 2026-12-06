@@ -9,6 +9,10 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
@@ -84,6 +88,40 @@ class DataStorePreferencesRepositoryRobolectricTest {
                 DisplayPreferences(ThemePreference.SYSTEM, dynamicColor = false),
                 repo.observeDisplayPreferences().first(),
             )
+        }
+
+    @Test
+    fun `silent sign in suppression persists across DataStore recreation and can be cleared`() =
+        runTest {
+            val file = File(tempFolder.newFolder(), "auth_prefs.preferences_pb")
+            val firstScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            val firstDataStore =
+                PreferenceDataStoreFactory.create(
+                    scope = firstScope,
+                    produceFile = { file },
+                )
+            val firstRepository = DataStorePreferencesRepository(firstDataStore)
+
+            assertEquals(false, firstRepository.isSilentSignInSuppressed())
+            firstRepository.setSilentSignInSuppressed(true)
+            assertEquals(true, firstRepository.isSilentSignInSuppressed())
+            firstScope.cancel()
+
+            val restartedScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            try {
+                val restartedDataStore =
+                    PreferenceDataStoreFactory.create(
+                        scope = restartedScope,
+                        produceFile = { file },
+                    )
+                val restartedRepository = DataStorePreferencesRepository(restartedDataStore)
+
+                assertEquals(true, restartedRepository.isSilentSignInSuppressed())
+                restartedRepository.setSilentSignInSuppressed(false)
+                assertEquals(false, restartedRepository.isSilentSignInSuppressed())
+            } finally {
+                restartedScope.cancel()
+            }
         }
 
     @Test

@@ -27,6 +27,7 @@ import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import net.neoturbine.seshat.BuildConfig
 import net.neoturbine.seshat.R
+import net.neoturbine.seshat.data.repository.SilentSignInSuppressionStore
 
 /**
  * Handles Google Sign-In via Jetpack Credential Manager exclusively (one credential option
@@ -39,8 +40,12 @@ object GoogleCredentialAuthController {
     /**
      * Silent auto sign-in on startup for returning users who already authorized this app.
      */
-    suspend fun attemptAutoSignIn(context: Context): Boolean {
+    suspend fun attemptAutoSignIn(
+        context: Context,
+        suppressionStore: SilentSignInSuppressionStore,
+    ): Boolean {
         if (Firebase.auth.currentUser != null) return true
+        if (suppressionStore.isSilentSignInSuppressed()) return false
         val clientId = resolveWebClientId(context) ?: return false
 
         val credentialManager = CredentialManager.create(context)
@@ -82,6 +87,7 @@ object GoogleCredentialAuthController {
      */
     suspend fun signInInteractively(
         activity: Activity,
+        suppressionStore: SilentSignInSuppressionStore,
         onSuccess: () -> Unit,
         onCancelled: () -> Unit,
         onError: (String) -> Unit,
@@ -105,6 +111,7 @@ object GoogleCredentialAuthController {
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
                 Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+                suppressionStore.setSilentSignInSuppressed(false)
                 onSuccess()
             } else {
                 onError(activity.getString(R.string.auth_error_generic))
@@ -131,13 +138,18 @@ object GoogleCredentialAuthController {
      * Clears Credential Manager state and signs out of Firebase Auth inside [NonCancellable]
      * so UI teardown cannot cancel sign-out cleanup or leave orphaned listeners.
      */
-    suspend fun signOut(context: Context) {
-        val credentialManager = CredentialManager.create(context)
+    suspend fun signOut(
+        context: Context,
+        suppressionStore: SilentSignInSuppressionStore,
+    ) {
         withContext(NonCancellable) {
             try {
+                val credentialManager = CredentialManager.create(context)
                 credentialManager.clearCredentialState(ClearCredentialStateRequest())
+                suppressionStore.setSilentSignInSuppressed(false)
             } catch (e: ClearCredentialException) {
                 logWarn("Failed to clear credential state", e)
+                suppressionStore.setSilentSignInSuppressed(true)
             } finally {
                 Firebase.auth.signOut()
             }

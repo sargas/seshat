@@ -49,4 +49,9 @@ internal class UserSessionManager<Scope> {
             active = null
         }
     }
+
+    fun activeUserId(): String? =
+        synchronized(lock) {
+            active?.userId
+        }
 }

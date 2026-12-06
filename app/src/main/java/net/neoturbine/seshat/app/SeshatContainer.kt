@@ -17,6 +17,7 @@ import net.neoturbine.seshat.data.repository.DataStorePreferencesRepository
 import net.neoturbine.seshat.data.repository.DataStoreRolloverDraftRepository
 import net.neoturbine.seshat.data.repository.FirebaseAuthSessionRepository
 import net.neoturbine.seshat.data.repository.FirestoreTaskRepository
+import net.neoturbine.seshat.data.repository.SilentSignInSuppressionStore
 import net.neoturbine.seshat.domain.port.AuthSessionRepository
 import net.neoturbine.seshat.domain.port.ClockProvider
 import net.neoturbine.seshat.domain.port.ConnectivityRepository
@@ -54,6 +55,9 @@ class SeshatContainer(
     }
 
     val preferencesRepository: JournalPreferencesRepository
+        get() = dataStorePreferencesRepository
+
+    val silentSignInSuppressionStore: SilentSignInSuppressionStore
         get() = dataStorePreferencesRepository
 
     val authSessionRepository: AuthSessionRepository by lazy {
@@ -106,6 +110,18 @@ class SeshatContainer(
     fun clearActiveSession() {
         sessionManager.clear()
     }
+
+    internal val activeSessionUserId: String?
+        get() = sessionManager.activeUserId()
+
+    internal fun createAuthSessionCleanup(onCleanupStateChanged: (Boolean) -> Unit = {}): AuthSessionCleanup =
+        AuthSessionCleanup(
+            initialUserId = authSessionRepository.currentAccount()?.uid ?: activeSessionUserId,
+            clearRolloverDraft = { userId -> userScope(userId).rolloverDraftRepository.clearDraft() },
+            clearActiveSession = ::clearActiveSession,
+            clearFirestorePersistence = ::clearFirestorePersistence,
+            onCleanupStateChanged = onCleanupStateChanged,
+        )
 
     fun userScope(userId: String): UserSessionScope = UserSessionScope(userId)
 

@@ -31,13 +31,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import net.neoturbine.seshat.app.GoogleCredentialAuthController
 import net.neoturbine.seshat.app.SeshatApplication
 import net.neoturbine.seshat.app.SeshatContainer
+import net.neoturbine.seshat.app.SignOutReentrancyGuard
 import net.neoturbine.seshat.domain.model.DisplayPreferences
 import net.neoturbine.seshat.domain.model.ThemePreference
 import net.neoturbine.seshat.presentation.SeshatApp
@@ -161,33 +160,44 @@ private fun SeshatAuthenticatedRoot(
         )
 
     var hasAttemptedAutoSignIn by rememberSaveable { mutableStateOf(signedInAccount != null) }
+    var isCleaningSignedOutSession by remember { mutableStateOf(false) }
+    val authSessionCleanup =
+        remember(container) {
+            container.createAuthSessionCleanup { isCleaningSignedOutSession = it }
+        }
 
-    LaunchedEffect(Unit) {
-        if (signedInAccount == null && !hasAttemptedAutoSignIn) {
-            try {
-                GoogleCredentialAuthController.attemptAutoSignIn(activity)
-            } finally {
-                hasAttemptedAutoSignIn = true
+    LaunchedEffect(authSessionCleanup) {
+        var isInitialAuthState = true
+        container.authSessionRepository.observeSignedInAccount().collect { account ->
+            authSessionCleanup.onAccountChanged(account?.uid)
+
+            if (isInitialAuthState) {
+                isInitialAuthState = false
+                if (account == null && !hasAttemptedAutoSignIn) {
+                    try {
+                        GoogleCredentialAuthController.attemptAutoSignIn(
+                            context = activity,
+                            suppressionStore = container.silentSignInSuppressionStore,
+                        )
+                    } finally {
+                        hasAttemptedAutoSignIn = true
+                    }
+                } else {
+                    hasAttemptedAutoSignIn = true
+                }
             }
-        } else {
-            hasAttemptedAutoSignIn = true
         }
     }
 
     val account = signedInAccount
-    SideEffect {
-        if (account == null) {
-            container.clearActiveSession()
-        }
-    }
 
     when {
-        account == null && !hasAttemptedAutoSignIn -> {
+        account == null && (!hasAttemptedAutoSignIn || isCleaningSignedOutSession) -> {
             AuthCheckingScreen()
         }
 
         account == null -> {
-            SeshatUnauthenticatedRoot(activity)
+            SeshatUnauthenticatedRoot(activity, container)
         }
 
         else -> {
@@ -197,7 +207,10 @@ private fun SeshatAuthenticatedRoot(
 }
 
 @Composable
-private fun SeshatUnauthenticatedRoot(activity: Activity) {
+private fun SeshatUnauthenticatedRoot(
+    activity: Activity,
+    container: SeshatContainer,
+) {
     val coroutineScope = rememberCoroutineScope()
     var isSigningIn by remember { mutableStateOf(false) }
     var authErrorMessage by remember { mutableStateOf<String?>(null) }
@@ -212,6 +225,7 @@ private fun SeshatUnauthenticatedRoot(activity: Activity) {
                 coroutineScope.launch {
                     GoogleCredentialAuthController.signInInteractively(
                         activity = activity,
+                        suppressionStore = container.silentSignInSuppressionStore,
                         onSuccess = {
                             isSigningIn = false
                             authErrorMessage = null
@@ -242,6 +256,10 @@ private fun SeshatSignedInRoot(
         val activeSession = remember(userId) { container.activeSession(userId) }
         val userScope = activeSession.scope
         val coroutineScope = rememberCoroutineScope()
+        val signOutGuard =
+            remember(userId) {
+                SignOutReentrancyGuard()
+            }
         val sessionViewModelStoreOwner =
             remember(activeSession, activity) {
                 object :
@@ -262,12 +280,18 @@ private fun SeshatSignedInRoot(
                 viewModelFactory = userScope.viewModelFactory,
                 journalViewModelKey = userScope.userId,
                 onSignOut = {
-                    coroutineScope.launch {
-                        withContext(NonCancellable) {
-                            runCatching { userScope.rolloverDraftRepository.clearDraft() }
-                            container.clearActiveSession()
-                            GoogleCredentialAuthController.signOut(activity)
-                            runCatching { container.clearFirestorePersistence() }
+                    if (signOutGuard.tryStart()) {
+                        coroutineScope.launch {
+                            try {
+                                GoogleCredentialAuthController.signOut(
+                                    context = activity,
+                                    suppressionStore = container.silentSignInSuppressionStore,
+                                )
+                            } finally {
+                                if (container.authSessionRepository.currentAccount() != null) {
+                                    signOutGuard.reset()
+                                }
+                            }
                         }
                     }
                 },

@@ -301,6 +301,35 @@ class ArchitectureKonsistTest {
     }
 
     @Test
+    fun `silent sign in suppression stays app scoped and auth cleanup is non cancellable`() {
+        val preferencesFile = mainScope.files.first { it.nameWithExtension == "DataStorePreferencesRepository.kt" }
+        val authControllerFile = mainScope.files.first { it.nameWithExtension == "GoogleCredentialAuthController.kt" }
+        val containerFile = mainScope.files.first { it.nameWithExtension == "SeshatContainer.kt" }
+        val cleanupFile = mainScope.files.first { it.nameWithExtension == "AuthSessionCleanup.kt" }
+
+        assertTrue(
+            "DataStore preferences must implement the app-scoped suppression store",
+            preferencesFile.text.contains("SilentSignInSuppressionStore"),
+        )
+        assertTrue(
+            "Auth controller must gate silent sign-in on persisted suppression",
+            authControllerFile.text.contains("suppressionStore.isSilentSignInSuppressed()"),
+        )
+        assertTrue(
+            "Auth controller must clear suppression after explicit sign-in",
+            authControllerFile.text.contains("suppressionStore.setSilentSignInSuppressed(false)"),
+        )
+        assertTrue(
+            "Composition root must expose the suppression store",
+            containerFile.text.contains("silentSignInSuppressionStore"),
+        )
+        assertTrue(
+            "Signed-out cleanup must run in a non-cancellable context",
+            cleanupFile.text.contains("withContext(NonCancellable)"),
+        )
+    }
+
+    @Test
     fun `firestore error handler never logs user email or uid PII`() {
         val errorHandlerFile =
             mainScope

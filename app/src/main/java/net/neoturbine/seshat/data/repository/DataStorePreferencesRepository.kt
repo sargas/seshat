@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import net.neoturbine.seshat.domain.model.DisplayPreferences
 import net.neoturbine.seshat.domain.model.ThemePreference
@@ -25,7 +26,8 @@ private val Context.seshatDataStore: DataStore<Preferences> by preferencesDataSt
 
 class DataStorePreferencesRepository(
     private val dataStore: DataStore<Preferences>,
-) : JournalPreferencesRepository {
+) : JournalPreferencesRepository,
+    SilentSignInSuppressionStore {
     constructor(context: Context) : this(
         dataStore = context.applicationContext.seshatDataStore,
     )
@@ -65,8 +67,30 @@ class DataStorePreferencesRepository(
         }
     }
 
+    override suspend fun isSilentSignInSuppressed(): Boolean =
+        dataStore.data
+            .map { preferences -> preferences[SILENT_SIGN_IN_SUPPRESSED_KEY] ?: false }
+            .first()
+
+    override suspend fun setSilentSignInSuppressed(suppressed: Boolean) {
+        dataStore.edit { preferences ->
+            if (suppressed) {
+                preferences[SILENT_SIGN_IN_SUPPRESSED_KEY] = true
+            } else {
+                preferences.remove(SILENT_SIGN_IN_SUPPRESSED_KEY)
+            }
+        }
+    }
+
     private companion object {
         val THEME_PREFERENCE_KEY = stringPreferencesKey("theme_preference")
         val DYNAMIC_COLOR_KEY = booleanPreferencesKey("dynamic_color")
+        val SILENT_SIGN_IN_SUPPRESSED_KEY = booleanPreferencesKey("silent_sign_in_suppressed")
     }
+}
+
+interface SilentSignInSuppressionStore {
+    suspend fun isSilentSignInSuppressed(): Boolean
+
+    suspend fun setSilentSignInSuppressed(suppressed: Boolean)
 }
