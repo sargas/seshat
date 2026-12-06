@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
@@ -70,7 +71,10 @@ fun QuickCaptureBar(
                     } else {
                         colorScheme.onSurfaceVariant
                     },
-                modifier = Modifier.padding(end = 12.dp),
+                modifier =
+                    Modifier
+                        .padding(end = 12.dp)
+                        .clearAndSetSemantics {},
             )
 
             BasicTextField(

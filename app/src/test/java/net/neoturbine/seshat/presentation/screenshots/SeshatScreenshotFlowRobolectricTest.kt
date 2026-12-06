@@ -6,10 +6,12 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
@@ -83,11 +85,23 @@ class SeshatScreenshotFlowRobolectricTest {
         )
     }
 
+    @Test
+    @Config(fontScale = 2.0f)
+    fun `light theme 2x font scale full multi-month user journey generates screenshots`() {
+        runFullMultiMonthJourney(
+            theme = ScreenshotThemeVariant.LIGHT_LARGE_TEXT,
+            themePreference = ThemePreference.LIGHT,
+            defaultDarkTheme = false,
+        )
+    }
+
     private fun runFullMultiMonthJourney(
         theme: ScreenshotThemeVariant,
         themePreference: ThemePreference,
         defaultDarkTheme: Boolean,
     ) {
+        composeTestRule.enableAccessibilityChecks()
+
         val harness =
             TimeTravelTestHarness(
                 initialDate = LocalDate.of(2026, 10, 12),
@@ -129,8 +143,8 @@ class SeshatScreenshotFlowRobolectricTest {
         val sectionAuth = "1. Google Sign-In & Sync Gate"
 
         composeTestRule.onNodeWithTag("auth_screen").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("auth_privacy_policy_button").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("auth_google_sign_in_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("auth_google_sign_in_button").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("auth_privacy_policy_button").performScrollTo().assertIsDisplayed()
         snap(
             section = sectionAuth,
             stepKey = "auth_welcome",
@@ -142,7 +156,7 @@ class SeshatScreenshotFlowRobolectricTest {
         // Show retryable inline error banner when sign-in fails or is unreachable
         harness.authErrorMessage.value = "Couldn't reach Google Sign-In. Check your connection and try again."
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("auth_error_banner").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("auth_error_banner").performScrollTo().assertIsDisplayed()
         snap(
             section = sectionAuth,
             stepKey = "auth_error_banner",
@@ -153,7 +167,7 @@ class SeshatScreenshotFlowRobolectricTest {
         )
 
         // Sign in with Google to enter the fresh synced journal
-        composeTestRule.onNodeWithTag("auth_google_sign_in_button").performClick()
+        composeTestRule.onNodeWithTag("auth_google_sign_in_button").performScrollTo().performClick()
         composeTestRule.waitForIdle()
 
         // =====================================================================
@@ -255,7 +269,7 @@ class SeshatScreenshotFlowRobolectricTest {
         )
 
         // Open Target Date Picker dialog from the bottom sheet
-        composeTestRule.onNodeWithTag("editor_target_date_button").performClick()
+        composeTestRule.onNodeWithTag("editor_target_date_button").performScrollTo().performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("date_picker_confirm_button").assertIsDisplayed()
         snap(
@@ -268,7 +282,7 @@ class SeshatScreenshotFlowRobolectricTest {
         // Dismiss Date Picker and save bottom sheet edits
         composeTestRule.onNodeWithTag("date_picker_cancel_button").performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("editor_cancel_button").performClick()
+        composeTestRule.onNodeWithTag("editor_cancel_button").performScrollTo().performClick()
         composeTestRule.waitForIdle()
 
         // Assign an approaching target date (within 7 days -> terracotta wash) and a distant date
@@ -289,6 +303,8 @@ class SeshatScreenshotFlowRobolectricTest {
         composeTestRule.waitForIdle()
 
         // Open row context menu on task-3 and capture it before crossing out
+        composeTestRule.onNodeWithTag("feed_list").performScrollToKey("feed_task_task-3")
+        composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("task_menu_task-3").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("menu_cross_out_task-3").assertIsDisplayed()
@@ -561,6 +577,8 @@ class SeshatScreenshotFlowRobolectricTest {
             harness.store.value.values
                 .first { it.activeMonth == java.time.YearMonth.of(2026, 11) && it.title == "Outline 3 key Q4 findings" }
                 .id
+        composeTestRule.onNodeWithTag("feed_list").performScrollToKey("feed_spread_$dentistCarriedId")
+        composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("task_glyph_$dentistCarriedId").performClick()
         composeTestRule.waitForIdle()
         dismissTransientSnackbars()
@@ -614,6 +632,8 @@ class SeshatScreenshotFlowRobolectricTest {
 
         quickCapture("Plan spring hiking route") // task-7 (Jan 5, 2027)
         composeTestRule.onNodeWithTag("feed_month_header").assertTextContains("January 2027")
+        composeTestRule.onNodeWithTag("feed_list").performScrollToKey("feed_monthly_spread_header")
+        composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("feed_monthly_spread_header").assertIsDisplayed()
         snap(
             section = sectionMultiMonth,
@@ -647,6 +667,19 @@ class SeshatScreenshotFlowRobolectricTest {
                 .filter { it.activeMonth == java.time.YearMonth.of(2027, 1) && it.isOpen }
                 .map { it.id }
         openJanIds.forEach { taskId ->
+            composeTestRule
+                .onNodeWithTag("feed_list")
+                .performScrollToKey(
+                    if (harness.store.value[taskId]
+                            ?.carryoverCount
+                            ?.let { it >= 1 } == true
+                    ) {
+                        "feed_spread_$taskId"
+                    } else {
+                        "feed_task_$taskId"
+                    },
+                )
+            composeTestRule.waitForIdle()
             composeTestRule.onNodeWithTag("task_glyph_$taskId").performClick()
             composeTestRule.waitForIdle()
             dismissTransientSnackbars()
@@ -706,7 +739,7 @@ class SeshatScreenshotFlowRobolectricTest {
         composeTestRule.onNodeWithTag("archive_month_retry_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("archive_detail_month_header").assertTextContains("October 2026")
-        composeTestRule.onNodeWithText("Draft Q4 research summary").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Draft Q4 research summary", useUnmergedTree = true).assertIsDisplayed()
         snap(
             section = sectionAllClear,
             stepKey = "archive_month_detail_october",
@@ -731,7 +764,8 @@ class SeshatScreenshotFlowRobolectricTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("menu_settings").performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("settings_live_preview_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_list").performScrollToKey("section_appearance")
+        composeTestRule.waitForIdle()
         snap(
             section = sectionSettings,
             stepKey = "settings_appearance_preview",
@@ -742,13 +776,12 @@ class SeshatScreenshotFlowRobolectricTest {
         )
 
         // Toggle Dynamic Color on and scroll to Google Account & Cloud Sync (Online)
-        composeTestRule.onNodeWithTag("settings_dynamic_color_switch").performClick()
+        composeTestRule.onNodeWithTag("settings_dynamic_color_row").performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("settings_list").performScrollToKey("section_about")
+        composeTestRule.onNodeWithTag("settings_list").performScrollToKey("section_durability")
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("settings_account_sync_card").assertIsDisplayed()
         composeTestRule.onNodeWithTag("settings_sync_status_pill").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("settings_privacy_policy_button").assertIsDisplayed()
         snap(
             section = sectionSettings,
             stepKey = "settings_account_sync_online",
@@ -774,6 +807,11 @@ class SeshatScreenshotFlowRobolectricTest {
         // Restore online status and open Sign Out confirmation dialog
         harness.isOffline.value = false
         composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_list").performScrollToKey("section_about")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_privacy_policy_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_list").performScrollToKey("section_durability")
+        composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("settings_sign_out_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("settings_sign_out_dialog").assertIsDisplayed()
@@ -790,7 +828,7 @@ class SeshatScreenshotFlowRobolectricTest {
         composeTestRule.onNodeWithTag("settings_sign_out_confirm_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("auth_screen").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("auth_privacy_policy_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("auth_privacy_policy_button").performScrollTo().assertIsDisplayed()
     }
 
     private fun quickCapture(title: String) {

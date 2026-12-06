@@ -6,6 +6,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -22,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
@@ -34,6 +37,7 @@ import net.neoturbine.seshat.ui.theme.SeshatThemeTokens
  * Stateless live ink & paper preview card rendered inside Settings to demonstrate
  * editorial vs Material You palette tokens across open, done, and crossed-out entries.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LiveInkPreviewCard(
     dynamicColorEnabled: Boolean,
@@ -78,10 +82,11 @@ fun LiveInkPreviewCard(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = stringResource(R.string.settings_preview_header),
@@ -164,6 +169,7 @@ private fun PreviewTaskLine(
                     },
                 fontSize = if (useMonoGlyph) 15.sp else 19.sp,
                 fontWeight = if (useMonoGlyph) FontWeight.Medium else FontWeight.SemiBold,
+                modifier = Modifier.clearAndSetSemantics {},
             )
         }
 

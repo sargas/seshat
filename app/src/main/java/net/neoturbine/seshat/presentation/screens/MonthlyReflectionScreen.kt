@@ -33,6 +33,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -108,6 +110,7 @@ fun MonthlyReflectionScreen(
 
         when {
             uiState.isLoading -> {
+                val loadingCd = stringResource(R.string.loading_monthly_reflection_cd)
                 Box(
                     modifier =
                         Modifier
@@ -118,6 +121,7 @@ fun MonthlyReflectionScreen(
                     CircularProgressIndicator(
                         color = colorScheme.primary,
                         strokeWidth = 2.dp,
+                        modifier = Modifier.semantics { contentDescription = loadingCd },
                     )
                 }
             }

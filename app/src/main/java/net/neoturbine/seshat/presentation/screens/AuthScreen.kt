@@ -24,7 +24,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -41,13 +43,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import net.neoturbine.seshat.R
 import net.neoturbine.seshat.presentation.components.SeshatTriadMark
+
+private const val LARGE_FONT_SCALE_THRESHOLD = 1.5f
 
 /**
  * Calm editorial loading screen shown briefly while silent Google auto sign-in restores
@@ -66,6 +76,10 @@ fun AuthCheckingScreen(modifier: Modifier = Modifier) {
         contentAlignment = Alignment.Center,
     ) {
         Column(
+            modifier =
+                Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp, vertical = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
@@ -88,14 +102,19 @@ fun AuthCheckingScreen(modifier: Modifier = Modifier) {
                 text = stringResource(R.string.app_name),
                 style = MaterialTheme.typography.displaySmall,
                 color = colorScheme.onSurface,
+                modifier = Modifier.semantics { heading() },
             )
+            val checkingLabel = stringResource(R.string.auth_checking_session)
             CircularProgressIndicator(
-                modifier = Modifier.size(22.dp),
+                modifier =
+                    Modifier
+                        .size(22.dp)
+                        .semantics { contentDescription = checkingLabel },
                 strokeWidth = 2.dp,
                 color = colorScheme.primary,
             )
             Text(
-                text = stringResource(R.string.auth_checking_session),
+                text = checkingLabel,
                 style = MaterialTheme.typography.labelMedium,
                 color = colorScheme.onSurfaceVariant,
             )
@@ -120,6 +139,7 @@ fun AuthScreen(
     val ruleColor = colorScheme.outlineVariant.copy(alpha = 0.35f)
     val uriHandler = LocalUriHandler.current
     val privacyPolicyUrl = stringResource(R.string.privacy_policy_url)
+    val isLargeFont = LocalDensity.current.fontScale >= LARGE_FONT_SCALE_THRESHOLD
 
     Box(
         modifier =
@@ -140,7 +160,6 @@ fun AuthScreen(
                         y += stepPx
                     }
                 }.windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(horizontal = 24.dp, vertical = 24.dp)
                 .testTag("auth_screen"),
         contentAlignment = Alignment.Center,
     ) {
@@ -148,7 +167,9 @@ fun AuthScreen(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .widthIn(max = 480.dp),
+                    .widthIn(max = 480.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp, vertical = 24.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             // Stationery glyph motif & eyebrow
@@ -185,7 +206,10 @@ fun AuthScreen(
                     text = stringResource(R.string.app_name),
                     style = MaterialTheme.typography.displaySmall,
                     color = colorScheme.onSurface,
-                    modifier = Modifier.testTag("auth_app_title"),
+                    modifier =
+                        Modifier
+                            .semantics { heading() }
+                            .testTag("auth_app_title"),
                 )
 
                 Text(
@@ -215,33 +239,71 @@ fun AuthScreen(
                     modifier =
                         Modifier
                             .fillMaxWidth()
+                            .semantics { liveRegion = LiveRegionMode.Assertive }
                             .testTag("auth_error_banner"),
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Icon(
-                            imageVector = ImageVector.vectorResource(R.drawable.ic_error_outline),
-                            contentDescription = null,
-                            tint = colorScheme.onErrorContainer,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Text(
-                            text = errorMessage.orEmpty(),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colorScheme.onErrorContainer,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextButton(
-                            onClick = onDismissError,
-                            modifier = Modifier.minimumInteractiveComponentSize(),
+                    if (isLargeFont) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text(
-                                text = stringResource(R.string.action_dismiss),
-                                color = colorScheme.onErrorContainer,
+                            Row(
+                                verticalAlignment = Alignment.Top,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Icon(
+                                    imageVector = ImageVector.vectorResource(R.drawable.ic_error_outline),
+                                    contentDescription = null,
+                                    tint = colorScheme.onErrorContainer,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = errorMessage.orEmpty(),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colorScheme.onErrorContainer,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            TextButton(
+                                onClick = onDismissError,
+                                modifier =
+                                    Modifier
+                                        .align(Alignment.End)
+                                        .minimumInteractiveComponentSize(),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.action_dismiss),
+                                    color = colorScheme.onErrorContainer,
+                                )
+                            }
+                        }
+                    } else {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(
+                                imageVector = ImageVector.vectorResource(R.drawable.ic_error_outline),
+                                contentDescription = null,
+                                tint = colorScheme.onErrorContainer,
+                                modifier = Modifier.size(18.dp),
                             )
+                            Text(
+                                text = errorMessage.orEmpty(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colorScheme.onErrorContainer,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(
+                                onClick = onDismissError,
+                                modifier = Modifier.minimumInteractiveComponentSize(),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.action_dismiss),
+                                    color = colorScheme.onErrorContainer,
+                                )
+                            }
                         }
                     }
                 }

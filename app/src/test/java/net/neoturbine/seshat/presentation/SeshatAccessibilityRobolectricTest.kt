@@ -1,0 +1,894 @@
+package net.neoturbine.seshat.presentation
+
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.isFocusable
+import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToKey
+import androidx.compose.ui.test.requestFocus
+import androidx.compose.ui.test.tryPerformAccessibilityChecks
+import androidx.compose.ui.unit.dp
+import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.flow.MutableStateFlow
+import net.neoturbine.seshat.domain.model.ArchivedMonthDetail
+import net.neoturbine.seshat.domain.model.ArchivedMonthSummary
+import net.neoturbine.seshat.domain.model.DailyLogSection
+import net.neoturbine.seshat.domain.model.DisplayPreferences
+import net.neoturbine.seshat.domain.model.MonthFeed
+import net.neoturbine.seshat.domain.model.Task
+import net.neoturbine.seshat.domain.model.TaskStatus
+import net.neoturbine.seshat.domain.model.ThemePreference
+import net.neoturbine.seshat.domain.model.UserAccount
+import net.neoturbine.seshat.presentation.archive.ArchiveUiState
+import net.neoturbine.seshat.presentation.components.ArchiveTaskRow
+import net.neoturbine.seshat.presentation.components.DailyReflectionBanner
+import net.neoturbine.seshat.presentation.components.RolloverBanner
+import net.neoturbine.seshat.presentation.components.RolloverCommitBar
+import net.neoturbine.seshat.presentation.components.TaskEditorBottomSheet
+import net.neoturbine.seshat.presentation.components.TaskRow
+import net.neoturbine.seshat.presentation.journal.JournalUiState
+import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionUiState
+import net.neoturbine.seshat.presentation.rollover.RolloverChoice
+import net.neoturbine.seshat.presentation.rollover.RolloverError
+import net.neoturbine.seshat.presentation.rollover.RolloverSyncNotice
+import net.neoturbine.seshat.presentation.rollover.RolloverTriageItem
+import net.neoturbine.seshat.presentation.screens.ArchiveListScreen
+import net.neoturbine.seshat.presentation.screens.ArchiveMonthScreen
+import net.neoturbine.seshat.presentation.screens.AuthCheckingScreen
+import net.neoturbine.seshat.presentation.screens.AuthScreen
+import net.neoturbine.seshat.presentation.screens.DailyReflectionScreen
+import net.neoturbine.seshat.presentation.screens.FeedScreen
+import net.neoturbine.seshat.presentation.screens.MonthlyReflectionScreen
+import net.neoturbine.seshat.presentation.screens.SettingsScreen
+import net.neoturbine.seshat.presentation.screenshots.TimeTravelTestHarness
+import net.neoturbine.seshat.presentation.settings.SettingsUiState
+import net.neoturbine.seshat.ui.theme.SeshatTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [36], qualifiers = "w411dp-h915dp-xxhdpi")
+class SeshatAccessibilityRobolectricTest {
+    @get:Rule
+    val composeTestRule = createAndroidComposeRule<ComponentActivity>()
+
+    private val sampleToday = LocalDate.of(2026, 11, 18)
+    private val sampleMonth = YearMonth.of(2026, 11)
+    private val sampleAccount =
+        UserAccount(
+            uid = "a11y-uid",
+            displayName = "Example User",
+            email = "example@example.com",
+        )
+
+    private fun sampleTask(
+        id: String,
+        title: String,
+        status: TaskStatus = TaskStatus.OPEN,
+        targetDate: LocalDate? = null,
+        carryoverCount: Int = 0,
+    ) = Task(
+        id = id,
+        title = title,
+        status = status,
+        loggedDate = sampleToday,
+        activeMonth = sampleMonth,
+        targetDate = targetDate,
+        carryoverCount = carryoverCount,
+        createdAt = Instant.parse("2026-11-18T12:00:00Z"),
+    )
+
+    private fun SemanticsNodeInteraction.assertTouchTargetAtLeast48dp(): SemanticsNodeInteraction {
+        val touchBounds = fetchSemanticsNode().touchBoundsInRoot
+        val minTarget = 47.5.dp
+        with(composeTestRule.density) {
+            val widthDp = touchBounds.width.toDp()
+            val heightDp = touchBounds.height.toDp()
+            assertTrue(
+                "Expected touch target width >= 48.dp, but was $widthDp",
+                widthDp >= minTarget,
+            )
+            assertTrue(
+                "Expected touch target height >= 48.dp, but was $heightDp",
+                heightDp >= minTarget,
+            )
+        }
+        return this
+    }
+
+    // =========================================================================
+    // 1. TalkBack Semantics & Touch-Target Contract Tests
+    // =========================================================================
+
+    @Test
+    fun `task row exposes role checkbox only when toggleable plus state description and custom actions`() {
+        var toggledId: String? = null
+        var crossedOutId: String? = null
+        var deletedId: String? = null
+
+        val openTask = sampleTask(id = "t-open", title = "Buy coffee filters", status = TaskStatus.OPEN)
+        val doneTask = sampleTask(id = "t-done", title = "Send status update", status = TaskStatus.DONE)
+        val crossedTask = sampleTask(id = "t-crossed", title = "Cancel newsletter", status = TaskStatus.CROSSED_OUT)
+
+        composeTestRule.enableAccessibilityChecks()
+        composeTestRule.setContent {
+            SeshatTheme {
+                androidx.compose.foundation.layout.Column {
+                    listOf(openTask, doneTask, crossedTask).forEach { task ->
+                        TaskRow(
+                            task = task,
+                            today = sampleToday,
+                            onToggleComplete = { toggledId = task.id },
+                            onEditClick = {},
+                            onToggleCrossOut = { crossedOutId = task.id },
+                            onDelete = { deletedId = task.id },
+                        )
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // OPEN task -> Role.Checkbox, ToggleableState.Off, stateDescription = "Open"
+        composeTestRule
+            .onNodeWithTag("task_glyph_t-open")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.Off))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Open"))
+            .assertTouchTargetAtLeast48dp()
+
+        // DONE task -> Role.Checkbox, ToggleableState.On, stateDescription = "Completed"
+        composeTestRule
+            .onNodeWithTag("task_glyph_t-done")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.On))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Completed"))
+            .assertTouchTargetAtLeast48dp()
+
+        // CROSSED_OUT task -> Role.Button (NOT Checkbox), no ToggleableState, stateDescription = "Crossed out"
+        val crossedGlyphConfig = composeTestRule.onNodeWithTag("task_glyph_t-crossed").fetchSemanticsNode().config
+        assertEquals(Role.Button, crossedGlyphConfig[SemanticsProperties.Role])
+        assertFalse(SemanticsProperties.ToggleableState in crossedGlyphConfig)
+        assertEquals("Crossed out", crossedGlyphConfig[SemanticsProperties.StateDescription])
+
+        // Overflow menu button >= 48dp
+        composeTestRule.onNodeWithTag("task_menu_t-open").assertTouchTargetAtLeast48dp()
+
+        // CustomAccessibilityActions on TaskRow invoke callbacks cleanly
+        val openRowActions =
+            composeTestRule
+                .onNodeWithTag("task_row_t-open")
+                .fetchSemanticsNode()
+                .config[SemanticsActions.CustomActions]
+        assertEquals(listOf("Mark done", "Cross out", "Delete"), openRowActions.map { it.label })
+        assertTrue(openRowActions[0].action())
+        assertEquals("t-open", toggledId)
+        assertTrue(openRowActions[1].action())
+        assertEquals("t-open", crossedOutId)
+        assertTrue(openRowActions[2].action())
+        assertEquals("t-open", deletedId)
+
+        // Crossed-out row omits Mark done/Reopen custom action and offers Restore to open + Delete
+        val crossedRowActions =
+            composeTestRule
+                .onNodeWithTag("task_row_t-crossed")
+                .fetchSemanticsNode()
+                .config[SemanticsActions.CustomActions]
+        assertEquals(listOf("Restore to open", "Delete"), crossedRowActions.map { it.label })
+
+        composeTestRule.onRoot().tryPerformAccessibilityChecks()
+    }
+
+    @Test
+    fun `prompt banners and archive task row avoid duplicate merged announcements`() {
+        val archivedMigrated =
+            sampleTask(
+                id = "arch-1",
+                title = "Draft architecture notes",
+                status = TaskStatus.MIGRATED,
+                targetDate = LocalDate.of(2026, 11, 25),
+                carryoverCount = 1,
+            )
+
+        composeTestRule.enableAccessibilityChecks()
+        composeTestRule.setContent {
+            SeshatTheme {
+                androidx.compose.foundation.layout.Column {
+                    RolloverBanner(
+                        targetMonth = YearMonth.of(2026, 12),
+                        onStartRollover = {},
+                    )
+                    DailyReflectionBanner(onStartDailyReflection = {})
+                    ArchiveTaskRow(task = archivedMigrated)
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val rolloverNode = composeTestRule.onNodeWithTag("rollover_banner").fetchSemanticsNode()
+        assertEquals(
+            listOf("December is here. Start Rollover."),
+            rolloverNode.config[SemanticsProperties.ContentDescription],
+        )
+        assertFalse(SemanticsProperties.Text in rolloverNode.config)
+        assertEquals(Role.Button, rolloverNode.config[SemanticsProperties.Role])
+
+        val dailyNode = composeTestRule.onNodeWithTag("daily_reflection_banner").fetchSemanticsNode()
+        assertEquals(
+            listOf("Time for your daily reflection. Open Daily Reflection."),
+            dailyNode.config[SemanticsProperties.ContentDescription],
+        )
+        assertFalse(SemanticsProperties.Text in dailyNode.config)
+
+        val archiveNode = composeTestRule.onNodeWithTag("archive_task_row_arch-1").fetchSemanticsNode()
+        val archiveDesc = archiveNode.config[SemanticsProperties.ContentDescription].single()
+        assertTrue(archiveDesc.contains("Carried over: Draft architecture notes"))
+        assertTrue(archiveDesc.contains("by Nov 25"))
+        assertTrue(archiveDesc.contains("Carried over 1 month"))
+        assertFalse(SemanticsProperties.Text in archiveNode.config)
+
+        composeTestRule.onRoot().tryPerformAccessibilityChecks()
+    }
+
+    @Test
+    fun `screen titles section headers live regions bottom nav and progress indicators satisfy semantics contracts`() {
+        val harness =
+            TimeTravelTestHarness(
+                initialDate = sampleToday,
+                initialTheme = ThemePreference.LIGHT,
+                initialSignedIn = true,
+                initialTasks =
+                    listOf(
+                        sampleTask(id = "t1", title = "Daily item"),
+                        sampleTask(id = "t2", title = "Carried item", carryoverCount = 1),
+                    ),
+            )
+        harness.isOffline.value = true
+
+        composeTestRule.enableAccessibilityChecks()
+        composeTestRule.setContent {
+            harness.AppContent(defaultDarkTheme = false)
+        }
+        composeTestRule.waitForIdle()
+
+        // Feed month title + date header + monthly spread header are headings
+        composeTestRule
+            .onNodeWithTag("feed_month_header")
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        composeTestRule
+            .onNodeWithText("Today — Wed, Nov 18")
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        composeTestRule
+            .onNodeWithText("Monthly Spread", substring = true)
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+
+        // OfflineIndicatorPill is a polite live region
+        composeTestRule
+            .onNodeWithTag("offline_indicator_pill")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+
+        // Bottom NavigationBarItems have no duplicate ContentDescription alongside their Text label
+        val feedNavConfig = composeTestRule.onNodeWithTag("nav_tab_feed").fetchSemanticsNode().config
+        assertFalse(SemanticsProperties.ContentDescription in feedNavConfig)
+        assertEquals(listOf("Feed"), feedNavConfig[SemanticsProperties.Text].map { it.text })
+
+        val reflectionNavConfig = composeTestRule.onNodeWithTag("nav_tab_reflection").fetchSemanticsNode().config
+        assertFalse(SemanticsProperties.ContentDescription in reflectionNavConfig)
+        assertEquals(listOf("Daily Reflection"), reflectionNavConfig[SemanticsProperties.Text].map { it.text })
+
+        // Header overflow menu & quick capture submit meet 48dp target
+        composeTestRule.onNodeWithTag("header_overflow_menu_button").assertTouchTargetAtLeast48dp()
+        composeTestRule.onNodeWithTag("quick_capture_submit_button").assertTouchTargetAtLeast48dp()
+
+        // Navigate to Daily Reflection -> heading present
+        composeTestRule.onNodeWithTag("nav_tab_reflection").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule
+            .onNodeWithTag("reflection_month_header")
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+
+        // Navigate to Settings -> merged Dynamic Color Switch row & headings
+        composeTestRule.onNodeWithTag("header_overflow_menu_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("menu_settings").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule
+            .onNodeWithTag("settings_title")
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        composeTestRule
+            .onNodeWithText("APPEARANCE")
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        composeTestRule
+            .onNodeWithTag("settings_dynamic_color_row")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.Off))
+            .assertTouchTargetAtLeast48dp()
+        // Inner Switch merges into the row and is not a separate toggleable node in merged tree
+        composeTestRule.onNodeWithTag("settings_dynamic_color_switch").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("settings_dynamic_color_row").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule
+            .onNodeWithTag("settings_dynamic_color_row")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.On))
+
+        composeTestRule.onRoot().tryPerformAccessibilityChecks()
+    }
+
+    @Test
+    fun `task editor bottom sheet and rollover commit bar enforce 48dp targets headings and live regions`() {
+        val taskWithDate =
+            sampleTask(
+                id = "edit-1",
+                title = "Prepare quarterly notes",
+                targetDate = LocalDate.of(2026, 11, 24),
+            )
+
+        composeTestRule.enableAccessibilityChecks()
+        composeTestRule.setContent {
+            SeshatTheme {
+                TaskEditorBottomSheet(
+                    task = taskWithDate,
+                    onDismiss = {},
+                    onSave = { _, _ -> },
+                    onToggleCrossOut = {},
+                    onDelete = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule
+            .onNodeWithTag("editor_sheet_title")
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        composeTestRule.onNodeWithTag("editor_target_date_button").assertTouchTargetAtLeast48dp()
+        composeTestRule.onNodeWithTag("editor_clear_date_button").assertTouchTargetAtLeast48dp()
+        composeTestRule.onNodeWithTag("editor_cross_out_button").assertTouchTargetAtLeast48dp()
+        composeTestRule.onNodeWithTag("editor_delete_button").assertTouchTargetAtLeast48dp()
+        composeTestRule.onNodeWithTag("editor_cancel_button").assertTouchTargetAtLeast48dp()
+        composeTestRule.onNodeWithTag("editor_save_button").assertTouchTargetAtLeast48dp()
+
+        composeTestRule.onRoot().tryPerformAccessibilityChecks()
+    }
+
+    @Test
+    fun `standalone progress indicators and error banners expose labels and live regions`() {
+        composeTestRule.enableAccessibilityChecks()
+        composeTestRule.setContent {
+            SeshatTheme {
+                androidx.compose.foundation.layout.Column {
+                    RolloverCommitBar(
+                        canCommit = false,
+                        isCommitting = true,
+                        hasCommitError = true,
+                        targetMonthName = "December",
+                        onDismissError = {},
+                        onCommit = {},
+                        syncNotice = RolloverSyncNotice.NEW_TASKS_SYNCED,
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule
+            .onNodeWithTag("rollover_sync_notice_banner")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        composeTestRule
+            .onNodeWithTag("rollover_error_banner")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Assertive))
+        composeTestRule.onNodeWithContentDescription("Completing December rollover").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("rollover_commit_button").assertTouchTargetAtLeast48dp()
+
+        composeTestRule.onRoot().tryPerformAccessibilityChecks()
+    }
+
+    @Test
+    fun `loading screens label standalone circular progress indicators`() {
+        composeTestRule.enableAccessibilityChecks()
+        composeTestRule.setContent {
+            SeshatTheme {
+                androidx.compose.foundation.layout.Column {
+                    AuthCheckingScreen()
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithContentDescription("Opening your journal…").assertIsDisplayed()
+        composeTestRule.onRoot().tryPerformAccessibilityChecks()
+    }
+
+    @Test
+    fun `monthly reflection and archive loading states label standalone circular progress indicators`() {
+        composeTestRule.enableAccessibilityChecks()
+        composeTestRule.setContent {
+            SeshatTheme {
+                MonthlyReflectionScreen(
+                    uiState =
+                        MonthlyReflectionUiState(
+                            closingYearMonth = sampleMonth,
+                            targetYearMonth = YearMonth.of(2026, 12),
+                            today = LocalDate.of(2026, 12, 1),
+                            isLoading = true,
+                        ),
+                    onIntent = {},
+                    onNavigateBack = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithContentDescription("Loading monthly reflection").assertIsDisplayed()
+        composeTestRule.onRoot().tryPerformAccessibilityChecks()
+    }
+
+    @Test
+    fun `archive list and archive month loading states label standalone circular progress indicators`() {
+        composeTestRule.enableAccessibilityChecks()
+        composeTestRule.setContent {
+            SeshatTheme {
+                ArchiveListScreen(
+                    uiState = ArchiveUiState(activeYearMonth = sampleMonth, isLoadingList = true),
+                    onSelectMonth = {},
+                    onNavigateBack = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithContentDescription("Loading past months").assertIsDisplayed()
+        composeTestRule.onRoot().tryPerformAccessibilityChecks()
+    }
+
+    @Test
+    fun `archive month loading state labels standalone circular progress indicator`() {
+        composeTestRule.enableAccessibilityChecks()
+        composeTestRule.setContent {
+            SeshatTheme {
+                ArchiveMonthScreen(
+                    yearMonth = YearMonth.of(2026, 10),
+                    detail = null,
+                    isLoading = true,
+                    onNavigateBack = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithContentDescription("Loading October 2026").assertIsDisplayed()
+        composeTestRule.onRoot().tryPerformAccessibilityChecks()
+    }
+
+    // =========================================================================
+    // 2. Large-Text (fontScale = 2.0f) & Narrow Display (w360dp + 2.0f) Tests
+    // =========================================================================
+
+    @Test
+    @Config(qualifiers = "w360dp-h780dp-xxhdpi", fontScale = 2.0f)
+    fun `auth screen scrolls cleanly without clipping CTA or error banner at narrow 2x font scale`() {
+        composeTestRule.enableAccessibilityChecks()
+        composeTestRule.setContent {
+            SeshatTheme {
+                AuthScreen(
+                    isLoading = false,
+                    errorMessage = "Could not sign in with Google. Please check your connection and try again.",
+                    onContinueWithGoogle = {},
+                    onDismissError = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule
+            .onNodeWithTag("auth_app_title")
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        composeTestRule
+            .onNodeWithTag("auth_error_banner")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Assertive))
+        composeTestRule
+            .onNodeWithTag("auth_google_sign_in_button")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertTouchTargetAtLeast48dp()
+        composeTestRule
+            .onNodeWithTag("auth_privacy_policy_button")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertTouchTargetAtLeast48dp()
+
+        composeTestRule.onRoot().tryPerformAccessibilityChecks()
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h780dp-xxhdpi", fontScale = 2.0f)
+    fun `feed daily reflection and settings screens adapt gracefully at narrow 2x font scale`() {
+        val openTask =
+            sampleTask(
+                id = "narrow-1",
+                title = "Review annual dental insurance coverage options",
+                targetDate = LocalDate.of(2026, 11, 22),
+                carryoverCount = 2,
+            )
+        val feed =
+            MonthFeed(
+                activeMonth = sampleMonth,
+                monthlySpread = listOf(openTask),
+                dailyLogs =
+                    listOf(
+                        DailyLogSection(sampleToday, listOf(sampleTask("narrow-2", "Water plants"))),
+                    ),
+                openTaskCount = 2,
+            )
+        val feedUiState =
+            JournalUiState(
+                activeYearMonth = sampleMonth,
+                today = sampleToday,
+                feed = feed,
+                reflectionFeed = feed,
+                pendingRolloverTarget = YearMonth.of(2026, 12),
+                isOffline = true,
+                isLoading = false,
+            )
+
+        composeTestRule.enableAccessibilityChecks()
+        composeTestRule.setContent {
+            SeshatTheme {
+                FeedScreen(
+                    uiState = feedUiState,
+                    captureTextFlow = MutableStateFlow(""),
+                    onIntent = {},
+                    onOpenRollover = {},
+                    onOpenDailyReflection = {},
+                    onOpenArchive = {},
+                    onOpenSettings = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("feed_month_header").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("offline_indicator_pill").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("rollover_banner").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("quick_capture_input").assertIsDisplayed()
+
+        composeTestRule.onRoot().tryPerformAccessibilityChecks()
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h780dp-xxhdpi", fontScale = 2.0f)
+    fun `settings screen stacks theme options cleanly and passes accessibility checks at narrow 2x font scale`() {
+        var selectedTheme = ThemePreference.SYSTEM
+        composeTestRule.enableAccessibilityChecks()
+        composeTestRule.setContent {
+            SeshatTheme {
+                SettingsScreen(
+                    uiState =
+                        SettingsUiState(
+                            displayPreferences = DisplayPreferences(themePreference = selectedTheme),
+                            userAccount = sampleAccount,
+                            isOffline = false,
+                        ),
+                    onIntent = {},
+                    onNavigateBack = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Stacked radio-style theme options at >= 1.5x font scale
+        composeTestRule
+            .onNodeWithTag("settings_theme_system")
+            .assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
+            .assertTouchTargetAtLeast48dp()
+        composeTestRule.onNodeWithTag("settings_theme_light").assertIsDisplayed().assertTouchTargetAtLeast48dp()
+        composeTestRule.onNodeWithTag("settings_theme_dark").assertIsDisplayed().assertTouchTargetAtLeast48dp()
+        composeTestRule.onNodeWithTag("settings_dynamic_color_row").assertTouchTargetAtLeast48dp()
+
+        composeTestRule.onNodeWithTag("settings_list").performScrollToKey("section_durability")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_sign_out_button").assertIsDisplayed().assertTouchTargetAtLeast48dp()
+
+        composeTestRule.onRoot().tryPerformAccessibilityChecks()
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h780dp-xxhdpi", fontScale = 2.0f)
+    fun `task editor bottom sheet and monthly reflection remain scrollable and accessible at narrow 2x font scale`() {
+        val task =
+            sampleTask(
+                id = "sheet-2x",
+                title = "Finalize year-end tax receipts",
+                targetDate = LocalDate.of(2026, 11, 29),
+            )
+        composeTestRule.enableAccessibilityChecks()
+        composeTestRule.setContent {
+            SeshatTheme {
+                TaskEditorBottomSheet(
+                    task = task,
+                    onDismiss = {},
+                    onSave = { _, _ -> },
+                    onToggleCrossOut = {},
+                    onDelete = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("editor_cross_out_button").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("editor_delete_button").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("editor_save_button").performScrollTo().assertIsDisplayed()
+
+        composeTestRule.onRoot().tryPerformAccessibilityChecks()
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h780dp-xxhdpi", fontScale = 2.0f)
+    fun `monthly reflection and archive month screens remain accessible at narrow 2x font scale`() {
+        val triageTask =
+            sampleTask(
+                id = "roll-2x",
+                title = "Schedule annual physical appointment",
+                targetDate = LocalDate.of(2026, 12, 10),
+                carryoverCount = 1,
+            )
+        composeTestRule.enableAccessibilityChecks()
+        composeTestRule.setContent {
+            SeshatTheme {
+                MonthlyReflectionScreen(
+                    uiState =
+                        MonthlyReflectionUiState(
+                            closingYearMonth = sampleMonth,
+                            targetYearMonth = YearMonth.of(2026, 12),
+                            today = LocalDate.of(2026, 12, 1),
+                            isLoading = false,
+                            items =
+                                listOf(
+                                    RolloverTriageItem(
+                                        task = triageTask,
+                                        selectedChoice = RolloverChoice.EDIT_AND_CARRY,
+                                        editedTitle = triageTask.title,
+                                        editedTargetDate = triageTask.targetDate,
+                                    ),
+                                ),
+                            error = RolloverError.COMMIT_FAILED,
+                            syncNotice = RolloverSyncNotice.NEW_TASKS_SYNCED,
+                        ),
+                    onIntent = {},
+                    onNavigateBack = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("rollover_month_header").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("rollover_commit_button").assertIsDisplayed().assertTouchTargetAtLeast48dp()
+        composeTestRule.onRoot().tryPerformAccessibilityChecks()
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h780dp-xxhdpi", fontScale = 2.0f)
+    fun `archive month screen stacks read-only badge cleanly at narrow 2x font scale`() {
+        val oct = YearMonth.of(2026, 10)
+        val detail =
+            ArchivedMonthDetail(
+                yearMonth = oct,
+                monthlySpread = emptyList(),
+                dailyLogs =
+                    listOf(
+                        DailyLogSection(
+                            date = LocalDate.of(2026, 10, 15),
+                            tasks = listOf(sampleTask("oct-1", "Renew driver license", TaskStatus.DONE)),
+                        ),
+                    ),
+            )
+        composeTestRule.enableAccessibilityChecks()
+        composeTestRule.setContent {
+            SeshatTheme {
+                ArchiveMonthScreen(
+                    yearMonth = oct,
+                    detail = detail,
+                    isLoading = false,
+                    onNavigateBack = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("archive_detail_month_header").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Read-only").assertIsDisplayed()
+        composeTestRule.onRoot().tryPerformAccessibilityChecks()
+    }
+
+    // =========================================================================
+    // 3. Keyboard / Switch-Access Focus Traversal Tests
+    // =========================================================================
+
+    @Test
+    fun `keyboard focus traverses logically across quick capture and task row controls`() {
+        lateinit var focusManager: FocusManager
+        val harness =
+            TimeTravelTestHarness(
+                initialDate = sampleToday,
+                initialTheme = ThemePreference.LIGHT,
+                initialSignedIn = true,
+                initialTasks = listOf(sampleTask(id = "focus-1", title = "Review PR comments")),
+            )
+
+        composeTestRule.setContent {
+            focusManager = LocalFocusManager.current
+            harness.AppContent(defaultDarkTheme = false)
+        }
+        composeTestRule.waitForIdle()
+
+        // Request focus on quick capture input, then move forward through interactive controls
+        composeTestRule.onNodeWithTag("quick_capture_input").requestFocus()
+        composeTestRule.waitForIdle()
+
+        var movedCount = 0
+        repeat(4) {
+            var moved = false
+            composeTestRule.runOnIdle {
+                moved = focusManager.moveFocus(FocusDirection.Next)
+            }
+            if (moved) movedCount++
+        }
+        assertTrue("Expected logical forward keyboard focus traversal across Feed controls", movedCount >= 3)
+    }
+
+    @Test
+    fun `keyboard focus traverses cleanly across settings screen controls`() {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+        lateinit var focusManager: FocusManager
+        var switchedToKeyboard = false
+        composeTestRule.setContent {
+            focusManager = LocalFocusManager.current
+            val inputModeManager = LocalInputModeManager.current
+            if (!switchedToKeyboard) {
+                inputModeManager.requestInputMode(InputMode.Keyboard)
+                switchedToKeyboard = true
+            }
+            SeshatTheme {
+                SettingsScreen(
+                    uiState =
+                        SettingsUiState(
+                            displayPreferences = DisplayPreferences(),
+                            userAccount = sampleAccount,
+                            isOffline = false,
+                        ),
+                    onIntent = {},
+                    onNavigateBack = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // All interactive Settings controls expose focusability for keyboard/switch access
+        composeTestRule.onNodeWithTag("settings_back_button").assert(isFocusable())
+        composeTestRule.onNodeWithTag("settings_theme_system").assert(isFocusable())
+        composeTestRule.onNodeWithTag("settings_theme_light").assert(isFocusable())
+        composeTestRule.onNodeWithTag("settings_theme_dark").assert(isFocusable())
+        composeTestRule.onNodeWithTag("settings_dynamic_color_row").assert(isFocusable())
+
+        // Focus the back button in keyboard mode and traverse forward through Settings controls
+        composeTestRule.onNodeWithTag("settings_back_button").requestFocus()
+        composeTestRule.waitForIdle()
+
+        val focusedNodes = mutableSetOf<Int>()
+        composeTestRule.onAllNodes(isFocused()).fetchSemanticsNodes().forEach { focusedNodes += it.id }
+        repeat(5) {
+            composeTestRule.runOnIdle {
+                focusManager.moveFocus(FocusDirection.Next)
+            }
+            composeTestRule.waitForIdle()
+            composeTestRule.onAllNodes(isFocused()).fetchSemanticsNodes().forEach { focusedNodes += it.id }
+        }
+        assertTrue(
+            "Expected keyboard focus traversal across multiple Settings controls, saw ${focusedNodes.size}",
+            focusedNodes.size >= 3,
+        )
+    }
+
+    // =========================================================================
+    // 4. Dark Theme End-to-End Compose ATF Checks
+    // =========================================================================
+
+    @Test
+    fun `dark theme archive list and daily reflection pass compose accessibility checks`() {
+        composeTestRule.enableAccessibilityChecks()
+        composeTestRule.setContent {
+            SeshatTheme(darkTheme = true) {
+                ArchiveListScreen(
+                    uiState =
+                        ArchiveUiState(
+                            activeYearMonth = sampleMonth,
+                            isLoadingList = false,
+                            closedMonths =
+                                listOf(
+                                    ArchivedMonthSummary(
+                                        yearMonth = YearMonth.of(2026, 10),
+                                        doneCount = 3,
+                                        migratedCount = 1,
+                                        crossedOutCount = 1,
+                                        totalCount = 5,
+                                    ),
+                                ),
+                        ),
+                    onSelectMonth = {},
+                    onNavigateBack = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("archive_month_card_2026-10").assertIsDisplayed().assertTouchTargetAtLeast48dp()
+        composeTestRule.onRoot().tryPerformAccessibilityChecks()
+    }
+
+    @Test
+    fun `dark theme daily reflection completion footer passes compose accessibility checks`() {
+        val task = sampleTask(id = "dark-1", title = "Read two chapters")
+        val feed =
+            MonthFeed(
+                activeMonth = sampleMonth,
+                dailyLogs = listOf(DailyLogSection(sampleToday, listOf(task))),
+                monthlySpread = emptyList(),
+                openTaskCount = 1,
+            )
+        composeTestRule.enableAccessibilityChecks()
+        composeTestRule.setContent {
+            SeshatTheme(darkTheme = true) {
+                DailyReflectionScreen(
+                    uiState =
+                        JournalUiState(
+                            activeYearMonth = sampleMonth,
+                            today = sampleToday,
+                            feed = feed,
+                            reflectionFeed = feed,
+                            isLoading = false,
+                        ),
+                    onIntent = {},
+                    onOpenArchive = {},
+                    onOpenSettings = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule
+            .onNodeWithTag(
+                "daily_reflection_complete_button",
+            ).assertIsDisplayed()
+            .assertTouchTargetAtLeast48dp()
+        composeTestRule.onRoot().tryPerformAccessibilityChecks()
+    }
+}

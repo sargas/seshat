@@ -28,6 +28,7 @@ enum class ScreenshotThemeVariant(
 ) {
     LIGHT("light", "Light — Warm Paper & Ink"),
     DARK("dark", "Dark — Obsidian & Parchment"),
+    LIGHT_LARGE_TEXT("light-2x", "Light 2× — Large Text"),
 }
 
 data class ScreenshotEntry(
@@ -284,7 +285,7 @@ object ScreenshotRecorder {
                         appendLine("""          <p class="step-desc">${escapeHtml(primary.description)}</p>""")
                         appendLine("""        </header>""")
                         appendLine("""        <div class="pair-grid">""")
-                        listOf(ScreenshotThemeVariant.LIGHT, ScreenshotThemeVariant.DARK).forEach { theme ->
+                        ScreenshotThemeVariant.entries.forEach { theme ->
                             val shot = variants[theme]
                             if (shot != null) {
                                 val caption = "$seqLabel · ${shot.title} — ${theme.label} ($formattedDate)"
@@ -512,8 +513,9 @@ object ScreenshotRecorder {
       grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
       gap: 14px;
     }
-    body[data-filter="light"] .shot-frame.dark,
-    body[data-filter="dark"] .shot-frame.light {
+    body[data-filter="light"] .shot-frame:not(.light),
+    body[data-filter="dark"] .shot-frame:not(.dark),
+    body[data-filter="light-2x"] .shot-frame:not(.light-2x) {
       display: none;
     }
     .shot-frame {
@@ -620,17 +622,18 @@ object ScreenshotRecorder {
     }
   </style>
 </head>
-<body data-filter="both">
+<body data-filter="all">
   <header class="page-header">
     <h1>Seshat UI Screenshot Gallery</h1>
-    <p>${stepsByKey.size} user-flow states captured across Light and Dark phone themes (${items.size} PNGs total). Tap any screenshot to zoom and swipe.</p>
+    <p>${stepsByKey.size} user-flow states captured across Light, Dark, and Light 2× Large-Text phone themes (${items.size} PNGs total). Tap any screenshot to zoom and swipe.</p>
     <div id="build-meta" class="build-meta"></div>
   </header>
   <nav class="toolbar" aria-label="Gallery controls">
     <div class="theme-tabs" role="tablist" aria-label="Theme filter">
-      <button class="theme-tab active" data-mode="both" onclick="setThemeFilter('both')">Both</button>
+      <button class="theme-tab active" data-mode="all" onclick="setThemeFilter('all')">All</button>
       <button class="theme-tab" data-mode="light" onclick="setThemeFilter('light')">Light</button>
       <button class="theme-tab" data-mode="dark" onclick="setThemeFilter('dark')">Dark</button>
+      <button class="theme-tab" data-mode="light-2x" onclick="setThemeFilter('light-2x')">Light 2×</button>
     </div>
     <div class="jump-bar">
 $jumpPillsHtml    </div>
@@ -654,10 +657,10 @@ $sectionsHtml  </main>
     var touchStartX = null;
 
     function visibleShots() {
-      var mode = document.body.getAttribute('data-filter') || 'both';
+      var mode = document.body.getAttribute('data-filter') || 'all';
       return Array.prototype.slice.call(document.querySelectorAll('.shot-img')).filter(function(img) {
         var frame = img.closest('.shot-frame');
-        return mode === 'both' || (frame && frame.getAttribute('data-theme') === mode);
+        return mode === 'all' || (frame && frame.getAttribute('data-theme') === mode);
       });
     }
 
@@ -717,7 +720,7 @@ $sectionsHtml  </main>
 
     try {
       var savedMode = sessionStorage.getItem('seshatGalleryTheme');
-      if (savedMode === 'light' || savedMode === 'dark' || savedMode === 'both') {
+      if (savedMode === 'light' || savedMode === 'dark' || savedMode === 'light-2x' || savedMode === 'all') {
         setThemeFilter(savedMode);
       }
     } catch (e) {}

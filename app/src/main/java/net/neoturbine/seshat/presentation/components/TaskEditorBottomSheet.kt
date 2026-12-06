@@ -3,6 +3,8 @@ package net.neoturbine.seshat.presentation.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,7 +14,9 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -25,6 +29,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -37,10 +42,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import net.neoturbine.seshat.R
 import net.neoturbine.seshat.domain.model.Task
@@ -49,13 +57,15 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 
+private const val LARGE_FONT_SCALE_THRESHOLD = 1.5f
+
 private val NullableLocalDateSaver: Saver<LocalDate?, String> =
     Saver(
         save = { date -> date?.toString().orEmpty() },
         restore = { raw -> raw.takeIf { it.isNotEmpty() }?.let { runCatching { LocalDate.parse(it) }.getOrNull() } },
     )
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun TaskEditorBottomSheet(
     task: Task,
@@ -73,6 +83,7 @@ fun TaskEditorBottomSheet(
 
     val canSave = titleDraft.trim().isNotEmpty()
     val colorScheme = MaterialTheme.colorScheme
+    val isLargeFont = LocalDensity.current.fontScale >= LARGE_FONT_SCALE_THRESHOLD
     val locale = LocalLocale.current.platformLocale
     val loggedDateLabel =
         remember(task.loggedDate, locale) {
@@ -89,20 +100,26 @@ fun TaskEditorBottomSheet(
             modifier =
                 Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(horizontal = 24.dp)
                     .navigationBarsPadding()
                     .imePadding()
                     .padding(bottom = 24.dp),
         ) {
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = stringResource(R.string.editor_sheet_title),
                     style = MaterialTheme.typography.titleLarge,
                     color = colorScheme.onSurface,
+                    modifier =
+                        Modifier
+                            .semantics { heading() }
+                            .testTag("editor_sheet_title"),
                 )
                 Text(
                     text = stringResource(R.string.editor_logged_on, loggedDateLabel),
@@ -143,58 +160,35 @@ fun TaskEditorBottomSheet(
             Spacer(modifier = Modifier.height(16.dp))
 
             // Secondary lifecycle actions (Cross Out / Restore & Delete)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                val isCrossedOut = task.status == TaskStatus.CROSSED_OUT
-                OutlinedButton(
-                    onClick = onToggleCrossOut,
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, colorScheme.outline),
-                    modifier =
-                        Modifier
-                            .weight(1f)
-                            .testTag("editor_cross_out_button"),
+            val isCrossedOut = task.status == TaskStatus.CROSSED_OUT
+            if (isLargeFont) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Icon(
-                        imageVector =
-                            ImageVector.vectorResource(
-                                if (isCrossedOut) R.drawable.ic_undo else R.drawable.ic_strikethrough,
-                            ),
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
+                    EditorCrossOutButton(
+                        isCrossedOut = isCrossedOut,
+                        onClick = onToggleCrossOut,
+                        modifier = Modifier.fillMaxWidth(),
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text =
-                            stringResource(
-                                if (isCrossedOut) R.string.action_restore else R.string.action_cross_out,
-                            ),
-                        style = MaterialTheme.typography.labelLarge,
+                    EditorDeleteButton(
+                        onClick = onDelete,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
-
-                OutlinedButton(
-                    onClick = onDelete,
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, colorScheme.error),
-                    modifier =
-                        Modifier
-                            .weight(1f)
-                            .testTag("editor_delete_button"),
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Icon(
-                        imageVector = ImageVector.vectorResource(R.drawable.ic_delete_outline),
-                        contentDescription = null,
-                        tint = colorScheme.error,
-                        modifier = Modifier.size(16.dp),
+                    EditorCrossOutButton(
+                        isCrossedOut = isCrossedOut,
+                        onClick = onToggleCrossOut,
+                        modifier = Modifier.weight(1f),
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = stringResource(R.string.action_delete),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = colorScheme.error,
+                    EditorDeleteButton(
+                        onClick = onDelete,
+                        modifier = Modifier.weight(1f),
                     )
                 }
             }
@@ -202,23 +196,29 @@ fun TaskEditorBottomSheet(
             Spacer(modifier = Modifier.height(16.dp))
 
             // Primary Save / Cancel row
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 TextButton(
                     onClick = onDismiss,
-                    modifier = Modifier.testTag("editor_cancel_button"),
+                    modifier =
+                        Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("editor_cancel_button"),
                 ) {
                     Text(stringResource(R.string.action_cancel))
                 }
-                Spacer(modifier = Modifier.width(8.dp))
                 Button(
                     onClick = { onSave(titleDraft, targetDateDraft) },
                     enabled = canSave,
                     shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.testTag("editor_save_button"),
+                    modifier =
+                        Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("editor_save_button"),
                 ) {
                     Text(stringResource(R.string.action_save))
                 }
@@ -268,5 +268,70 @@ fun TaskEditorBottomSheet(
         ) {
             DatePicker(state = datePickerState)
         }
+    }
+}
+
+@Composable
+private fun EditorCrossOutButton(
+    isCrossedOut: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    OutlinedButton(
+        onClick = onClick,
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, colorScheme.outline),
+        modifier =
+            modifier
+                .minimumInteractiveComponentSize()
+                .testTag("editor_cross_out_button"),
+    ) {
+        Icon(
+            imageVector =
+                ImageVector.vectorResource(
+                    if (isCrossedOut) R.drawable.ic_undo else R.drawable.ic_strikethrough,
+                ),
+            contentDescription = null,
+            modifier = Modifier.size(16.dp),
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text =
+                stringResource(
+                    if (isCrossedOut) R.string.action_restore else R.string.action_cross_out,
+                ),
+            style = MaterialTheme.typography.labelLarge,
+        )
+    }
+}
+
+@Composable
+private fun EditorDeleteButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    OutlinedButton(
+        onClick = onClick,
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, colorScheme.error),
+        modifier =
+            modifier
+                .minimumInteractiveComponentSize()
+                .testTag("editor_delete_button"),
+    ) {
+        Icon(
+            imageVector = ImageVector.vectorResource(R.drawable.ic_delete_outline),
+            contentDescription = null,
+            tint = colorScheme.error,
+            modifier = Modifier.size(16.dp),
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = stringResource(R.string.action_delete),
+            style = MaterialTheme.typography.labelLarge,
+            color = colorScheme.error,
+        )
     }
 }

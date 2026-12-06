@@ -22,6 +22,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import net.neoturbine.seshat.R
 import net.neoturbine.seshat.presentation.components.DailyReflectionCompletionFooter
@@ -74,6 +76,10 @@ fun DailyReflectionScreen(
                     text = monthTitle,
                     style = MaterialTheme.typography.headlineMedium,
                     color = colorScheme.onSurface,
+                    modifier =
+                        Modifier
+                            .semantics { heading() }
+                            .testTag("reflection_month_header"),
                 )
                 Text(
                     text = stringResource(R.string.reflection_subtitle),

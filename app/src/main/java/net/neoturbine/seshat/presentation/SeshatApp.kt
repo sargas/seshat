@@ -31,6 +31,8 @@ import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -269,10 +271,17 @@ fun SeshatApp(
                         icon = {
                             Icon(
                                 imageVector = ImageVector.vectorResource(R.drawable.ic_format_list_bulleted),
-                                contentDescription = stringResource(R.string.nav_feed),
+                                contentDescription = null,
                             )
                         },
-                        label = { Text(stringResource(R.string.nav_feed)) },
+                        label = {
+                            Text(
+                                text = stringResource(R.string.nav_feed),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
+                            )
+                        },
                         colors =
                             NavigationBarItemDefaults.colors(
                                 selectedIconColor = colorScheme.onPrimaryContainer,
@@ -311,10 +320,17 @@ fun SeshatApp(
                                             R.drawable.ic_menu_book_outlined
                                         },
                                     ),
-                                contentDescription = stringResource(R.string.nav_reflection),
+                                contentDescription = null,
                             )
                         },
-                        label = { Text(stringResource(R.string.nav_reflection)) },
+                        label = {
+                            Text(
+                                text = stringResource(R.string.nav_reflection),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                textAlign = TextAlign.Center,
+                            )
+                        },
                         colors =
                             NavigationBarItemDefaults.colors(
                                 selectedIconColor = colorScheme.onPrimaryContainer,

@@ -29,7 +29,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import net.neoturbine.seshat.R
 import net.neoturbine.seshat.presentation.rollover.RolloverSyncNotice
@@ -80,6 +85,7 @@ fun RolloverCommitBar(
                         modifier =
                             Modifier
                                 .fillMaxWidth()
+                                .semantics { liveRegion = LiveRegionMode.Polite }
                                 .testTag("rollover_sync_notice_banner"),
                     ) {
                         Row(
@@ -121,6 +127,7 @@ fun RolloverCommitBar(
                         modifier =
                             Modifier
                                 .fillMaxWidth()
+                                .semantics { liveRegion = LiveRegionMode.Assertive }
                                 .testTag("rollover_error_banner"),
                     ) {
                         Row(
@@ -155,11 +162,12 @@ fun RolloverCommitBar(
                     }
                 }
 
+                val committingCd = stringResource(R.string.rollover_committing_cd, targetMonthName)
                 Button(
                     onClick = onCommit,
                     enabled = canCommit,
                     shape = RoundedCornerShape(14.dp),
-                    contentPadding = PaddingValues(vertical = 14.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
                     modifier =
                         Modifier
                             .fillMaxWidth()
@@ -168,13 +176,17 @@ fun RolloverCommitBar(
                 ) {
                     if (isCommitting) {
                         CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
+                            modifier =
+                                Modifier
+                                    .size(18.dp)
+                                    .semantics { contentDescription = committingCd },
                             color = colorScheme.onPrimary,
                             strokeWidth = 2.dp,
                         )
                     } else {
                         Text(
                             text = stringResource(R.string.rollover_commit_button, targetMonthName),
+                            textAlign = TextAlign.Center,
                             style =
                                 MaterialTheme.typography.labelLarge.copy(
                                     fontWeight = FontWeight.SemiBold,

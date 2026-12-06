@@ -409,7 +409,7 @@ class SeshatUiRobolectricTest {
         // 6. Read-only archive shows original unedited wording with '>' glyph & completed 'x' glyph
         composeTestRule.onNodeWithTag("archive_month_screen").assertIsDisplayed()
         composeTestRule.onNodeWithTag("archive_detail_month_header").assertTextContains("November 2026")
-        composeTestRule.onNodeWithText("Update LinkedIn").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Update LinkedIn", useUnmergedTree = true).assertIsDisplayed()
         composeTestRule
             .onNodeWithTag("archive_task_glyph_nov-open-1", useUnmergedTree = true)
             .assertTextContains(">")
@@ -483,7 +483,7 @@ class SeshatUiRobolectricTest {
 
         // 3. Switch Theme to Dark and enable Dynamic Color
         composeTestRule.onNodeWithTag("settings_theme_dark").performClick()
-        composeTestRule.onNodeWithTag("settings_dynamic_color_switch").performClick()
+        composeTestRule.onNodeWithTag("settings_dynamic_color_row").performClick()
         composeTestRule.waitForIdle()
 
         assertEquals(ThemePreference.DARK, harness.displayPrefs.value.themePreference)
@@ -1109,7 +1109,7 @@ class SeshatUiRobolectricTest {
         composeTestRule.onNodeWithTag("archive_month_retry_button").performClick()
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithText("Archived November task").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Archived November task", useUnmergedTree = true).assertIsDisplayed()
         assertEquals(1, harness.taskRepo.activeMonthDetailSubscriptions)
 
         // Navigating back from ArchiveMonth clears the selected month listener

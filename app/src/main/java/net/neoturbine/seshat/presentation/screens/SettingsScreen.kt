@@ -1,21 +1,27 @@
 package net.neoturbine.seshat.presentation.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -32,10 +38,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import net.neoturbine.seshat.BuildConfig
 import net.neoturbine.seshat.R
@@ -46,6 +55,8 @@ import net.neoturbine.seshat.presentation.components.LiveInkPreviewCard
 import net.neoturbine.seshat.presentation.components.SeshatTriadMark
 import net.neoturbine.seshat.presentation.settings.SettingsIntent
 import net.neoturbine.seshat.presentation.settings.SettingsUiState
+
+private const val LARGE_FONT_SCALE_THRESHOLD = 1.5f
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -111,58 +122,14 @@ fun SettingsScreen(
                                     color = colorScheme.onSurface,
                                 )
 
-                                val themeOptions =
-                                    listOf(
-                                        ThemePreference.SYSTEM to R.string.settings_theme_system,
-                                        ThemePreference.LIGHT to R.string.settings_theme_light,
-                                        ThemePreference.DARK to R.string.settings_theme_dark,
-                                    )
-
-                                SingleChoiceSegmentedButtonRow(
-                                    modifier =
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .testTag("settings_theme_segmented_row"),
-                                ) {
-                                    themeOptions.forEachIndexed { index, (option, labelRes) ->
-                                        val selected = displayPrefs.themePreference == option
-                                        val tag =
-                                            when (option) {
-                                                ThemePreference.SYSTEM -> "settings_theme_system"
-                                                ThemePreference.LIGHT -> "settings_theme_light"
-                                                ThemePreference.DARK -> "settings_theme_dark"
-                                            }
-                                        SegmentedButton(
-                                            selected = selected,
-                                            onClick = {
-                                                onIntent(SettingsIntent.SelectThemePreference(option))
-                                            },
-                                            shape =
-                                                SegmentedButtonDefaults.itemShape(
-                                                    index = index,
-                                                    count = themeOptions.size,
-                                                ),
-                                            colors =
-                                                SegmentedButtonDefaults.colors(
-                                                    activeContainerColor = colorScheme.primaryContainer,
-                                                    activeContentColor = colorScheme.onPrimaryContainer,
-                                                    activeBorderColor = colorScheme.outline,
-                                                    inactiveContainerColor = colorScheme.surface,
-                                                    inactiveContentColor = colorScheme.onSurfaceVariant,
-                                                    inactiveBorderColor = colorScheme.outline,
-                                                ),
-                                            modifier =
-                                                Modifier
-                                                    .minimumInteractiveComponentSize()
-                                                    .testTag(tag),
-                                        ) {
-                                            Text(
-                                                text = stringResource(labelRes),
-                                                style = MaterialTheme.typography.labelLarge,
-                                            )
-                                        }
-                                    }
-                                }
+                                val isLargeFont = LocalDensity.current.fontScale >= LARGE_FONT_SCALE_THRESHOLD
+                                ThemePreferenceSelector(
+                                    selectedPreference = displayPrefs.themePreference,
+                                    isLargeFont = isLargeFont,
+                                    onSelect = { option ->
+                                        onIntent(SettingsIntent.SelectThemePreference(option))
+                                    },
+                                )
                             }
 
                             HorizontalDivider(
@@ -175,14 +142,11 @@ fun SettingsScreen(
                                     Modifier
                                         .fillMaxWidth()
                                         .minimumInteractiveComponentSize()
-                                        .clickable(
+                                        .toggleable(
+                                            value = displayPrefs.dynamicColor,
                                             role = Role.Switch,
-                                            onClick = {
-                                                onIntent(
-                                                    SettingsIntent.SetDynamicColor(
-                                                        !displayPrefs.dynamicColor,
-                                                    ),
-                                                )
+                                            onValueChange = { enabled ->
+                                                onIntent(SettingsIntent.SetDynamicColor(enabled))
                                             },
                                         ).testTag("settings_dynamic_color_row"),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -206,9 +170,7 @@ fun SettingsScreen(
 
                                 Switch(
                                     checked = displayPrefs.dynamicColor,
-                                    onCheckedChange = { enabled ->
-                                        onIntent(SettingsIntent.SetDynamicColor(enabled))
-                                    },
+                                    onCheckedChange = null,
                                     modifier = Modifier.testTag("settings_dynamic_color_switch"),
                                 )
                             }
@@ -356,6 +318,118 @@ fun SettingsScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ThemePreferenceSelector(
+    selectedPreference: ThemePreference,
+    isLargeFont: Boolean,
+    onSelect: (ThemePreference) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val themeOptions =
+        listOf(
+            Triple(ThemePreference.SYSTEM, R.string.settings_theme_system, "settings_theme_system"),
+            Triple(ThemePreference.LIGHT, R.string.settings_theme_light, "settings_theme_light"),
+            Triple(ThemePreference.DARK, R.string.settings_theme_dark, "settings_theme_dark"),
+        )
+
+    if (isLargeFont) {
+        Column(
+            modifier =
+                modifier
+                    .fillMaxWidth()
+                    .selectableGroup()
+                    .testTag("settings_theme_segmented_row"),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            themeOptions.forEach { (option, labelRes, tag) ->
+                val selected = selectedPreference == option
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (selected) colorScheme.primaryContainer else colorScheme.surface,
+                    border = BorderStroke(1.dp, colorScheme.outline),
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .selectable(
+                                selected = selected,
+                                role = Role.RadioButton,
+                                onClick = { onSelect(option) },
+                            ).testTag(tag),
+                ) {
+                    Row(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(labelRes),
+                            style = MaterialTheme.typography.labelLarge,
+                            color =
+                                if (selected) {
+                                    colorScheme.onPrimaryContainer
+                                } else {
+                                    colorScheme.onSurfaceVariant
+                                },
+                        )
+                        if (selected) {
+                            Icon(
+                                imageVector = Icons.Outlined.Check,
+                                contentDescription = null,
+                                tint = colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    } else {
+        SingleChoiceSegmentedButtonRow(
+            modifier =
+                modifier
+                    .fillMaxWidth()
+                    .testTag("settings_theme_segmented_row"),
+        ) {
+            themeOptions.forEachIndexed { index, (option, labelRes, tag) ->
+                val selected = selectedPreference == option
+                SegmentedButton(
+                    selected = selected,
+                    onClick = { onSelect(option) },
+                    shape =
+                        SegmentedButtonDefaults.itemShape(
+                            index = index,
+                            count = themeOptions.size,
+                        ),
+                    colors =
+                        SegmentedButtonDefaults.colors(
+                            activeContainerColor = colorScheme.primaryContainer,
+                            activeContentColor = colorScheme.onPrimaryContainer,
+                            activeBorderColor = colorScheme.outline,
+                            inactiveContainerColor = colorScheme.surface,
+                            inactiveContentColor = colorScheme.onSurfaceVariant,
+                            inactiveBorderColor = colorScheme.outline,
+                        ),
+                    modifier =
+                        Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag(tag),
+                ) {
+                    Text(
+                        text = stringResource(labelRes),
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun SettingsSectionHeading(
     title: String,
@@ -365,6 +439,9 @@ private fun SettingsSectionHeading(
         text = title.uppercase(),
         style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = modifier.padding(horizontal = 2.dp),
+        modifier =
+            modifier
+                .padding(horizontal = 2.dp)
+                .semantics { heading() },
     )
 }

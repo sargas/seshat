@@ -28,6 +28,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.StateFlow
@@ -77,7 +79,7 @@ fun FeedScreen(
                 Modifier
                     .fillMaxWidth()
                     .padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -87,6 +89,7 @@ fun FeedScreen(
                 modifier =
                     Modifier
                         .weight(1f)
+                        .semantics { heading() }
                         .testTag("feed_month_header"),
             )
 

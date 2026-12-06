@@ -24,6 +24,16 @@
     <string name="task_reopen_cd">Reopen task: %1$s</string>
     <string name="task_crossed_out_cd">Crossed out task: %1$s</string>
     <string name="task_more_actions_cd">More actions for %1$s</string>
+    <string name="task_state_open">Open</string>
+    <string name="task_state_done">Completed</string>
+    <string name="task_state_crossed_out">Crossed out</string>
+    <string name="task_action_mark_done">Mark done</string>
+    <string name="task_action_reopen">Reopen</string>
+    <string name="task_action_more_options">More options</string>
+    <string name="loading_monthly_reflection_cd">Loading monthly reflection</string>
+    <string name="loading_archive_cd">Loading past months</string>
+    <string name="loading_archive_month_cd">Loading %1$s</string>
+    <string name="rollover_committing_cd">Completing %1$s rollover</string>
     <string name="action_edit">Edit</string>
     <string name="action_cross_out">Cross out</string>
     <string name="action_restore">Restore to open</string>

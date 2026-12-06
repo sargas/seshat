@@ -28,6 +28,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import net.neoturbine.seshat.R
 import net.neoturbine.seshat.domain.model.ArchivedMonthSummary
@@ -65,6 +67,7 @@ fun ArchiveListScreen(
 
         when {
             uiState.isLoadingList -> {
+                val loadingCd = stringResource(R.string.loading_archive_cd)
                 Box(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center,
@@ -72,6 +75,7 @@ fun ArchiveListScreen(
                     CircularProgressIndicator(
                         color = colorScheme.primary,
                         strokeWidth = 2.dp,
+                        modifier = Modifier.semantics { contentDescription = loadingCd },
                     )
                 }
             }

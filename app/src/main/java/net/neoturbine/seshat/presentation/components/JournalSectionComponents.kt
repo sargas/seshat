@@ -2,7 +2,8 @@ package net.neoturbine.seshat.presentation.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,6 +26,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import net.neoturbine.seshat.R
@@ -147,6 +152,7 @@ fun DailyLogDateHeader(
                 } else {
                     colorScheme.onSurfaceVariant
                 },
+            modifier = Modifier.semantics { heading() },
         )
         Spacer(modifier = Modifier.height(6.dp))
         HorizontalDivider(
@@ -156,6 +162,7 @@ fun DailyLogDateHeader(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MonthlySpreadHeader(modifier: Modifier = Modifier) {
     val colorScheme = MaterialTheme.colorScheme
@@ -166,10 +173,14 @@ fun MonthlySpreadHeader(modifier: Modifier = Modifier) {
                 .fillMaxWidth()
                 .padding(top = 24.dp, bottom = 6.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
+        FlowRow(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .semantics(mergeDescendants = true) { heading() },
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Bottom,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            itemVerticalAlignment = Alignment.Bottom,
         ) {
             Text(
                 text = stringResource(R.string.section_monthly_spread),
@@ -248,6 +259,7 @@ fun LoadErrorState(
         modifier =
             modifier
                 .fillMaxWidth()
+                .semantics { liveRegion = LiveRegionMode.Polite }
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 32.dp, vertical = 36.dp),
     ) {

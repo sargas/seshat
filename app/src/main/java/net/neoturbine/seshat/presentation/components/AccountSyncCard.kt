@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import net.neoturbine.seshat.R
@@ -76,6 +77,7 @@ fun AccountSyncCard(
                             text = initial,
                             style = MaterialTheme.typography.titleMedium,
                             color = colorScheme.onPrimaryContainer,
+                            modifier = Modifier.clearAndSetSemantics {},
                         )
                     }
                 }
@@ -88,7 +90,7 @@ fun AccountSyncCard(
                         text = displayName,
                         style = MaterialTheme.typography.titleSmall,
                         color = colorScheme.onSurface,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.testTag("settings_account_name"),
                     )
@@ -98,7 +100,7 @@ fun AccountSyncCard(
                             text = accountEmail,
                             style = MaterialTheme.typography.labelSmall,
                             color = colorScheme.onSurfaceVariant,
-                            maxLines = 1,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.testTag("settings_account_email"),
                         )

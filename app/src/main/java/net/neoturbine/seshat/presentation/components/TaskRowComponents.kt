@@ -2,8 +2,11 @@ package net.neoturbine.seshat.presentation.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -149,6 +152,7 @@ internal fun CarryoverPill(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun TargetDateSelectorRow(
     targetDate: LocalDate?,
@@ -165,10 +169,11 @@ internal fun TargetDateSelectorRow(
             targetDate?.format(MediumDateFormatter.withLocale(locale))
         }
 
-    Row(
+    FlowRow(
         modifier = modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         Surface(
             onClick = onOpenDatePicker,
@@ -182,6 +187,7 @@ internal fun TargetDateSelectorRow(
             border = BorderStroke(1.dp, colorScheme.outline),
             modifier =
                 Modifier
+                    .heightIn(min = 48.dp)
                     .minimumInteractiveComponentSize()
                     .testTag(dateButtonTestTag),
         ) {

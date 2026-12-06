@@ -34,10 +34,16 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
@@ -85,6 +91,50 @@ fun TaskRow(
             }
         }
 
+    val isToggleable = task.status == TaskStatus.OPEN || task.status == TaskStatus.DONE
+    val isCrossedOut = task.status == TaskStatus.CROSSED_OUT
+    val taskStateDescription =
+        when (task.status) {
+            TaskStatus.OPEN -> stringResource(R.string.task_state_open)
+            TaskStatus.DONE -> stringResource(R.string.task_state_done)
+            TaskStatus.CROSSED_OUT, TaskStatus.MIGRATED -> stringResource(R.string.task_state_crossed_out)
+        }
+    val editActionLabel = stringResource(R.string.action_edit)
+    val moreOptionsLabel = stringResource(R.string.task_action_more_options)
+    val toggleActionLabel =
+        stringResource(
+            if (task.status == TaskStatus.DONE) R.string.task_action_reopen else R.string.task_action_mark_done,
+        )
+    val crossOutActionLabel =
+        stringResource(
+            if (isCrossedOut) R.string.action_restore else R.string.action_cross_out,
+        )
+    val deleteActionLabel = stringResource(R.string.action_delete)
+
+    val rowCustomActions =
+        buildList {
+            if (isToggleable) {
+                add(
+                    CustomAccessibilityAction(label = toggleActionLabel) {
+                        onToggleComplete()
+                        true
+                    },
+                )
+            }
+            add(
+                CustomAccessibilityAction(label = crossOutActionLabel) {
+                    onToggleCrossOut()
+                    true
+                },
+            )
+            add(
+                CustomAccessibilityAction(label = deleteActionLabel) {
+                    onDelete()
+                    true
+                },
+            )
+        }
+
     val textDecoration =
         if (task.isResolved) {
             TextDecoration.LineThrough
@@ -97,16 +147,20 @@ fun TaskRow(
             modifier
                 .fillMaxWidth()
                 .combinedClickable(
+                    onClickLabel = editActionLabel,
                     onClick = onEditClick,
+                    onLongClickLabel = moreOptionsLabel,
                     onLongClick = { menuExpanded = true },
-                ).padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 2.dp)
+                ).semantics {
+                    customActions = rowCustomActions
+                }.padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 2.dp)
                 .testTag("task_row_${task.id}"),
         verticalAlignment = Alignment.Top,
     ) {
         // Dedicated 48dp bullet glyph touch target
         IconButton(
             onClick = {
-                if (task.status == TaskStatus.CROSSED_OUT) {
+                if (isCrossedOut) {
                     menuExpanded = true
                 } else {
                     onToggleComplete()
@@ -117,12 +171,24 @@ fun TaskRow(
                     .minimumInteractiveComponentSize()
                     .semantics {
                         contentDescription = glyphContentDescription
-                        role = Role.Checkbox
+                        stateDescription = taskStateDescription
+                        if (isToggleable) {
+                            role = Role.Checkbox
+                            toggleableState =
+                                if (task.status == TaskStatus.DONE) {
+                                    ToggleableState.On
+                                } else {
+                                    ToggleableState.Off
+                                }
+                        } else {
+                            role = Role.Button
+                        }
                     }.testTag("task_glyph_${task.id}"),
         ) {
             TaskBulletGlyph(
                 status = task.status,
                 color = inkColor,
+                modifier = Modifier.clearAndSetSemantics {},
             )
         }
 
@@ -209,7 +275,6 @@ fun TaskRow(
                     modifier = Modifier.testTag("menu_edit_${task.id}"),
                 )
 
-                val isCrossedOut = task.status == TaskStatus.CROSSED_OUT
                 DropdownMenuItem(
                     text = {
                         Text(

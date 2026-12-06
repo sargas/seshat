@@ -12,12 +12,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
@@ -55,22 +58,43 @@ fun ArchiveTaskRow(
             TaskStatus.MIGRATED, TaskStatus.OPEN -> TextDecoration.None
         }
 
-    val rowDescription =
+    val baseDescription =
         when (task.status) {
             TaskStatus.DONE -> stringResource(R.string.archive_task_done_cd, task.title)
             TaskStatus.CROSSED_OUT -> stringResource(R.string.archive_task_crossed_out_cd, task.title)
             TaskStatus.MIGRATED -> stringResource(R.string.archive_task_migrated_cd, task.title)
             TaskStatus.OPEN -> stringResource(R.string.archive_task_open_cd, task.title)
         }
+    val locale = LocalLocale.current.platformLocale
+    val targetDateSuffix =
+        task.targetDate?.let { targetDate ->
+            val formatted =
+                remember(targetDate, locale) {
+                    targetDate.format(ShortMonthDayFormatter.withLocale(locale))
+                }
+            stringResource(R.string.target_date_pill, formatted)
+        }
+    val carryoverSuffix =
+        if (task.carryoverCount >= 1) {
+            pluralStringResource(
+                R.plurals.rollover_carryover_history,
+                task.carryoverCount,
+                task.carryoverCount,
+            )
+        } else {
+            null
+        }
+    val rowDescription =
+        listOfNotNull(baseDescription, targetDateSuffix, carryoverSuffix).joinToString(separator = ", ")
 
     Row(
         modifier =
             modifier
                 .fillMaxWidth()
-                .semantics(mergeDescendants = true) {
+                .testTag("archive_task_row_${task.id}")
+                .clearAndSetSemantics {
                     contentDescription = rowDescription
-                }.padding(horizontal = 4.dp, vertical = 4.dp)
-                .testTag("archive_task_row_${task.id}"),
+                }.padding(horizontal = 4.dp, vertical = 4.dp),
         verticalAlignment = Alignment.Top,
     ) {
         Box(

@@ -22,6 +22,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import net.neoturbine.seshat.R
 
@@ -45,7 +48,10 @@ fun OfflineIndicatorPill(
             shape = RoundedCornerShape(10.dp),
             color = colorScheme.surfaceContainerLow,
             border = BorderStroke(1.dp, colorScheme.outlineVariant),
-            modifier = Modifier.testTag("offline_indicator_pill"),
+            modifier =
+                Modifier
+                    .semantics { liveRegion = LiveRegionMode.Polite }
+                    .testTag("offline_indicator_pill"),
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
