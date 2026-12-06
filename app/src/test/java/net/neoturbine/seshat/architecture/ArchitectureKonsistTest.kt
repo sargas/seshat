@@ -89,12 +89,20 @@ class ArchitectureKonsistTest {
 
     @Test
     fun `domain repository ports are declared strictly as interfaces`() {
+        val repositoryInterfaces =
+            mainScope
+                .interfaces()
+                .withPackage("net.neoturbine.seshat.domain.port..")
+                .withNameEndingWith("Repository")
+                .map { it.fullyQualifiedName }
+                .toSet()
+
         mainScope
             .classesAndInterfacesAndObjects()
             .withPackage("net.neoturbine.seshat.domain.port..")
             .withNameEndingWith("Repository")
             .assertTrue { declaration ->
-                declaration.text.contains("interface ${declaration.name}")
+                declaration.fullyQualifiedName in repositoryInterfaces
             }
     }
 
