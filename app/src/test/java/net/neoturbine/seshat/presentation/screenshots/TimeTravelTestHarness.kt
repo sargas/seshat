@@ -7,9 +7,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import net.neoturbine.seshat.domain.model.DisplayPreferences
 import net.neoturbine.seshat.domain.model.RolloverDraft
 import net.neoturbine.seshat.domain.model.Task
@@ -162,7 +162,7 @@ class TimeTravelTestHarness(
 
     val dispatchers: DispatcherProvider =
         object : DispatcherProvider {
-            override val default: CoroutineDispatcher = Dispatchers.Unconfined
+            override val default: CoroutineDispatcher = UnconfinedTestDispatcher()
         }
 
     val journalViewModel =

@@ -62,20 +62,7 @@ fun QuickCaptureBar(
                     .padding(start = 16.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = "•",
-                style = MaterialTheme.typography.titleLarge,
-                color =
-                    if (canSubmit) {
-                        colorScheme.primary
-                    } else {
-                        colorScheme.onSurfaceVariant
-                    },
-                modifier =
-                    Modifier
-                        .padding(end = 12.dp)
-                        .clearAndSetSemantics {},
-            )
+            QuickCaptureBullet(canSubmit)
 
             BasicTextField(
                 value = value,
@@ -114,26 +101,38 @@ fun QuickCaptureBar(
                 },
             )
 
-            IconButton(
-                onClick = onSubmit,
-                enabled = canSubmit,
-                modifier =
-                    Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("quick_capture_submit_button"),
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                    contentDescription = stringResource(R.string.quick_capture_submit_cd),
-                    tint =
-                        if (canSubmit) {
-                            colorScheme.primary
-                        } else {
-                            colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
-                        },
-                    modifier = Modifier.size(20.dp),
-                )
-            }
+            QuickCaptureSubmitButton(canSubmit, onSubmit)
         }
+    }
+}
+
+@Composable
+private fun QuickCaptureBullet(canSubmit: Boolean) {
+    val colorScheme = MaterialTheme.colorScheme
+    Text(
+        text = "•",
+        style = MaterialTheme.typography.titleLarge,
+        color = if (canSubmit) colorScheme.primary else colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(end = 12.dp).clearAndSetSemantics {},
+    )
+}
+
+@Composable
+private fun QuickCaptureSubmitButton(
+    canSubmit: Boolean,
+    onSubmit: () -> Unit,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    IconButton(
+        onClick = onSubmit,
+        enabled = canSubmit,
+        modifier = Modifier.minimumInteractiveComponentSize().testTag("quick_capture_submit_button"),
+    ) {
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+            contentDescription = stringResource(R.string.quick_capture_submit_cd),
+            tint = if (canSubmit) colorScheme.primary else colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
+            modifier = Modifier.size(20.dp),
+        )
     }
 }

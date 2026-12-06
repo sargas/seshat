@@ -158,10 +158,7 @@ private fun SeshatAuthenticatedRoot(
             initialValue = container.authSessionRepository.currentAccount(),
         )
 
-    val coroutineScope = rememberCoroutineScope()
     var hasAttemptedAutoSignIn by rememberSaveable { mutableStateOf(signedInAccount != null) }
-    var isSigningIn by remember { mutableStateOf(false) }
-    var authErrorMessage by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
         if (signedInAccount == null && !hasAttemptedAutoSignIn) {
@@ -188,65 +185,77 @@ private fun SeshatAuthenticatedRoot(
         }
 
         account == null -> {
-            AuthScreen(
-                isLoading = isSigningIn,
-                errorMessage = authErrorMessage,
-                onContinueWithGoogle = {
-                    if (!isSigningIn) {
-                        isSigningIn = true
-                        authErrorMessage = null
-                        coroutineScope.launch {
-                            GoogleCredentialAuthController.signInInteractively(
-                                activity = activity,
-                                onSuccess = {
-                                    isSigningIn = false
-                                    authErrorMessage = null
-                                },
-                                onCancelled = {
-                                    isSigningIn = false
-                                },
-                                onError = { message ->
-                                    isSigningIn = false
-                                    authErrorMessage = message
-                                },
-                            )
-                        }
-                    }
-                },
-                onDismissError = { authErrorMessage = null },
-            )
+            SeshatUnauthenticatedRoot(activity)
         }
 
         else -> {
-            // Gate all Firestore listeners and ViewModels inside a session-scoped
-            // ViewModelStoreOwner so signing out or switching Google accounts clears
-            // ViewModels and detaches Firestore listeners immediately.
-            key(account.uid) {
-                val activeSession =
-                    remember(account.uid) {
-                        container.activeSession(account.uid)
-                    }
-                val userScope = activeSession.scope
-                CompositionLocalProvider(
-                    LocalViewModelStoreOwner provides activeSession.viewModelStoreOwner,
-                ) {
-                    SeshatApp(
-                        viewModelFactory = userScope.viewModelFactory,
-                        journalViewModelKey = userScope.userId,
-                        onSignOut = {
+            SeshatSignedInRoot(activity, container, account.uid)
+        }
+    }
+}
+
+@Composable
+private fun SeshatUnauthenticatedRoot(activity: Activity) {
+    val coroutineScope = rememberCoroutineScope()
+    var isSigningIn by remember { mutableStateOf(false) }
+    var authErrorMessage by remember { mutableStateOf<String?>(null) }
+
+    AuthScreen(
+        isLoading = isSigningIn,
+        errorMessage = authErrorMessage,
+        onContinueWithGoogle = {
+            if (!isSigningIn) {
+                isSigningIn = true
+                authErrorMessage = null
+                coroutineScope.launch {
+                    GoogleCredentialAuthController.signInInteractively(
+                        activity = activity,
+                        onSuccess = {
+                            isSigningIn = false
                             authErrorMessage = null
-                            coroutineScope.launch {
-                                withContext(NonCancellable) {
-                                    runCatching { userScope.rolloverDraftRepository.clearDraft() }
-                                    container.clearActiveSession()
-                                    GoogleCredentialAuthController.signOut(activity)
-                                    runCatching { container.clearFirestorePersistence() }
-                                }
-                            }
+                        },
+                        onCancelled = {
+                            isSigningIn = false
+                        },
+                        onError = { message ->
+                            isSigningIn = false
+                            authErrorMessage = message
                         },
                     )
                 }
             }
+        },
+        onDismissError = { authErrorMessage = null },
+    )
+}
+
+@Composable
+private fun SeshatSignedInRoot(
+    activity: Activity,
+    container: SeshatContainer,
+    userId: String,
+) {
+    // Keep authenticated ViewModels and Firestore listeners scoped to this user.
+    key(userId) {
+        val activeSession = remember(userId) { container.activeSession(userId) }
+        val userScope = activeSession.scope
+        val coroutineScope = rememberCoroutineScope()
+
+        CompositionLocalProvider(LocalViewModelStoreOwner provides activeSession.viewModelStoreOwner) {
+            SeshatApp(
+                viewModelFactory = userScope.viewModelFactory,
+                journalViewModelKey = userScope.userId,
+                onSignOut = {
+                    coroutineScope.launch {
+                        withContext(NonCancellable) {
+                            runCatching { userScope.rolloverDraftRepository.clearDraft() }
+                            container.clearActiveSession()
+                            GoogleCredentialAuthController.signOut(activity)
+                            runCatching { container.clearFirestorePersistence() }
+                        }
+                    }
+                },
+            )
         }
     }
 }

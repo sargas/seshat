@@ -63,88 +63,9 @@ fun AccountSyncCard(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = colorScheme.primaryContainer,
-                    modifier = Modifier.size(42.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            text = initial,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = colorScheme.onPrimaryContainer,
-                            modifier = Modifier.clearAndSetSemantics {},
-                        )
-                    }
-                }
+            AccountIdentity(userAccount = userAccount, displayName = displayName, initial = initial)
 
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Text(
-                        text = displayName,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = colorScheme.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.testTag("settings_account_name"),
-                    )
-                    val accountEmail = userAccount?.email
-                    if (!accountEmail.isNullOrBlank() && accountEmail != displayName) {
-                        Text(
-                            text = accountEmail,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colorScheme.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.testTag("settings_account_email"),
-                        )
-                    }
-                }
-            }
-
-            // Live status pill (online vs offline)
-            Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = colorScheme.surface,
-                border = BorderStroke(1.dp, colorScheme.outlineVariant),
-            ) {
-                Row(
-                    modifier =
-                        Modifier
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                            .testTag("settings_sync_status_pill"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(
-                        imageVector =
-                            ImageVector.vectorResource(
-                                if (isOffline) R.drawable.ic_cloud_off else R.drawable.ic_cloud_done,
-                            ),
-                        contentDescription = null,
-                        tint = if (isOffline) colorScheme.tertiary else colorScheme.primary,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Text(
-                        text =
-                            stringResource(
-                                if (isOffline) {
-                                    R.string.settings_sync_status_offline
-                                } else {
-                                    R.string.settings_sync_status_active
-                                },
-                            ),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
+            SyncStatusPill(isOffline = isOffline)
 
             Text(
                 text = stringResource(R.string.settings_sync_note),
@@ -154,31 +75,126 @@ fun AccountSyncCard(
 
             if (userAccount != null) {
                 HorizontalDivider(color = colorScheme.outlineVariant, thickness = 1.dp)
-
-                OutlinedButton(
-                    onClick = onSignOutClick,
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, colorScheme.outline),
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .minimumInteractiveComponentSize()
-                            .testTag("settings_sign_out_button"),
-                ) {
-                    Icon(
-                        imageVector = ImageVector.vectorResource(R.drawable.ic_logout),
-                        contentDescription = null,
-                        tint = colorScheme.onSurface,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(R.string.settings_sign_out_action),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = colorScheme.onSurface,
-                    )
-                }
+                SignOutButton(onClick = onSignOutClick)
             }
         }
+    }
+}
+
+@Composable
+private fun AccountIdentity(
+    userAccount: UserAccount?,
+    displayName: String,
+    initial: String,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = colorScheme.primaryContainer,
+            modifier = Modifier.size(42.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Text(
+                    text = initial,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colorScheme.onPrimaryContainer,
+                    modifier = Modifier.clearAndSetSemantics {},
+                )
+            }
+        }
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = displayName,
+                style = MaterialTheme.typography.titleSmall,
+                color = colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag("settings_account_name"),
+            )
+            val accountEmail = userAccount?.email
+            if (!accountEmail.isNullOrBlank() && accountEmail != displayName) {
+                Text(
+                    text = accountEmail,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("settings_account_email"),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SyncStatusPill(isOffline: Boolean) {
+    val colorScheme = MaterialTheme.colorScheme
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = colorScheme.surface,
+        border = BorderStroke(1.dp, colorScheme.outlineVariant),
+    ) {
+        Row(
+            modifier =
+                Modifier
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .testTag("settings_sync_status_pill"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector =
+                    ImageVector.vectorResource(
+                        if (isOffline) R.drawable.ic_cloud_off else R.drawable.ic_cloud_done,
+                    ),
+                contentDescription = null,
+                tint = if (isOffline) colorScheme.tertiary else colorScheme.primary,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text =
+                    stringResource(
+                        if (isOffline) R.string.settings_sync_status_offline else R.string.settings_sync_status_active,
+                    ),
+                style = MaterialTheme.typography.labelMedium,
+                color = colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SignOutButton(onClick: () -> Unit) {
+    val colorScheme = MaterialTheme.colorScheme
+    OutlinedButton(
+        onClick = onClick,
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, colorScheme.outline),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .minimumInteractiveComponentSize()
+                .testTag("settings_sign_out_button"),
+    ) {
+        Icon(
+            imageVector = ImageVector.vectorResource(R.drawable.ic_logout),
+            contentDescription = null,
+            tint = colorScheme.onSurface,
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = stringResource(R.string.settings_sign_out_action),
+            style = MaterialTheme.typography.labelLarge,
+            color = colorScheme.onSurface,
+        )
     }
 }

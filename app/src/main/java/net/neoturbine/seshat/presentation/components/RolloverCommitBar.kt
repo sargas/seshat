@@ -74,127 +74,142 @@ fun RolloverCommitBar(
                         .padding(horizontal = 20.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                AnimatedVisibility(
-                    visible = syncNotice != null,
-                    enter = expandVertically() + fadeIn(),
-                    exit = shrinkVertically() + fadeOut(),
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = colorScheme.secondaryContainer,
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .semantics { liveRegion = LiveRegionMode.Polite }
-                                .testTag("rollover_sync_notice_banner"),
-                    ) {
-                        Row(
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(
-                                text = stringResource(R.string.rollover_notice_queue_refreshed),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colorScheme.onSecondaryContainer,
-                                modifier = Modifier.weight(1f),
-                            )
-                            IconButton(
-                                onClick = onDismissSyncNotice,
-                                modifier =
-                                    Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .testTag("rollover_sync_notice_dismiss_button"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Close,
-                                    contentDescription = stringResource(R.string.action_dismiss),
-                                    tint = colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-
-                if (hasCommitError) {
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = colorScheme.errorContainer,
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .semantics { liveRegion = LiveRegionMode.Assertive }
-                                .testTag("rollover_error_banner"),
-                    ) {
-                        Row(
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(
-                                text = stringResource(R.string.rollover_error_commit),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colorScheme.onErrorContainer,
-                                modifier = Modifier.weight(1f),
-                            )
-                            IconButton(
-                                onClick = onDismissError,
-                                modifier =
-                                    Modifier
-                                        .minimumInteractiveComponentSize()
-                                        .testTag("rollover_error_dismiss_button"),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Close,
-                                    contentDescription = stringResource(R.string.action_dismiss),
-                                    tint = colorScheme.onErrorContainer,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-
-                val committingCd = stringResource(R.string.rollover_committing_cd, targetMonthName)
-                Button(
-                    onClick = onCommit,
-                    enabled = canCommit,
-                    shape = RoundedCornerShape(14.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .minimumInteractiveComponentSize()
-                            .testTag("rollover_commit_button"),
-                ) {
-                    if (isCommitting) {
-                        CircularProgressIndicator(
-                            modifier =
-                                Modifier
-                                    .size(18.dp)
-                                    .semantics { contentDescription = committingCd },
-                            color = colorScheme.onPrimary,
-                            strokeWidth = 2.dp,
-                        )
-                    } else {
-                        Text(
-                            text = stringResource(R.string.rollover_commit_button, targetMonthName),
-                            textAlign = TextAlign.Center,
-                            style =
-                                MaterialTheme.typography.labelLarge.copy(
-                                    fontWeight = FontWeight.SemiBold,
-                                ),
-                        )
-                    }
-                }
+                SyncNoticeBanner(visible = syncNotice != null, onDismiss = onDismissSyncNotice)
+                if (hasCommitError) CommitErrorBanner(onDismiss = onDismissError)
+                CommitRolloverButton(
+                    canCommit = canCommit,
+                    isCommitting = isCommitting,
+                    targetMonthName = targetMonthName,
+                    onCommit = onCommit,
+                )
             }
+        }
+    }
+}
+
+@Composable
+private fun SyncNoticeBanner(
+    visible: Boolean,
+    onDismiss: () -> Unit,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    AnimatedVisibility(
+        visible = visible,
+        enter = expandVertically() + fadeIn(),
+        exit = shrinkVertically() + fadeOut(),
+    ) {
+        StatusBanner(
+            text = stringResource(R.string.rollover_notice_queue_refreshed),
+            containerColor = colorScheme.secondaryContainer,
+            contentColor = colorScheme.onSecondaryContainer,
+            testTag = "rollover_sync_notice_banner",
+            liveRegion = LiveRegionMode.Polite,
+            onDismiss = onDismiss,
+            dismissButtonTestTag = "rollover_sync_notice_dismiss_button",
+        )
+    }
+}
+
+@Composable
+private fun CommitErrorBanner(onDismiss: () -> Unit) {
+    val colorScheme = MaterialTheme.colorScheme
+    StatusBanner(
+        text = stringResource(R.string.rollover_error_commit),
+        containerColor = colorScheme.errorContainer,
+        contentColor = colorScheme.onErrorContainer,
+        testTag = "rollover_error_banner",
+        liveRegion = LiveRegionMode.Assertive,
+        onDismiss = onDismiss,
+        dismissButtonTestTag = "rollover_error_dismiss_button",
+    )
+}
+
+@Composable
+private fun StatusBanner(
+    text: String,
+    containerColor: androidx.compose.ui.graphics.Color,
+    contentColor: androidx.compose.ui.graphics.Color,
+    testTag: String,
+    liveRegion: LiveRegionMode,
+    onDismiss: () -> Unit,
+    dismissButtonTestTag: String,
+) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = containerColor,
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .semantics { this.liveRegion = liveRegion }
+                .testTag(testTag),
+    ) {
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodySmall,
+                color = contentColor,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(
+                onClick = onDismiss,
+                modifier =
+                    Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag(dismissButtonTestTag),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Close,
+                    contentDescription = stringResource(R.string.action_dismiss),
+                    tint = contentColor,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CommitRolloverButton(
+    canCommit: Boolean,
+    isCommitting: Boolean,
+    targetMonthName: String,
+    onCommit: () -> Unit,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val committingCd = stringResource(R.string.rollover_committing_cd, targetMonthName)
+    Button(
+        onClick = onCommit,
+        enabled = canCommit,
+        shape = RoundedCornerShape(14.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .minimumInteractiveComponentSize()
+                .testTag("rollover_commit_button"),
+    ) {
+        if (isCommitting) {
+            CircularProgressIndicator(
+                modifier =
+                    Modifier
+                        .size(18.dp)
+                        .semantics { contentDescription = committingCd },
+                color = colorScheme.onPrimary,
+                strokeWidth = 2.dp,
+            )
+        } else {
+            Text(
+                text = stringResource(R.string.rollover_commit_button, targetMonthName),
+                textAlign = TextAlign.Center,
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            )
         }
     }
 }

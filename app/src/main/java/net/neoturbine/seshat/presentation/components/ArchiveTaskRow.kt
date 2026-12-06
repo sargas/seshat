@@ -58,34 +58,7 @@ fun ArchiveTaskRow(
             TaskStatus.MIGRATED, TaskStatus.OPEN -> TextDecoration.None
         }
 
-    val baseDescription =
-        when (task.status) {
-            TaskStatus.DONE -> stringResource(R.string.archive_task_done_cd, task.title)
-            TaskStatus.CROSSED_OUT -> stringResource(R.string.archive_task_crossed_out_cd, task.title)
-            TaskStatus.MIGRATED -> stringResource(R.string.archive_task_migrated_cd, task.title)
-            TaskStatus.OPEN -> stringResource(R.string.archive_task_open_cd, task.title)
-        }
-    val locale = LocalLocale.current.platformLocale
-    val targetDateSuffix =
-        task.targetDate?.let { targetDate ->
-            val formatted =
-                remember(targetDate, locale) {
-                    targetDate.format(ShortMonthDayFormatter.withLocale(locale))
-                }
-            stringResource(R.string.target_date_pill, formatted)
-        }
-    val carryoverSuffix =
-        if (task.carryoverCount >= 1) {
-            pluralStringResource(
-                R.plurals.rollover_carryover_history,
-                task.carryoverCount,
-                task.carryoverCount,
-            )
-        } else {
-            null
-        }
-    val rowDescription =
-        listOfNotNull(baseDescription, targetDateSuffix, carryoverSuffix).joinToString(separator = ", ")
+    val rowDescription = archiveTaskRowDescription(task)
 
     Row(
         modifier =
@@ -149,4 +122,29 @@ fun ArchiveTaskRow(
             }
         }
     }
+}
+
+@Composable
+private fun archiveTaskRowDescription(task: Task): String {
+    val baseDescription =
+        when (task.status) {
+            TaskStatus.DONE -> stringResource(R.string.archive_task_done_cd, task.title)
+            TaskStatus.CROSSED_OUT -> stringResource(R.string.archive_task_crossed_out_cd, task.title)
+            TaskStatus.MIGRATED -> stringResource(R.string.archive_task_migrated_cd, task.title)
+            TaskStatus.OPEN -> stringResource(R.string.archive_task_open_cd, task.title)
+        }
+    val locale = LocalLocale.current.platformLocale
+    val targetDateSuffix =
+        task.targetDate?.let { targetDate ->
+            val formatted =
+                remember(targetDate, locale) { targetDate.format(ShortMonthDayFormatter.withLocale(locale)) }
+            stringResource(R.string.target_date_pill, formatted)
+        }
+    val carryoverSuffix =
+        if (task.carryoverCount >= 1) {
+            pluralStringResource(R.plurals.rollover_carryover_history, task.carryoverCount, task.carryoverCount)
+        } else {
+            null
+        }
+    return listOfNotNull(baseDescription, targetDateSuffix, carryoverSuffix).joinToString(separator = ", ")
 }

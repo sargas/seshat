@@ -68,7 +68,6 @@ fun RolloverTriageCard(
             task.loggedDate.format(ShortMonthDayFormatter.withLocale(locale))
         }
     val upcomingTargetDate = task.targetDate?.takeUnless { it.isBefore(today) }
-
     val cardBorderColor =
         if (item.isValidDecision) {
             colorScheme.primary.copy(alpha = 0.4f)
@@ -101,146 +100,170 @@ fun RolloverTriageCard(
                 color = colorScheme.onSurface,
                 modifier = Modifier.testTag("rollover_task_title_${task.id}"),
             )
-
-            // Context pills: logged date, optional carryover history badge, upcoming target date only (no past-date guilt)
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.rollover_logged_date, loggedLabel),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colorScheme.onSurfaceVariant,
-                    modifier = Modifier.align(Alignment.CenterVertically),
-                )
-
-                if (task.carryoverCount >= 1) {
-                    val historyLabel =
-                        pluralStringResource(
-                            R.plurals.rollover_carryover_history,
-                            task.carryoverCount,
-                            task.carryoverCount,
-                        )
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = colorScheme.surfaceContainerHigh,
-                        modifier = Modifier.testTag("rollover_history_badge_${task.id}"),
-                    ) {
-                        Text(
-                            text = historyLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                        )
-                    }
-                }
-
-                upcomingTargetDate?.let { targetDate ->
-                    TargetDatePill(
-                        targetDate = targetDate,
-                        today = today,
-                    )
-                }
-            }
-
-            // Explicit 4-way decision controls
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                RolloverDecisionChip(
-                    label = stringResource(R.string.rollover_action_carry_over),
-                    icon = Icons.AutoMirrored.Outlined.ArrowForward,
-                    selected = item.selectedChoice == RolloverChoice.CARRY_OVER,
-                    onClick = { onSelectChoice(RolloverChoice.CARRY_OVER) },
-                    testTag = "rollover_choice_carry_${task.id}",
-                )
-                RolloverDecisionChip(
-                    label = stringResource(R.string.rollover_action_edit_carry),
-                    icon = Icons.Outlined.Edit,
-                    selected = item.selectedChoice == RolloverChoice.EDIT_AND_CARRY,
-                    onClick = { onSelectChoice(RolloverChoice.EDIT_AND_CARRY) },
-                    testTag = "rollover_choice_edit_${task.id}",
-                )
-                RolloverDecisionChip(
-                    label = stringResource(R.string.rollover_action_mark_done),
-                    icon = Icons.Outlined.Check,
-                    selected = item.selectedChoice == RolloverChoice.MARK_DONE,
-                    onClick = { onSelectChoice(RolloverChoice.MARK_DONE) },
-                    testTag = "rollover_choice_done_${task.id}",
-                )
-                RolloverDecisionChip(
-                    label = stringResource(R.string.rollover_action_cross_out),
-                    icon = ImageVector.vectorResource(R.drawable.ic_strikethrough),
-                    selected = item.selectedChoice == RolloverChoice.CROSS_OUT,
-                    onClick = { onSelectChoice(RolloverChoice.CROSS_OUT) },
-                    testTag = "rollover_choice_cross_${task.id}",
-                )
-            }
-
-            // Inline Edit & Carry editor (title + optional target date)
+            RolloverContextPills(
+                task = task,
+                today = today,
+                loggedLabel = loggedLabel,
+                upcomingTargetDate = upcomingTargetDate,
+            )
+            RolloverChoiceRow(item = item, onSelectChoice = onSelectChoice)
             AnimatedVisibility(
                 visible = item.selectedChoice == RolloverChoice.EDIT_AND_CARRY,
                 enter = expandVertically() + fadeIn(),
                 exit = shrinkVertically() + fadeOut(),
             ) {
-                Column(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(top = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    OutlinedTextField(
-                        value = item.editedTitle,
-                        onValueChange = { updated -> onEditedTitleChange(updated.take(Task.MAX_TITLE_LENGTH)) },
-                        label = { Text(stringResource(R.string.rollover_edit_label)) },
-                        placeholder = { Text(stringResource(R.string.rollover_edit_placeholder)) },
-                        isError = item.isEditBlankError,
-                        supportingText = {
-                            Text(
-                                text =
-                                    if (item.isEditBlankError) {
-                                        stringResource(R.string.rollover_edit_error_blank)
-                                    } else {
-                                        stringResource(R.string.rollover_edit_helper)
-                                    },
-                                style = MaterialTheme.typography.labelSmall,
-                            )
-                        },
-                        singleLine = false,
-                        maxLines = 3,
-                        shape = RoundedCornerShape(12.dp),
-                        colors =
-                            OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = colorScheme.primary,
-                                unfocusedBorderColor = colorScheme.outline,
-                                focusedContainerColor = colorScheme.surface,
-                                unfocusedContainerColor = colorScheme.surface,
-                            ),
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .testTag("rollover_edit_input_${task.id}"),
-                    )
-
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = stringResource(R.string.rollover_edit_target_date_label),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colorScheme.onSurfaceVariant,
-                        )
-
-                        TargetDateSelectorRow(
-                            targetDate = item.editedTargetDate,
-                            onOpenDatePicker = onOpenDatePicker,
-                            onClearTargetDate = onClearTargetDate,
-                            dateButtonTestTag = "rollover_edit_target_date_button_${task.id}",
-                            clearButtonTestTag = "rollover_edit_clear_date_button_${task.id}",
-                        )
-                    }
-                }
+                RolloverInlineEditor(
+                    item = item,
+                    onEditedTitleChange = onEditedTitleChange,
+                    onOpenDatePicker = onOpenDatePicker,
+                    onClearTargetDate = onClearTargetDate,
+                )
             }
+        }
+    }
+}
+
+@Composable
+@OptIn(ExperimentalLayoutApi::class)
+private fun RolloverContextPills(
+    task: Task,
+    today: LocalDate,
+    loggedLabel: String,
+    upcomingTargetDate: LocalDate?,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.rollover_logged_date, loggedLabel),
+            style = MaterialTheme.typography.labelSmall,
+            color = colorScheme.onSurfaceVariant,
+            modifier = Modifier.align(Alignment.CenterVertically),
+        )
+        if (task.carryoverCount >= 1) {
+            val historyLabel =
+                pluralStringResource(
+                    R.plurals.rollover_carryover_history,
+                    task.carryoverCount,
+                    task.carryoverCount,
+                )
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = colorScheme.surfaceContainerHigh,
+                modifier = Modifier.testTag("rollover_history_badge_${task.id}"),
+            ) {
+                Text(
+                    text = historyLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+            }
+        }
+        upcomingTargetDate?.let { targetDate ->
+            TargetDatePill(targetDate = targetDate, today = today)
+        }
+    }
+}
+
+@Composable
+@OptIn(ExperimentalLayoutApi::class)
+private fun RolloverChoiceRow(
+    item: RolloverTriageItem,
+    onSelectChoice: (RolloverChoice) -> Unit,
+) {
+    val taskId = item.task.id
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        RolloverDecisionChip(
+            label = stringResource(R.string.rollover_action_carry_over),
+            icon = Icons.AutoMirrored.Outlined.ArrowForward,
+            selected = item.selectedChoice == RolloverChoice.CARRY_OVER,
+            onClick = { onSelectChoice(RolloverChoice.CARRY_OVER) },
+            testTag = "rollover_choice_carry_$taskId",
+        )
+        RolloverDecisionChip(
+            label = stringResource(R.string.rollover_action_edit_carry),
+            icon = Icons.Outlined.Edit,
+            selected = item.selectedChoice == RolloverChoice.EDIT_AND_CARRY,
+            onClick = { onSelectChoice(RolloverChoice.EDIT_AND_CARRY) },
+            testTag = "rollover_choice_edit_$taskId",
+        )
+        RolloverDecisionChip(
+            label = stringResource(R.string.rollover_action_mark_done),
+            icon = Icons.Outlined.Check,
+            selected = item.selectedChoice == RolloverChoice.MARK_DONE,
+            onClick = { onSelectChoice(RolloverChoice.MARK_DONE) },
+            testTag = "rollover_choice_done_$taskId",
+        )
+        RolloverDecisionChip(
+            label = stringResource(R.string.rollover_action_cross_out),
+            icon = ImageVector.vectorResource(R.drawable.ic_strikethrough),
+            selected = item.selectedChoice == RolloverChoice.CROSS_OUT,
+            onClick = { onSelectChoice(RolloverChoice.CROSS_OUT) },
+            testTag = "rollover_choice_cross_$taskId",
+        )
+    }
+}
+
+@Composable
+private fun RolloverInlineEditor(
+    item: RolloverTriageItem,
+    onEditedTitleChange: (String) -> Unit,
+    onOpenDatePicker: () -> Unit,
+    onClearTargetDate: () -> Unit,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        OutlinedTextField(
+            value = item.editedTitle,
+            onValueChange = { updated -> onEditedTitleChange(updated.take(Task.MAX_TITLE_LENGTH)) },
+            label = { Text(stringResource(R.string.rollover_edit_label)) },
+            placeholder = { Text(stringResource(R.string.rollover_edit_placeholder)) },
+            isError = item.isEditBlankError,
+            supportingText = {
+                Text(
+                    text =
+                        if (item.isEditBlankError) {
+                            stringResource(R.string.rollover_edit_error_blank)
+                        } else {
+                            stringResource(R.string.rollover_edit_helper)
+                        },
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            },
+            singleLine = false,
+            maxLines = 3,
+            shape = RoundedCornerShape(12.dp),
+            colors =
+                OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = colorScheme.primary,
+                    unfocusedBorderColor = colorScheme.outline,
+                    focusedContainerColor = colorScheme.surface,
+                    unfocusedContainerColor = colorScheme.surface,
+                ),
+            modifier = Modifier.fillMaxWidth().testTag("rollover_edit_input_${item.task.id}"),
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = stringResource(R.string.rollover_edit_target_date_label),
+                style = MaterialTheme.typography.labelSmall,
+                color = colorScheme.onSurfaceVariant,
+            )
+            TargetDateSelectorRow(
+                targetDate = item.editedTargetDate,
+                onOpenDatePicker = onOpenDatePicker,
+                onClearTargetDate = onClearTargetDate,
+                dateButtonTestTag = "rollover_edit_target_date_button_${item.task.id}",
+                clearButtonTestTag = "rollover_edit_clear_date_button_${item.task.id}",
+            )
         }
     }
 }

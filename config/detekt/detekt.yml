@@ -17,8 +17,6 @@ complexity:
     excludes:
       - '**/test/**'
       - '**/androidTest/**'
-    ignoreAnnotated:
-      - 'Composable'
   LargeClass:
     active: true
     excludes:
@@ -30,18 +28,12 @@ complexity:
     excludes:
       - '**/test/**'
       - '**/androidTest/**'
-    ignoreAnnotated:
-      - 'Composable'
-      - 'Preview'
   LongParameterList:
     active: true
     allowedFunctionParameters: 8
     allowedConstructorParameters: 8
     ignoreDefaultParameters: true
     ignoreDataClasses: true
-    ignoreAnnotated:
-      - 'Composable'
-      - 'Preview'
   TooManyFunctions:
     active: true
     allowedFunctionsPerFile: 20
@@ -51,8 +43,6 @@ complexity:
     ignorePrivate: true
     ignoreOverridden: true
     ignoreAnnotatedFunctions:
-      - 'Composable'
-      - 'Preview'
       - 'Test'
 
 naming:

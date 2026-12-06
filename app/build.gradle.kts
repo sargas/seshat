@@ -126,7 +126,7 @@ android {
         warningsAsErrors = true
         checkReleaseBuilds = true
         checkDependencies = false
-        checkTestSources = false
+        checkTestSources = true
         disable +=
             setOf(
                 "GradleDependency",

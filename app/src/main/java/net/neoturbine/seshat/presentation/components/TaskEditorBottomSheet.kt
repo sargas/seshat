@@ -82,7 +82,6 @@ fun TaskEditorBottomSheet(
     }
     var showDatePicker by rememberSaveable(task.id) { mutableStateOf(false) }
 
-    val canSave = titleDraft.trim().isNotEmpty()
     val colorScheme = MaterialTheme.colorScheme
     val isLargeFont = LocalDensity.current.fontScale >= LARGE_FONT_SCALE_THRESHOLD
     val locale = LocalLocale.current.platformLocale
@@ -108,168 +107,205 @@ fun TaskEditorBottomSheet(
                     .imePadding()
                     .padding(bottom = 24.dp),
         ) {
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                itemVerticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.editor_sheet_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = colorScheme.onSurface,
-                    modifier =
-                        Modifier
-                            .semantics { heading() }
-                            .testTag("editor_sheet_title"),
-                )
-                Text(
-                    text = stringResource(R.string.editor_logged_on, loggedDateLabel),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colorScheme.onSurfaceVariant,
-                )
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            OutlinedTextField(
-                value = titleDraft,
-                onValueChange = { titleDraft = it.take(Task.MAX_TITLE_LENGTH) },
-                label = { Text(stringResource(R.string.editor_title_label)) },
-                placeholder = { Text(stringResource(R.string.editor_title_placeholder)) },
-                minLines = 2,
-                maxLines = 5,
-                shape = RoundedCornerShape(12.dp),
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .testTag("editor_title_input"),
+            TaskEditorForm(
+                task = task,
+                state = TaskEditorFormState(titleDraft, targetDateDraft, loggedDateLabel, isLargeFont),
+                actions =
+                    TaskEditorActions(
+                        onTitleChange = { titleDraft = it.take(Task.MAX_TITLE_LENGTH) },
+                        onOpenDatePicker = { showDatePicker = true },
+                        onClearTargetDate = { targetDateDraft = null },
+                        onDismiss = onDismiss,
+                        onSave = onSave,
+                        onToggleCrossOut = onToggleCrossOut,
+                        onDelete = onDelete,
+                    ),
             )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Optional target date selector + clear affordance
-            TargetDateSelectorRow(
-                targetDate = targetDateDraft,
-                onOpenDatePicker = { showDatePicker = true },
-                onClearTargetDate = { targetDateDraft = null },
-                dateButtonTestTag = "editor_target_date_button",
-                clearButtonTestTag = "editor_clear_date_button",
-            )
-
-            Spacer(modifier = Modifier.height(20.dp))
-            HorizontalDivider(color = colorScheme.outlineVariant.copy(alpha = 0.6f))
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Secondary lifecycle actions (Cross Out / Restore & Delete)
-            val isCrossedOut = task.status == TaskStatus.CROSSED_OUT
-            if (isLargeFont) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    EditorCrossOutButton(
-                        isCrossedOut = isCrossedOut,
-                        onClick = onToggleCrossOut,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    EditorDeleteButton(
-                        onClick = onDelete,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    EditorCrossOutButton(
-                        isCrossedOut = isCrossedOut,
-                        onClick = onToggleCrossOut,
-                        modifier = Modifier.weight(1f),
-                    )
-                    EditorDeleteButton(
-                        onClick = onDelete,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Primary Save / Cancel row
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                itemVerticalAlignment = Alignment.CenterVertically,
-            ) {
-                TextButton(
-                    onClick = onDismiss,
-                    modifier =
-                        Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("editor_cancel_button"),
-                ) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-                Button(
-                    onClick = { onSave(titleDraft, targetDateDraft) },
-                    enabled = canSave,
-                    shape = RoundedCornerShape(10.dp),
-                    modifier =
-                        Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("editor_save_button"),
-                ) {
-                    Text(stringResource(R.string.action_save))
-                }
-            }
         }
     }
 
     if (showDatePicker) {
-        val initialMillis =
-            targetDateDraft
-                ?.atStartOfDay(ZoneOffset.UTC)
-                ?.toInstant()
-                ?.toEpochMilli()
-        val datePickerState =
-            rememberDatePickerState(
-                initialSelectedDateMillis = initialMillis,
-            )
+        TaskEditorDatePicker(
+            targetDate = targetDateDraft,
+            onSelectDate = { targetDateDraft = it },
+            onDismiss = { showDatePicker = false },
+        )
+    }
+}
 
-        DatePickerDialog(
-            onDismissRequest = { showDatePicker = false },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        val selectedMillis = datePickerState.selectedDateMillis
-                        targetDateDraft =
-                            selectedMillis?.let { millis ->
-                                Instant
-                                    .ofEpochMilli(millis)
-                                    .atZone(ZoneOffset.UTC)
-                                    .toLocalDate()
-                            }
-                        showDatePicker = false
-                    },
-                    modifier = Modifier.testTag("date_picker_confirm_button"),
-                ) {
-                    Text(stringResource(R.string.target_date_picker_confirm))
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { showDatePicker = false },
-                    modifier = Modifier.testTag("date_picker_cancel_button"),
-                ) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            },
-        ) {
-            DatePicker(state = datePickerState)
+private data class TaskEditorFormState(
+    val titleDraft: String,
+    val targetDateDraft: LocalDate?,
+    val loggedDateLabel: String,
+    val isLargeFont: Boolean,
+)
+
+private data class TaskEditorActions(
+    val onTitleChange: (String) -> Unit,
+    val onOpenDatePicker: () -> Unit,
+    val onClearTargetDate: () -> Unit,
+    val onDismiss: () -> Unit,
+    val onSave: (String, LocalDate?) -> Unit,
+    val onToggleCrossOut: () -> Unit,
+    val onDelete: () -> Unit,
+)
+
+@Composable
+private fun TaskEditorForm(
+    task: Task,
+    state: TaskEditorFormState,
+    actions: TaskEditorActions,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Column {
+        TaskEditorHeader(loggedDateLabel = state.loggedDateLabel)
+        Spacer(modifier = Modifier.height(16.dp))
+        TaskTitleField(title = state.titleDraft, onTitleChange = actions.onTitleChange)
+        Spacer(modifier = Modifier.height(16.dp))
+        TargetDateSelectorRow(
+            targetDate = state.targetDateDraft,
+            onOpenDatePicker = actions.onOpenDatePicker,
+            onClearTargetDate = actions.onClearTargetDate,
+            dateButtonTestTag = "editor_target_date_button",
+            clearButtonTestTag = "editor_clear_date_button",
+        )
+        Spacer(modifier = Modifier.height(20.dp))
+        HorizontalDivider(color = colorScheme.outlineVariant.copy(alpha = 0.6f))
+        Spacer(modifier = Modifier.height(16.dp))
+        TaskEditorLifecycleActions(task = task, isLargeFont = state.isLargeFont, actions = actions)
+        Spacer(modifier = Modifier.height(16.dp))
+        TaskEditorSaveActions(
+            canSave = state.titleDraft.trim().isNotEmpty(),
+            onDismiss = actions.onDismiss,
+            onSave = { actions.onSave(state.titleDraft, state.targetDateDraft) },
+        )
+    }
+}
+
+@Composable
+@OptIn(ExperimentalLayoutApi::class)
+private fun TaskEditorHeader(loggedDateLabel: String) {
+    val colorScheme = MaterialTheme.colorScheme
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(R.string.editor_sheet_title),
+            style = MaterialTheme.typography.titleLarge,
+            color = colorScheme.onSurface,
+            modifier = Modifier.semantics { heading() }.testTag("editor_sheet_title"),
+        )
+        Text(
+            text = stringResource(R.string.editor_logged_on, loggedDateLabel),
+            style = MaterialTheme.typography.labelSmall,
+            color = colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun TaskTitleField(
+    title: String,
+    onTitleChange: (String) -> Unit,
+) {
+    OutlinedTextField(
+        value = title,
+        onValueChange = onTitleChange,
+        label = { Text(stringResource(R.string.editor_title_label)) },
+        placeholder = { Text(stringResource(R.string.editor_title_placeholder)) },
+        minLines = 2,
+        maxLines = 5,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth().testTag("editor_title_input"),
+    )
+}
+
+@Composable
+private fun TaskEditorLifecycleActions(
+    task: Task,
+    isLargeFont: Boolean,
+    actions: TaskEditorActions,
+) {
+    val isCrossedOut = task.status == TaskStatus.CROSSED_OUT
+    if (isLargeFont) {
+        Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            EditorCrossOutButton(isCrossedOut, actions.onToggleCrossOut, Modifier.fillMaxWidth())
+            EditorDeleteButton(actions.onDelete, Modifier.fillMaxWidth())
         }
+    } else {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            EditorCrossOutButton(isCrossedOut, actions.onToggleCrossOut, Modifier.weight(1f))
+            EditorDeleteButton(actions.onDelete, Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+@OptIn(ExperimentalLayoutApi::class)
+private fun TaskEditorSaveActions(
+    canSave: Boolean,
+    onDismiss: () -> Unit,
+    onSave: () -> Unit,
+) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        TextButton(
+            onClick = onDismiss,
+            modifier = Modifier.minimumInteractiveComponentSize().testTag("editor_cancel_button"),
+        ) {
+            Text(stringResource(R.string.action_cancel))
+        }
+        Button(
+            onClick = onSave,
+            enabled = canSave,
+            shape = RoundedCornerShape(10.dp),
+            modifier = Modifier.minimumInteractiveComponentSize().testTag("editor_save_button"),
+        ) {
+            Text(stringResource(R.string.action_save))
+        }
+    }
+}
+
+@Composable
+@OptIn(ExperimentalMaterial3Api::class)
+private fun TaskEditorDatePicker(
+    targetDate: LocalDate?,
+    onSelectDate: (LocalDate?) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val initialMillis = targetDate?.atStartOfDay(ZoneOffset.UTC)?.toInstant()?.toEpochMilli()
+    val datePickerState = rememberDatePickerState(initialSelectedDateMillis = initialMillis)
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    onSelectDate(
+                        datePickerState.selectedDateMillis?.let { millis ->
+                            Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
+                        },
+                    )
+                    onDismiss()
+                },
+                modifier = Modifier.testTag("date_picker_confirm_button"),
+            ) {
+                Text(stringResource(R.string.target_date_picker_confirm))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.testTag("date_picker_cancel_button")) {
+                Text(stringResource(R.string.action_cancel))
+            }
+        },
+    ) {
+        DatePicker(state = datePickerState)
     }
 }
 

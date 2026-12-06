@@ -58,7 +58,7 @@ class FakeTaskRepository(
             metaSubscriptionCount++
             if (failNextMetaStream) {
                 failNextMetaStream = false
-                throw IllegalStateException("Simulated metadata stream failure")
+                error("Simulated metadata stream failure")
             }
             emitAll(
                 combine(activeMonth, lastDailyReflectionDate) { month, reflectionDate ->
@@ -73,7 +73,7 @@ class FakeTaskRepository(
     override suspend fun setLastDailyReflectionDate(date: LocalDate?) {
         if (failNextWrite) {
             failNextWrite = false
-            throw IllegalStateException("Simulated disk failure")
+            error("Simulated disk failure")
         }
         lastDailyReflectionDate.value = date
     }
@@ -82,7 +82,7 @@ class FakeTaskRepository(
         flow {
             if (failNextActiveMonthStream) {
                 failNextActiveMonthStream = false
-                throw IllegalStateException("Simulated active month stream failure")
+                error("Simulated active month stream failure")
             }
             emitAll(
                 store.map { map ->
@@ -94,7 +94,7 @@ class FakeTaskRepository(
     override suspend fun getOpenTasksBeforeMonth(beforeMonth: YearMonth): List<Task> {
         if (failNextLoad) {
             failNextLoad = false
-            throw IllegalStateException("Simulated load error")
+            error("Simulated load error")
         }
         return store.value.values.filter { it.activeMonth.isBefore(beforeMonth) && it.status == TaskStatus.OPEN }
     }
@@ -108,7 +108,7 @@ class FakeTaskRepository(
         task.toFirestoreCreateMap()
         if (failNextWrite) {
             failNextWrite = false
-            throw IllegalStateException("Simulated disk failure")
+            error("Simulated disk failure")
         }
         createTaskCalls++
         store.value = store.value + (task.id to task)
@@ -121,7 +121,7 @@ class FakeTaskRepository(
         buildFirestoreTaskUpdateMaps(existing, updated)
         if (failNextWrite) {
             failNextWrite = false
-            throw IllegalStateException("Simulated disk failure")
+            error("Simulated disk failure")
         }
         updateTaskCalls++
         store.value = store.value + (updated.id to updated)
@@ -136,7 +136,7 @@ class FakeTaskRepository(
         }
         if (failNextWrite) {
             failNextWrite = false
-            throw IllegalStateException("Simulated disk failure")
+            error("Simulated disk failure")
         }
         upsertTaskCalls++
         store.value = store.value + (task.id to task)
@@ -146,7 +146,7 @@ class FakeTaskRepository(
         requireValidFirestoreDocumentId(id)
         if (failNextWrite) {
             failNextWrite = false
-            throw IllegalStateException("Simulated disk failure")
+            error("Simulated disk failure")
         }
         store.value = store.value - id
     }
@@ -161,7 +161,7 @@ class FakeTaskRepository(
         insertedTargetTasks.forEach(Task::toFirestoreCreateMap)
         if (failNextCommit) {
             failNextCommit = false
-            throw IllegalStateException("Simulated transaction error")
+            error("Simulated transaction error")
         }
         rolloverCalls++
         val next = store.value.toMutableMap()
@@ -176,7 +176,7 @@ class FakeTaskRepository(
         flow {
             if (failNextClosedMonthsStream) {
                 failNextClosedMonthsStream = false
-                throw IllegalStateException("Simulated closed months stream failure")
+                error("Simulated closed months stream failure")
             }
             emitAll(store.map { map -> map.values.filter { it.activeMonth.isBefore(beforeMonth) } })
         }
@@ -185,7 +185,7 @@ class FakeTaskRepository(
         flow {
             if (failNextMonthDetailStream) {
                 failNextMonthDetailStream = false
-                throw IllegalStateException("Simulated archive month detail stream failure")
+                error("Simulated archive month detail stream failure")
             }
             emitAll(store.map { map -> map.values.filter { it.activeMonth == yearMonth } })
         }.onStart { activeMonthDetailSubscriptions++ }

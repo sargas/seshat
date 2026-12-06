@@ -1,5 +1,6 @@
 package net.neoturbine.seshat.ui.theme
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -13,6 +14,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.ResourceFont
 import androidx.compose.ui.text.font.createFontFamilyResolver
 import androidx.compose.ui.unit.Density
+import androidx.core.graphics.createBitmap
 import androidx.test.core.app.ApplicationProvider
 import net.neoturbine.seshat.R
 import org.junit.Assert.assertEquals
@@ -180,7 +182,7 @@ class ThemeTypographyTest {
     }
 
     private fun measureInkPixels(typeface: Typeface): Int {
-        val bitmap = Bitmap.createBitmap(RENDER_WIDTH_PX, RENDER_HEIGHT_PX, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(RENDER_WIDTH_PX, RENDER_HEIGHT_PX)
         try {
             val canvas = Canvas(bitmap)
             val paint =
@@ -198,6 +200,7 @@ class ThemeTypographyTest {
         }
     }
 
+    @SuppressLint("ResourceType")
     private fun readVariableWghtAxisRange(
         context: Context,
         @FontRes resId: Int,

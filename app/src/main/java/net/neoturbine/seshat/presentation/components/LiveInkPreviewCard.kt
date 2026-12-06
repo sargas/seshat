@@ -37,7 +37,6 @@ import net.neoturbine.seshat.ui.theme.SeshatThemeTokens
  * Stateless live ink & paper preview card rendered inside Settings to demonstrate
  * editorial vs Material You palette tokens across open, done, and crossed-out entries.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LiveInkPreviewCard(
     dynamicColorEnabled: Boolean,
@@ -82,24 +81,7 @@ fun LiveInkPreviewCard(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                itemVerticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.settings_preview_header),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = openInk,
-                )
-                Text(
-                    text = paletteLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("settings_preview_palette_label"),
-                )
-            }
+            PreviewPaletteHeader(paletteLabel, openInk, colorScheme.onSurfaceVariant)
 
             HorizontalDivider(color = colorScheme.outlineVariant, thickness = 1.dp)
 
@@ -136,6 +118,33 @@ fun LiveInkPreviewCard(
                 isOpen = false,
             )
         }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PreviewPaletteHeader(
+    paletteLabel: String,
+    openInk: Color,
+    secondaryInk: Color,
+) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = stringResource(R.string.settings_preview_header),
+            style = MaterialTheme.typography.titleMedium,
+            color = openInk,
+        )
+        Text(
+            text = paletteLabel,
+            style = MaterialTheme.typography.labelSmall,
+            color = secondaryInk,
+            modifier = Modifier.testTag("settings_preview_palette_label"),
+        )
     }
 }
 

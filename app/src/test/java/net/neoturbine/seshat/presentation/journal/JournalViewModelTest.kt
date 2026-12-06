@@ -812,7 +812,7 @@ class JournalViewModelTest {
         }
 
     private class TestDispatcherProvider(
-        private val dispatcher: CoroutineDispatcher,
+        dispatcher: CoroutineDispatcher,
     ) : DispatcherProvider {
         override val default: CoroutineDispatcher = dispatcher
     }

@@ -68,10 +68,8 @@ fun SettingsScreen(
     onSignOut: () -> Unit = {},
     onOpenPrivacyPolicy: (() -> Unit)? = null,
 ) {
-    val colorScheme = MaterialTheme.colorScheme
     val displayPrefs = uiState.displayPreferences
-    val uriHandler = LocalUriHandler.current
-    val privacyPolicyUrl = stringResource(R.string.privacy_policy_url)
+    val isLargeFont = LocalDensity.current.fontScale >= LARGE_FONT_SCALE_THRESHOLD
     var showSignOutConfirm by rememberSaveable { mutableStateOf(false) }
 
     Column(
@@ -98,224 +96,223 @@ fun SettingsScreen(
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
-            // 1. Appearance Section (per-device local preferences)
             item(key = "section_appearance") {
-                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    SettingsSectionHeading(
-                        title = stringResource(R.string.settings_section_appearance),
-                    )
-
-                    Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = colorScheme.surfaceContainerLow,
-                        border = BorderStroke(1.dp, colorScheme.outlineVariant),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(16.dp),
-                        ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text(
-                                    text = stringResource(R.string.settings_theme_label),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = colorScheme.onSurface,
-                                )
-
-                                val isLargeFont = LocalDensity.current.fontScale >= LARGE_FONT_SCALE_THRESHOLD
-                                ThemePreferenceSelector(
-                                    selectedPreference = displayPrefs.themePreference,
-                                    isLargeFont = isLargeFont,
-                                    onSelect = { option ->
-                                        onIntent(SettingsIntent.SelectThemePreference(option))
-                                    },
-                                )
-                            }
-
-                            HorizontalDivider(
-                                color = colorScheme.outlineVariant,
-                                thickness = 1.dp,
-                            )
-
-                            Row(
-                                modifier =
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .minimumInteractiveComponentSize()
-                                        .toggleable(
-                                            value = displayPrefs.dynamicColor,
-                                            role = Role.Switch,
-                                            onValueChange = { enabled ->
-                                                onIntent(SettingsIntent.SetDynamicColor(enabled))
-                                            },
-                                        ).testTag("settings_dynamic_color_row"),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.settings_dynamic_color_title),
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = colorScheme.onSurface,
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.settings_dynamic_color_subtitle),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = colorScheme.onSurfaceVariant,
-                                    )
-                                }
-
-                                Switch(
-                                    checked = displayPrefs.dynamicColor,
-                                    onCheckedChange = null,
-                                    modifier = Modifier.testTag("settings_dynamic_color_switch"),
-                                )
-                            }
-                        }
-                    }
-
-                    LiveInkPreviewCard(dynamicColorEnabled = displayPrefs.dynamicColor)
-                }
+                AppearanceSettingsSection(
+                    displayPreferences = displayPrefs,
+                    isLargeFont = isLargeFont,
+                    onIntent = onIntent,
+                )
             }
-
-            // 2. Google Account & Cloud Sync Section
             item(key = "section_durability") {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    SettingsSectionHeading(
-                        title = stringResource(R.string.settings_section_durability),
-                    )
-                    AccountSyncCard(
-                        userAccount = uiState.userAccount,
-                        isOffline = uiState.isOffline,
-                        onSignOutClick = { showSignOutConfirm = true },
-                    )
-                }
+                AccountSettingsSection(uiState = uiState, onSignOutRequest = { showSignOutConfirm = true })
             }
-
-            // 3. Editorial About Colophon
             item(key = "section_about") {
-                Column(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(top = 4.dp, bottom = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    HorizontalDivider(color = colorScheme.outlineVariant, thickness = 1.dp)
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(10.dp),
-                            color = colorScheme.surfaceContainerLow,
-                            border = BorderStroke(1.dp, colorScheme.outlineVariant),
-                        ) {
-                            SeshatTriadMark(
-                                modifier =
-                                    Modifier
-                                        .padding(7.dp)
-                                        .size(22.dp)
-                                        .testTag("settings_about_brand_mark"),
-                                primaryMarkColor = colorScheme.onSurface,
-                                accentMarkColor = colorScheme.tertiary,
-                            )
-                        }
-
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = stringResource(R.string.settings_about_version, BuildConfig.VERSION_NAME),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colorScheme.onSurfaceVariant,
-                                modifier = Modifier.testTag("settings_about_version"),
-                            )
-                            Text(
-                                text = stringResource(R.string.settings_about_note),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-
-                    TextButton(
-                        onClick = {
-                            if (onOpenPrivacyPolicy != null) {
-                                onOpenPrivacyPolicy()
-                            } else {
-                                try {
-                                    uriHandler.openUri(privacyPolicyUrl)
-                                } catch (_: IllegalArgumentException) {
-                                    // No browser available on device to handle the link.
-                                }
-                            }
-                        },
-                        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
-                        modifier =
-                            Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("settings_privacy_policy_button"),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.privacy_policy_label),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = colorScheme.primary,
-                        )
-                    }
-                }
+                AboutSettingsSection(onOpenPrivacyPolicy = onOpenPrivacyPolicy)
             }
         }
     }
 
-    if (showSignOutConfirm) {
-        AlertDialog(
-            onDismissRequest = { showSignOutConfirm = false },
-            title = {
-                Text(
-                    text = stringResource(R.string.settings_sign_out_dialog_title),
-                    style = MaterialTheme.typography.titleLarge,
-                )
-            },
-            text = {
-                Text(
-                    text = stringResource(R.string.settings_sign_out_dialog_body),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colorScheme.onSurfaceVariant,
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showSignOutConfirm = false
-                        onSignOut()
-                    },
-                    modifier =
-                        Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("settings_sign_out_confirm_button"),
-                ) {
-                    Text(
-                        text = stringResource(R.string.settings_sign_out_confirm),
-                        color = colorScheme.error,
-                    )
+    if (showSignOutConfirm) SignOutConfirmationDialog(onDismiss = { showSignOutConfirm = false }, onConfirm = onSignOut)
+}
+
+@Composable
+private fun AppearanceSettingsSection(
+    displayPreferences: net.neoturbine.seshat.domain.model.DisplayPreferences,
+    isLargeFont: Boolean,
+    onIntent: (SettingsIntent) -> Unit,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        SettingsSectionHeading(title = stringResource(R.string.settings_section_appearance))
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = colorScheme.surfaceContainerLow,
+            border = BorderStroke(1.dp, colorScheme.outlineVariant),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                ThemePreferenceSetting(displayPreferences.themePreference, isLargeFont) { preference ->
+                    onIntent(SettingsIntent.SelectThemePreference(preference))
                 }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { showSignOutConfirm = false },
-                    modifier =
-                        Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("settings_sign_out_cancel_button"),
-                ) {
-                    Text(text = stringResource(R.string.action_cancel))
+                HorizontalDivider(color = colorScheme.outlineVariant, thickness = 1.dp)
+                DynamicColorSetting(displayPreferences.dynamicColor) { enabled ->
+                    onIntent(SettingsIntent.SetDynamicColor(enabled))
                 }
-            },
-            modifier = Modifier.testTag("settings_sign_out_dialog"),
+            }
+        }
+        LiveInkPreviewCard(dynamicColorEnabled = displayPreferences.dynamicColor)
+    }
+}
+
+@Composable
+private fun ThemePreferenceSetting(
+    selectedPreference: ThemePreference,
+    isLargeFont: Boolean,
+    onSelect: (ThemePreference) -> Unit,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            text = stringResource(R.string.settings_theme_label),
+            style = MaterialTheme.typography.titleSmall,
+            color = colorScheme.onSurface,
+        )
+        ThemePreferenceSelector(selectedPreference, isLargeFont, onSelect)
+    }
+}
+
+@Composable
+private fun DynamicColorSetting(
+    enabled: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .minimumInteractiveComponentSize()
+                .toggleable(value = enabled, role = Role.Switch, onValueChange = onChange)
+                .testTag("settings_dynamic_color_row"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = stringResource(R.string.settings_dynamic_color_title),
+                style = MaterialTheme.typography.titleSmall,
+                color = colorScheme.onSurface,
+            )
+            Text(
+                text = stringResource(R.string.settings_dynamic_color_subtitle),
+                style = MaterialTheme.typography.bodySmall,
+                color = colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(checked = enabled, onCheckedChange = null, modifier = Modifier.testTag("settings_dynamic_color_switch"))
+    }
+}
+
+@Composable
+private fun AccountSettingsSection(
+    uiState: SettingsUiState,
+    onSignOutRequest: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SettingsSectionHeading(title = stringResource(R.string.settings_section_durability))
+        AccountSyncCard(
+            userAccount = uiState.userAccount,
+            isOffline = uiState.isOffline,
+            onSignOutClick = onSignOutRequest,
         )
     }
+}
+
+@Composable
+private fun AboutSettingsSection(onOpenPrivacyPolicy: (() -> Unit)?) {
+    val colorScheme = MaterialTheme.colorScheme
+    val uriHandler = LocalUriHandler.current
+    val privacyPolicyUrl = stringResource(R.string.privacy_policy_url)
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        HorizontalDivider(color = colorScheme.outlineVariant, thickness = 1.dp)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, colorScheme.outlineVariant),
+            ) {
+                SeshatTriadMark(
+                    modifier = Modifier.padding(7.dp).size(22.dp).testTag("settings_about_brand_mark"),
+                    primaryMarkColor = colorScheme.onSurface,
+                    accentMarkColor = colorScheme.tertiary,
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = stringResource(R.string.settings_about_version, BuildConfig.VERSION_NAME),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("settings_about_version"),
+                )
+                Text(
+                    text = stringResource(R.string.settings_about_note),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        TextButton(
+            onClick = { openPrivacyPolicy(uriHandler, privacyPolicyUrl, onOpenPrivacyPolicy) },
+            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
+            modifier = Modifier.minimumInteractiveComponentSize().testTag("settings_privacy_policy_button"),
+        ) {
+            Text(
+                text = stringResource(R.string.privacy_policy_label),
+                style = MaterialTheme.typography.labelLarge,
+                color = colorScheme.primary,
+            )
+        }
+    }
+}
+
+private fun openPrivacyPolicy(
+    uriHandler: androidx.compose.ui.platform.UriHandler,
+    privacyPolicyUrl: String,
+    onOpenPrivacyPolicy: (() -> Unit)?,
+) {
+    if (onOpenPrivacyPolicy != null) {
+        onOpenPrivacyPolicy()
+    } else {
+        try {
+            uriHandler.openUri(privacyPolicyUrl)
+        } catch (_: IllegalArgumentException) {
+            // No browser available on device to handle the link.
+        }
+    }
+}
+
+@Composable
+private fun SignOutConfirmationDialog(
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = stringResource(R.string.settings_sign_out_dialog_title),
+                style = MaterialTheme.typography.titleLarge,
+            )
+        },
+        text = {
+            Text(
+                text = stringResource(R.string.settings_sign_out_dialog_body),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colorScheme.onSurfaceVariant,
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onConfirm,
+                modifier = Modifier.minimumInteractiveComponentSize().testTag("settings_sign_out_confirm_button"),
+            ) {
+                Text(text = stringResource(R.string.settings_sign_out_confirm), color = colorScheme.error)
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.minimumInteractiveComponentSize().testTag("settings_sign_out_cancel_button"),
+            ) {
+                Text(text = stringResource(R.string.action_cancel))
+            }
+        },
+        modifier = Modifier.testTag("settings_sign_out_dialog"),
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -326,105 +323,119 @@ private fun ThemePreferenceSelector(
     onSelect: (ThemePreference) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val colorScheme = MaterialTheme.colorScheme
     val themeOptions =
         listOf(
-            Triple(ThemePreference.SYSTEM, R.string.settings_theme_system, "settings_theme_system"),
-            Triple(ThemePreference.LIGHT, R.string.settings_theme_light, "settings_theme_light"),
-            Triple(ThemePreference.DARK, R.string.settings_theme_dark, "settings_theme_dark"),
+            ThemeOption(ThemePreference.SYSTEM, R.string.settings_theme_system, "settings_theme_system"),
+            ThemeOption(ThemePreference.LIGHT, R.string.settings_theme_light, "settings_theme_light"),
+            ThemeOption(ThemePreference.DARK, R.string.settings_theme_dark, "settings_theme_dark"),
         )
 
     if (isLargeFont) {
-        Column(
-            modifier =
-                modifier
-                    .fillMaxWidth()
-                    .selectableGroup()
-                    .testTag("settings_theme_segmented_row"),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+        LargeFontThemeOptions(themeOptions, selectedPreference, onSelect, modifier)
+    } else {
+        SegmentedThemeOptions(themeOptions, selectedPreference, onSelect, modifier)
+    }
+}
+
+private data class ThemeOption(
+    val preference: ThemePreference,
+    val labelRes: Int,
+    val testTag: String,
+)
+
+@Composable
+private fun LargeFontThemeOptions(
+    options: List<ThemeOption>,
+    selectedPreference: ThemePreference,
+    onSelect: (ThemePreference) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier.fillMaxWidth().selectableGroup().testTag("settings_theme_segmented_row"),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        options.forEach { option ->
+            LargeFontThemeOption(
+                option = option,
+                selected = selectedPreference == option.preference,
+                onSelect = onSelect,
+            )
+        }
+    }
+}
+
+@Composable
+private fun LargeFontThemeOption(
+    option: ThemeOption,
+    selected: Boolean,
+    onSelect: (ThemePreference) -> Unit,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = if (selected) colorScheme.primaryContainer else colorScheme.surface,
+        border = BorderStroke(1.dp, colorScheme.outline),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .selectable(
+                    selected = selected,
+                    role = Role.RadioButton,
+                    onClick = { onSelect(option.preference) },
+                ).testTag(option.testTag),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            themeOptions.forEach { (option, labelRes, tag) ->
-                val selected = selectedPreference == option
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (selected) colorScheme.primaryContainer else colorScheme.surface,
-                    border = BorderStroke(1.dp, colorScheme.outline),
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .selectable(
-                                selected = selected,
-                                role = Role.RadioButton,
-                                onClick = { onSelect(option) },
-                            ).testTag(tag),
-                ) {
-                    Row(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = stringResource(labelRes),
-                            style = MaterialTheme.typography.labelLarge,
-                            color =
-                                if (selected) {
-                                    colorScheme.onPrimaryContainer
-                                } else {
-                                    colorScheme.onSurfaceVariant
-                                },
-                        )
-                        if (selected) {
-                            Icon(
-                                imageVector = Icons.Outlined.Check,
-                                contentDescription = null,
-                                tint = colorScheme.onPrimaryContainer,
-                                modifier = Modifier.size(18.dp),
-                            )
-                        }
-                    }
-                }
+            Text(
+                text = stringResource(option.labelRes),
+                style = MaterialTheme.typography.labelLarge,
+                color = if (selected) colorScheme.onPrimaryContainer else colorScheme.onSurfaceVariant,
+            )
+            if (selected) {
+                Icon(
+                    imageVector = Icons.Outlined.Check,
+                    contentDescription = null,
+                    tint = colorScheme.onPrimaryContainer,
+                    modifier = Modifier.size(18.dp),
+                )
             }
         }
-    } else {
-        SingleChoiceSegmentedButtonRow(
-            modifier =
-                modifier
-                    .fillMaxWidth()
-                    .testTag("settings_theme_segmented_row"),
-        ) {
-            themeOptions.forEachIndexed { index, (option, labelRes, tag) ->
-                val selected = selectedPreference == option
-                SegmentedButton(
-                    selected = selected,
-                    onClick = { onSelect(option) },
-                    shape =
-                        SegmentedButtonDefaults.itemShape(
-                            index = index,
-                            count = themeOptions.size,
-                        ),
-                    colors =
-                        SegmentedButtonDefaults.colors(
-                            activeContainerColor = colorScheme.primaryContainer,
-                            activeContentColor = colorScheme.onPrimaryContainer,
-                            activeBorderColor = colorScheme.outline,
-                            inactiveContainerColor = colorScheme.surface,
-                            inactiveContentColor = colorScheme.onSurfaceVariant,
-                            inactiveBorderColor = colorScheme.outline,
-                        ),
-                    modifier =
-                        Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag(tag),
-                ) {
-                    Text(
-                        text = stringResource(labelRes),
-                        style = MaterialTheme.typography.labelLarge,
-                    )
-                }
+    }
+}
+
+@Composable
+private fun SegmentedThemeOptions(
+    options: List<ThemeOption>,
+    selectedPreference: ThemePreference,
+    onSelect: (ThemePreference) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    SingleChoiceSegmentedButtonRow(
+        modifier = modifier.fillMaxWidth().testTag("settings_theme_segmented_row"),
+    ) {
+        options.forEachIndexed { index, option ->
+            val selected = selectedPreference == option.preference
+            SegmentedButton(
+                selected = selected,
+                onClick = { onSelect(option.preference) },
+                shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
+                colors =
+                    SegmentedButtonDefaults.colors(
+                        activeContainerColor = colorScheme.primaryContainer,
+                        activeContentColor = colorScheme.onPrimaryContainer,
+                        activeBorderColor = colorScheme.outline,
+                        inactiveContainerColor = colorScheme.surface,
+                        inactiveContentColor = colorScheme.onSurfaceVariant,
+                        inactiveBorderColor = colorScheme.outline,
+                    ),
+                modifier = Modifier.minimumInteractiveComponentSize().testTag(option.testTag),
+            ) {
+                Text(text = stringResource(option.labelRes), style = MaterialTheme.typography.labelLarge)
             }
         }
     }

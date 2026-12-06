@@ -26,9 +26,9 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
 import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import net.neoturbine.seshat.domain.model.DisplayPreferences
 import net.neoturbine.seshat.domain.model.MonthFeed
 import net.neoturbine.seshat.domain.model.Task
@@ -134,7 +134,7 @@ class SeshatUiRobolectricTest {
 
         val dispatchers =
             object : DispatcherProvider {
-                override val default: CoroutineDispatcher = Dispatchers.Unconfined
+                override val default: CoroutineDispatcher = UnconfinedTestDispatcher()
             }
 
         val journalViewModel =

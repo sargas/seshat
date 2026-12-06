@@ -45,10 +45,8 @@ fun ArchiveMonthScreen(
     hasLoadError: Boolean = false,
     onRetry: () -> Unit = {},
 ) {
-    val colorScheme = MaterialTheme.colorScheme
     val locale = LocalLocale.current.platformLocale
     val monthTitle = remember(yearMonth, locale) { formatMonthHeader(yearMonth) }
-
     Column(
         modifier =
             modifier
@@ -56,116 +54,124 @@ fun ArchiveMonthScreen(
                 .widthIn(max = 640.dp)
                 .testTag("archive_month_screen"),
     ) {
-        EditorialTopBar(
-            title = monthTitle,
-            onNavigateBack = onNavigateBack,
-            backContentDescription = stringResource(R.string.archive_back_cd),
-            backButtonTestTag = "archive_detail_back_button",
-            titleTestTag = "archive_detail_month_header",
-            trailingContent = {
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = colorScheme.surfaceContainerLow,
-                ) {
-                    Text(
-                        text = stringResource(R.string.archive_month_read_only_badge),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                    )
-                }
-            },
+        ArchiveMonthTopBar(monthTitle = monthTitle, onNavigateBack = onNavigateBack)
+        ArchiveMonthBody(
+            monthTitle = monthTitle,
+            detail = detail,
+            isLoading = isLoading,
+            hasLoadError = hasLoadError,
+            onRetry = onRetry,
         )
+    }
+}
 
-        when {
-            hasLoadError -> {
-                LoadErrorState(
-                    title = stringResource(R.string.archive_month_error_load_title, monthTitle),
-                    body = stringResource(R.string.archive_month_error_load_body),
-                    onRetry = onRetry,
-                    modifier = Modifier.testTag("archive_month_load_error_state"),
-                    retryButtonTestTag = "archive_month_retry_button",
+@Composable
+private fun ArchiveMonthTopBar(
+    monthTitle: String,
+    onNavigateBack: () -> Unit,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    EditorialTopBar(
+        title = monthTitle,
+        onNavigateBack = onNavigateBack,
+        backContentDescription = stringResource(R.string.archive_back_cd),
+        backButtonTestTag = "archive_detail_back_button",
+        titleTestTag = "archive_detail_month_header",
+        trailingContent = {
+            Surface(shape = RoundedCornerShape(999.dp), color = colorScheme.surfaceContainerLow) {
+                Text(
+                    text = stringResource(R.string.archive_month_read_only_badge),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                 )
             }
+        },
+    )
+}
 
-            isLoading || detail == null -> {
-                val loadingCd = stringResource(R.string.loading_archive_month_cd, monthTitle)
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    CircularProgressIndicator(
-                        color = colorScheme.primary,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.semantics { contentDescription = loadingCd },
-                    )
-                }
-            }
+@Composable
+private fun ArchiveMonthBody(
+    monthTitle: String,
+    detail: ArchivedMonthDetail?,
+    isLoading: Boolean,
+    hasLoadError: Boolean,
+    onRetry: () -> Unit,
+) {
+    when {
+        hasLoadError -> {
+            LoadErrorState(
+                title = stringResource(R.string.archive_month_error_load_title, monthTitle),
+                body = stringResource(R.string.archive_month_error_load_body),
+                onRetry = onRetry,
+                modifier = Modifier.testTag("archive_month_load_error_state"),
+                retryButtonTestTag = "archive_month_retry_button",
+            )
+        }
 
-            detail.isEmpty -> {
-                EmptyJournalState(
-                    title = stringResource(R.string.archive_month_empty_title),
-                    body = stringResource(R.string.archive_month_empty_body, monthTitle),
-                    modifier = Modifier.testTag("archive_month_empty_state"),
+        isLoading || detail == null -> {
+            ArchiveMonthLoading(monthTitle)
+        }
+
+        detail.isEmpty -> {
+            EmptyJournalState(
+                title = stringResource(R.string.archive_month_empty_title),
+                body = stringResource(R.string.archive_month_empty_body, monthTitle),
+                modifier = Modifier.testTag("archive_month_empty_state"),
+            )
+        }
+
+        else -> {
+            ArchiveMonthTaskList(detail)
+        }
+    }
+}
+
+@Composable
+private fun ArchiveMonthLoading(monthTitle: String) {
+    val colorScheme = MaterialTheme.colorScheme
+    val loadingCd = stringResource(R.string.loading_archive_month_cd, monthTitle)
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        CircularProgressIndicator(
+            color = colorScheme.primary,
+            strokeWidth = 2.dp,
+            modifier = Modifier.semantics { contentDescription = loadingCd },
+        )
+    }
+}
+
+@Composable
+private fun ArchiveMonthTaskList(detail: ArchivedMonthDetail) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().testTag("archive_month_task_list"),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
+    ) {
+        if (detail.monthlySpread.isNotEmpty()) {
+            item(key = "archive_spread_header", contentType = "spread_header") {
+                MonthlySpreadHeader(
+                    modifier = Modifier.padding(horizontal = 4.dp).testTag("archive_monthly_spread_header"),
                 )
             }
+            items(
+                items = detail.monthlySpread,
+                key = { task -> "archive_spread_${task.id}" },
+                contentType = { "archive_task" },
+            ) { task -> ArchiveTaskRow(task = task) }
+        }
 
-            else -> {
-                LazyColumn(
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
-                            .testTag("archive_month_task_list"),
-                    contentPadding =
-                        PaddingValues(
-                            start = 16.dp,
-                            end = 16.dp,
-                            top = 4.dp,
-                            bottom = 32.dp,
-                        ),
-                ) {
-                    if (detail.monthlySpread.isNotEmpty()) {
-                        item(
-                            key = "archive_spread_header",
-                            contentType = "spread_header",
-                        ) {
-                            MonthlySpreadHeader(
-                                modifier =
-                                    Modifier
-                                        .padding(horizontal = 4.dp)
-                                        .testTag("archive_monthly_spread_header"),
-                            )
-                        }
-                        items(
-                            items = detail.monthlySpread,
-                            key = { task -> "archive_spread_${task.id}" },
-                            contentType = { "archive_task" },
-                        ) { task ->
-                            ArchiveTaskRow(task = task)
-                        }
-                    }
-
-                    detail.dailyLogs.forEach { section ->
-                        item(
-                            key = "archive_date_${section.date}",
-                            contentType = "date_header",
-                        ) {
-                            DailyLogDateHeader(
-                                date = section.date,
-                                today = LocalDate.MIN,
-                                modifier = Modifier.padding(horizontal = 4.dp),
-                            )
-                        }
-                        items(
-                            items = section.tasks,
-                            key = { task -> "archive_task_${task.id}" },
-                            contentType = { "archive_task" },
-                        ) { task ->
-                            ArchiveTaskRow(task = task)
-                        }
-                    }
-                }
+        detail.dailyLogs.forEach { section ->
+            item(key = "archive_date_${section.date}", contentType = "date_header") {
+                DailyLogDateHeader(
+                    date = section.date,
+                    today = LocalDate.MIN,
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                )
             }
+            items(
+                items = section.tasks,
+                key = { task -> "archive_task_${task.id}" },
+                contentType = { "archive_task" },
+            ) { task -> ArchiveTaskRow(task = task) }
         }
     }
 }

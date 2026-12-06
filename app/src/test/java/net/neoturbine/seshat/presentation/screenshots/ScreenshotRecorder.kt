@@ -13,6 +13,10 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.onRoot
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.withTranslation
+import androidx.core.view.GravityCompat
+import androidx.core.view.isVisible
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import org.junit.Assert.assertTrue
 import org.robolectric.Shadows
@@ -141,14 +145,14 @@ object ScreenshotRecorder {
             val globalViews =
                 runCatching { WindowInspector.getGlobalWindowViews() }
                     .getOrDefault(emptyList())
-                    .filter { it.visibility == View.VISIBLE && it.width > 0 && it.height > 0 }
+                    .filter { it.isVisible && it.width > 0 && it.height > 0 }
 
             val viewsToDraw = if (globalViews.isEmpty()) listOf(decorView) else globalViews
 
             val baseLocation = IntArray(2)
             decorView.getLocationOnScreen(baseLocation)
 
-            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            val bitmap = createBitmap(width, height)
             val canvas = Canvas(bitmap)
 
             viewsToDraw.forEachIndexed { index, windowView ->
@@ -177,12 +181,41 @@ object ScreenshotRecorder {
                 if (index > 0 && lp != null && dx == 0f && dy == 0f &&
                     (windowView.width < width || windowView.height < height)
                 ) {
-                    val hGravity = lp.gravity and Gravity.HORIZONTAL_GRAVITY_MASK
+                    val layoutDirection = decorView.layoutDirection
+                    val hGravity =
+                        GravityCompat.getAbsoluteGravity(lp.gravity, layoutDirection) and
+                            Gravity.HORIZONTAL_GRAVITY_MASK
                     val vGravity = lp.gravity and Gravity.VERTICAL_GRAVITY_MASK
+                    val endGravity =
+                        GravityCompat.getAbsoluteGravity(GravityCompat.END, layoutDirection) and
+                            Gravity.HORIZONTAL_GRAVITY_MASK
+                    val startGravity =
+                        GravityCompat.getAbsoluteGravity(GravityCompat.START, layoutDirection) and
+                            Gravity.HORIZONTAL_GRAVITY_MASK
                     dx = when (hGravity) {
-                        Gravity.RIGHT, Gravity.END -> (width - windowView.width).toFloat()
-                        Gravity.LEFT, Gravity.START -> 0f
-                        else -> (width - windowView.width) / 2f
+                        endGravity -> {
+                            if (layoutDirection ==
+                                View.LAYOUT_DIRECTION_RTL
+                            ) {
+                                0f
+                            } else {
+                                (width - windowView.width).toFloat()
+                            }
+                        }
+
+                        startGravity -> {
+                            if (layoutDirection ==
+                                View.LAYOUT_DIRECTION_RTL
+                            ) {
+                                (width - windowView.width).toFloat()
+                            } else {
+                                0f
+                            }
+                        }
+
+                        else -> {
+                            (width - windowView.width) / 2f
+                        }
                     } + lp.x
                     dy = when (vGravity) {
                         Gravity.BOTTOM -> (height - windowView.height).toFloat()
@@ -191,10 +224,7 @@ object ScreenshotRecorder {
                     } + lp.y
                 }
 
-                canvas.save()
-                canvas.translate(dx, dy)
-                windowView.draw(canvas)
-                canvas.restore()
+                canvas.withTranslation(dx, dy) { windowView.draw(this) }
             }
 
             result = bitmap

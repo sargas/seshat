@@ -65,268 +65,323 @@ fun TaskRow(
     modifier: Modifier = Modifier,
 ) {
     var menuExpanded by remember(task.id) { mutableStateOf(false) }
-
     val colorScheme = MaterialTheme.colorScheme
     val extendedColors = SeshatThemeTokens.extendedColors
-    val resolvedColor = extendedColors.resolvedInk
-
     val inkColor by animateColorAsState(
-        targetValue = if (task.isOpen) colorScheme.onSurface else resolvedColor,
+        targetValue = if (task.isOpen) colorScheme.onSurface else extendedColors.resolvedInk,
         animationSpec = spring(stiffness = 500f),
         label = "task_ink_color",
     )
-
-    val glyphContentDescription =
-        when (task.status) {
-            TaskStatus.OPEN -> {
-                stringResource(R.string.task_mark_done_cd, task.title)
-            }
-
-            TaskStatus.DONE -> {
-                stringResource(R.string.task_reopen_cd, task.title)
-            }
-
-            TaskStatus.CROSSED_OUT, TaskStatus.MIGRATED -> {
-                stringResource(R.string.task_crossed_out_cd, task.title)
-            }
-        }
-
-    val isToggleable = task.status == TaskStatus.OPEN || task.status == TaskStatus.DONE
+    val labels = taskRowAccessibilityLabels(task)
+    val isToggleable = task.status.isToggleable()
     val isCrossedOut = task.status == TaskStatus.CROSSED_OUT
-    val taskStateDescription =
-        when (task.status) {
-            TaskStatus.OPEN -> stringResource(R.string.task_state_open)
-            TaskStatus.DONE -> stringResource(R.string.task_state_done)
-            TaskStatus.CROSSED_OUT, TaskStatus.MIGRATED -> stringResource(R.string.task_state_crossed_out)
-        }
-    val editActionLabel = stringResource(R.string.action_edit)
-    val moreOptionsLabel = stringResource(R.string.task_action_more_options)
-    val toggleActionLabel =
-        stringResource(
-            if (task.status == TaskStatus.DONE) R.string.task_action_reopen else R.string.task_action_mark_done,
-        )
-    val crossOutActionLabel =
-        stringResource(
-            if (isCrossedOut) R.string.action_restore else R.string.action_cross_out,
-        )
-    val deleteActionLabel = stringResource(R.string.action_delete)
-
-    val rowCustomActions =
-        buildList {
-            if (isToggleable) {
-                add(
-                    CustomAccessibilityAction(label = toggleActionLabel) {
-                        onToggleComplete()
-                        true
-                    },
-                )
-            }
-            add(
-                CustomAccessibilityAction(label = crossOutActionLabel) {
-                    onToggleCrossOut()
-                    true
-                },
-            )
-            add(
-                CustomAccessibilityAction(label = deleteActionLabel) {
-                    onDelete()
-                    true
-                },
-            )
-        }
-
-    val textDecoration =
-        if (task.isResolved) {
-            TextDecoration.LineThrough
-        } else {
-            TextDecoration.None
-        }
+    val rowCustomActions = taskRowCustomActions(isToggleable, labels, onToggleComplete, onToggleCrossOut, onDelete)
 
     Row(
         modifier =
             modifier
                 .fillMaxWidth()
                 .combinedClickable(
-                    onClickLabel = editActionLabel,
+                    onClickLabel = labels.editActionLabel,
                     onClick = onEditClick,
-                    onLongClickLabel = moreOptionsLabel,
+                    onLongClickLabel = labels.moreOptionsLabel,
                     onLongClick = { menuExpanded = true },
                 ).semantics {
-                    stateDescription = taskStateDescription
+                    stateDescription = labels.taskStateDescription
                     customActions = rowCustomActions
                 }.padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 2.dp)
                 .testTag("task_row_${task.id}"),
         verticalAlignment = Alignment.Top,
     ) {
-        // Dedicated 48dp bullet glyph touch target
-        IconButton(
-            onClick = {
-                if (isCrossedOut) {
-                    menuExpanded = true
-                } else {
-                    onToggleComplete()
-                }
+        TaskGlyphButton(
+            task = task,
+            isToggleable = isToggleable,
+            labels = labels,
+            inkColor = inkColor,
+            onToggleComplete = onToggleComplete,
+            onShowMenu = { menuExpanded = true },
+        )
+        TaskDetails(
+            task = task,
+            today = today,
+            inkColor = inkColor,
+            modifier = Modifier.weight(1f),
+        )
+        TaskActionsMenu(
+            task = task,
+            expanded = menuExpanded,
+            isCrossedOut = isCrossedOut,
+            onExpandedChange = { menuExpanded = it },
+            onEdit = { onEditClick() },
+            onToggleCrossOut = onToggleCrossOut,
+            onDelete = onDelete,
+        )
+    }
+}
+
+private data class TaskRowAccessibilityLabels(
+    val glyphContentDescription: String,
+    val taskStateDescription: String,
+    val editActionLabel: String,
+    val moreOptionsLabel: String,
+    val toggleActionLabel: String,
+    val crossOutActionLabel: String,
+    val deleteActionLabel: String,
+)
+
+@Composable
+private fun taskRowAccessibilityLabels(task: Task): TaskRowAccessibilityLabels {
+    val isCrossedOut = task.status == TaskStatus.CROSSED_OUT
+    return TaskRowAccessibilityLabels(
+        glyphContentDescription =
+            when (task.status) {
+                TaskStatus.OPEN -> stringResource(R.string.task_mark_done_cd, task.title)
+                TaskStatus.DONE -> stringResource(R.string.task_reopen_cd, task.title)
+                TaskStatus.CROSSED_OUT, TaskStatus.MIGRATED -> stringResource(R.string.task_crossed_out_cd, task.title)
             },
-            modifier =
-                Modifier
-                    .minimumInteractiveComponentSize()
-                    .semantics {
-                        contentDescription = glyphContentDescription
-                        stateDescription = taskStateDescription
-                        if (isToggleable) {
-                            role = Role.Checkbox
-                            toggleableState =
-                                if (task.status == TaskStatus.DONE) {
-                                    ToggleableState.On
-                                } else {
-                                    ToggleableState.Off
-                                }
-                        } else {
-                            role = Role.Button
-                        }
-                    }.testTag("task_glyph_${task.id}"),
-        ) {
-            TaskBulletGlyph(
-                status = task.status,
-                color = inkColor,
-                modifier = Modifier.clearAndSetSemantics {},
+        taskStateDescription =
+            when (task.status) {
+                TaskStatus.OPEN -> stringResource(R.string.task_state_open)
+                TaskStatus.DONE -> stringResource(R.string.task_state_done)
+                TaskStatus.CROSSED_OUT, TaskStatus.MIGRATED -> stringResource(R.string.task_state_crossed_out)
+            },
+        editActionLabel = stringResource(R.string.action_edit),
+        moreOptionsLabel = stringResource(R.string.task_action_more_options),
+        toggleActionLabel =
+            stringResource(
+                if (task.status == TaskStatus.DONE) R.string.task_action_reopen else R.string.task_action_mark_done,
+            ),
+        crossOutActionLabel =
+            stringResource(
+                if (isCrossedOut) R.string.action_restore else R.string.action_cross_out,
+            ),
+        deleteActionLabel = stringResource(R.string.action_delete),
+    )
+}
+
+private fun TaskStatus.isToggleable(): Boolean = this == TaskStatus.OPEN || this == TaskStatus.DONE
+
+private fun taskRowCustomActions(
+    isToggleable: Boolean,
+    labels: TaskRowAccessibilityLabels,
+    onToggleComplete: () -> Unit,
+    onToggleCrossOut: () -> Unit,
+    onDelete: () -> Unit,
+): List<CustomAccessibilityAction> =
+    buildList {
+        if (isToggleable) {
+            add(
+                CustomAccessibilityAction(label = labels.toggleActionLabel) {
+                    onToggleComplete()
+                    true
+                },
             )
         }
+        add(
+            CustomAccessibilityAction(label = labels.crossOutActionLabel) {
+                onToggleCrossOut()
+                true
+            },
+        )
+        add(
+            CustomAccessibilityAction(label = labels.deleteActionLabel) {
+                onDelete()
+                true
+            },
+        )
+    }
 
-        Column(
-            modifier =
-                Modifier
-                    .weight(1f)
-                    .padding(top = 12.dp, bottom = 10.dp, end = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Text(
-                text = task.title,
-                style =
-                    MaterialTheme.typography.bodyLarge.copy(
-                        fontWeight = if (task.isOpen) FontWeight.Medium else FontWeight.Normal,
-                        textDecoration = textDecoration,
-                    ),
-                color = inkColor,
-                modifier = Modifier.testTag("task_title_${task.id}"),
-            )
+@Composable
+private fun TaskGlyphButton(
+    task: Task,
+    isToggleable: Boolean,
+    labels: TaskRowAccessibilityLabels,
+    inkColor: androidx.compose.ui.graphics.Color,
+    onToggleComplete: () -> Unit,
+    onShowMenu: () -> Unit,
+) {
+    IconButton(
+        onClick = {
+            if (task.status == TaskStatus.CROSSED_OUT) onShowMenu() else onToggleComplete()
+        },
+        modifier =
+            Modifier
+                .minimumInteractiveComponentSize()
+                .semantics {
+                    contentDescription = labels.glyphContentDescription
+                    stateDescription = labels.taskStateDescription
+                    if (isToggleable) {
+                        role = Role.Checkbox
+                        toggleableState =
+                            if (task.status == TaskStatus.DONE) ToggleableState.On else ToggleableState.Off
+                    } else {
+                        role = Role.Button
+                    }
+                }.testTag("task_glyph_${task.id}"),
+    ) {
+        TaskBulletGlyph(
+            status = task.status,
+            color = inkColor,
+            modifier = Modifier.clearAndSetSemantics {},
+        )
+    }
+}
 
-            val hasMetadata = task.targetDate != null || task.carryoverCount >= 1
-            if (hasMetadata) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    task.targetDate?.let { targetDate ->
-                        TargetDatePill(
-                            targetDate = targetDate,
-                            today = today,
-                            isResolved = task.isResolved,
-                            modifier = Modifier.testTag("target_date_pill_${task.id}"),
-                        )
-                    }
-                    if (task.carryoverCount >= 1) {
-                        CarryoverPill(
-                            carryoverCount = task.carryoverCount,
-                            isResolved = task.isResolved,
-                        )
-                    }
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TaskDetails(
+    task: Task,
+    today: LocalDate,
+    inkColor: androidx.compose.ui.graphics.Color,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier.padding(top = 12.dp, bottom = 10.dp, end = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            text = task.title,
+            style =
+                MaterialTheme.typography.bodyLarge.copy(
+                    fontWeight = if (task.isOpen) FontWeight.Medium else FontWeight.Normal,
+                    textDecoration = if (task.isResolved) TextDecoration.LineThrough else TextDecoration.None,
+                ),
+            color = inkColor,
+            modifier = Modifier.testTag("task_title_${task.id}"),
+        )
+        if (task.targetDate != null || task.carryoverCount >= 1) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                task.targetDate?.let { targetDate ->
+                    TargetDatePill(
+                        targetDate = targetDate,
+                        today = today,
+                        isResolved = task.isResolved,
+                        modifier = Modifier.testTag("target_date_pill_${task.id}"),
+                    )
                 }
-            }
-        }
-
-        Box {
-            IconButton(
-                onClick = { menuExpanded = true },
-                modifier =
-                    Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("task_menu_${task.id}"),
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.MoreVert,
-                    contentDescription = stringResource(R.string.task_more_actions_cd, task.title),
-                    tint =
-                        if (task.isOpen) {
-                            extendedColors.mutedActionIcon
-                        } else {
-                            extendedColors.resolvedInk
-                        },
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-
-            DropdownMenu(
-                expanded = menuExpanded,
-                onDismissRequest = { menuExpanded = false },
-            ) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.action_edit)) },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Outlined.Edit,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    },
-                    onClick = {
-                        menuExpanded = false
-                        onEditClick()
-                    },
-                    modifier = Modifier.testTag("menu_edit_${task.id}"),
-                )
-
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            stringResource(
-                                if (isCrossedOut) R.string.action_restore else R.string.action_cross_out,
-                            ),
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector =
-                                ImageVector.vectorResource(
-                                    if (isCrossedOut) {
-                                        R.drawable.ic_undo
-                                    } else {
-                                        R.drawable.ic_strikethrough
-                                    },
-                                ),
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    },
-                    onClick = {
-                        menuExpanded = false
-                        onToggleCrossOut()
-                    },
-                    modifier = Modifier.testTag("menu_cross_out_${task.id}"),
-                )
-
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            text = stringResource(R.string.action_delete),
-                            color = colorScheme.error,
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = ImageVector.vectorResource(R.drawable.ic_delete_outline),
-                            contentDescription = null,
-                            tint = colorScheme.error,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    },
-                    onClick = {
-                        menuExpanded = false
-                        onDelete()
-                    },
-                    modifier = Modifier.testTag("menu_delete_${task.id}"),
-                )
+                if (task.carryoverCount >= 1) {
+                    CarryoverPill(carryoverCount = task.carryoverCount, isResolved = task.isResolved)
+                }
             }
         }
     }
+}
+
+@Composable
+private fun TaskActionsMenu(
+    task: Task,
+    expanded: Boolean,
+    isCrossedOut: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+    onEdit: () -> Unit,
+    onToggleCrossOut: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    Box {
+        TaskMenuButton(task = task, onClick = { onExpandedChange(true) })
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { onExpandedChange(false) },
+        ) {
+            TaskEditMenuItem(task.id, onClick = {
+                onExpandedChange(false)
+                onEdit()
+            })
+            TaskCrossOutMenuItem(
+                taskId = task.id,
+                isCrossedOut = isCrossedOut,
+                onClick = {
+                    onExpandedChange(false)
+                    onToggleCrossOut()
+                },
+            )
+            TaskDeleteMenuItem(taskId = task.id, onClick = {
+                onExpandedChange(false)
+                onDelete()
+            })
+        }
+    }
+}
+
+@Composable
+private fun TaskMenuButton(
+    task: Task,
+    onClick: () -> Unit,
+) {
+    val extendedColors = SeshatThemeTokens.extendedColors
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier.minimumInteractiveComponentSize().testTag("task_menu_${task.id}"),
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.MoreVert,
+            contentDescription = stringResource(R.string.task_more_actions_cd, task.title),
+            tint = if (task.isOpen) extendedColors.mutedActionIcon else extendedColors.resolvedInk,
+            modifier = Modifier.size(18.dp),
+        )
+    }
+}
+
+@Composable
+private fun TaskEditMenuItem(
+    taskId: String,
+    onClick: () -> Unit,
+) {
+    DropdownMenuItem(
+        text = { Text(stringResource(R.string.action_edit)) },
+        leadingIcon = {
+            Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+        },
+        onClick = onClick,
+        modifier = Modifier.testTag("menu_edit_$taskId"),
+    )
+}
+
+@Composable
+private fun TaskCrossOutMenuItem(
+    taskId: String,
+    isCrossedOut: Boolean,
+    onClick: () -> Unit,
+) {
+    DropdownMenuItem(
+        text = {
+            Text(stringResource(if (isCrossedOut) R.string.action_restore else R.string.action_cross_out))
+        },
+        leadingIcon = {
+            Icon(
+                imageVector =
+                    ImageVector.vectorResource(
+                        if (isCrossedOut) R.drawable.ic_undo else R.drawable.ic_strikethrough,
+                    ),
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+        },
+        onClick = onClick,
+        modifier = Modifier.testTag("menu_cross_out_$taskId"),
+    )
+}
+
+@Composable
+private fun TaskDeleteMenuItem(
+    taskId: String,
+    onClick: () -> Unit,
+) {
+    val error = MaterialTheme.colorScheme.error
+    DropdownMenuItem(
+        text = { Text(text = stringResource(R.string.action_delete), color = error) },
+        leadingIcon = {
+            Icon(
+                imageVector = ImageVector.vectorResource(R.drawable.ic_delete_outline),
+                contentDescription = null,
+                tint = error,
+                modifier = Modifier.size(18.dp),
+            )
+        },
+        onClick = onClick,
+        modifier = Modifier.testTag("menu_delete_$taskId"),
+    )
 }
