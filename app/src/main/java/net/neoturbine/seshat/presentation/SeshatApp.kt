@@ -62,6 +62,7 @@ fun SeshatApp(
     JournalClockRefreshEffect(refreshClock)
 
     val navigationActions = rememberSeshatNavigationActions(navController)
+    DismissSnackbarOnNavigationEffect(navController, snackbarHostState)
     JournalEffectsHost(viewModel.effects, snackbarHostState, navigationActions.navigateToFeedTab, onJournalIntent)
     val navigationContent =
         JournalNavigationContent(

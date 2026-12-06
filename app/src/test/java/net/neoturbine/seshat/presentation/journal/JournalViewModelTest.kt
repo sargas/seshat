@@ -1,5 +1,7 @@
 package net.neoturbine.seshat.presentation.journal
 
+import androidx.lifecycle.SavedStateHandle
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -18,6 +20,7 @@ import net.neoturbine.seshat.domain.model.RolloverDraftEntry
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.port.DispatcherProvider
+import net.neoturbine.seshat.domain.port.TaskRepository
 import net.neoturbine.seshat.domain.usecase.BuildMonthFeedUseCase
 import net.neoturbine.seshat.testutil.FakeClockProvider
 import net.neoturbine.seshat.testutil.FakeRolloverDraftRepository
@@ -559,9 +562,19 @@ class JournalViewModelTest {
             advanceUntilIdle()
             assertEquals(1, fakeTaskRepo.metaSubscriptionCount)
 
-            // Task Undo uses upsertTask
+            // Status-toggle Undo uses partial updateTask (0 upserts) and preserves the edited title
             val toggleUndo = effects.filterIsInstance<JournalEffect.ShowUndoSnackbar>().first().undoAction
             viewModel.onIntent(JournalIntent.PerformUndo(toggleUndo))
+            advanceUntilIdle()
+            assertEquals(3, fakeTaskRepo.updateTaskCalls)
+            assertEquals(0, fakeTaskRepo.upsertTaskCalls)
+            assertEquals("Draft Q4 roadmap v2", fakeTaskRepo.getTaskById("task-1")?.title)
+
+            // Delete Undo uses upsertTask to recreate the deleted task
+            viewModel.onIntent(JournalIntent.DeleteTask("task-1"))
+            advanceUntilIdle()
+            val deleteUndo = effects.filterIsInstance<JournalEffect.ShowUndoSnackbar>().last().undoAction
+            viewModel.onIntent(JournalIntent.PerformUndo(deleteUndo))
             advanceUntilIdle()
             assertEquals(1, fakeTaskRepo.upsertTaskCalls)
             assertEquals(1, fakeTaskRepo.metaSubscriptionCount)
@@ -809,6 +822,238 @@ class JournalViewModelTest {
 
             assertFalse(vm.uiState.value.hasLoadError)
             assertEquals(1, vm.uiState.value.feed.openTaskCount)
+        }
+
+    @Test
+    fun `editingTaskId persists in SavedStateHandle and restores across ViewModel recreation`() =
+        runTest {
+            val savedStateHandle = SavedStateHandle()
+            val vm1 =
+                JournalViewModel(
+                    taskRepository = fakeTaskRepo,
+                    buildMonthFeedUseCase = BuildMonthFeedUseCase(),
+                    clockProvider = fakeClock,
+                    idGenerator = { "task-1" },
+                    dispatcherProvider = TestDispatcherProvider(testDispatcher),
+                    savedStateHandle = savedStateHandle,
+                )
+            val collectJob1 = backgroundScope.launch { vm1.uiState.collect {} }
+            val editJob1 = backgroundScope.launch { vm1.editingTask.collect {} }
+            advanceUntilIdle()
+
+            vm1.onIntent(JournalIntent.CaptureTextChanged("Check passport expiry"))
+            vm1.onIntent(JournalIntent.SubmitCapture)
+            advanceUntilIdle()
+
+            vm1.onIntent(JournalIntent.OpenTaskEditor("task-1"))
+            advanceUntilIdle()
+
+            assertEquals("task-1", savedStateHandle.get<String>(JournalViewModel.KEY_EDITING_TASK_ID))
+            assertEquals("task-1", vm1.editingTask.value?.id)
+
+            // Simulate process death & recreation with a restored SavedStateHandle copy
+            collectJob1.cancel()
+            editJob1.cancel()
+            val restoredHandle =
+                SavedStateHandle(
+                    mapOf(
+                        JournalViewModel.KEY_EDITING_TASK_ID to
+                            savedStateHandle.get<String>(JournalViewModel.KEY_EDITING_TASK_ID),
+                    ),
+                )
+            val vm2 =
+                JournalViewModel(
+                    taskRepository = fakeTaskRepo,
+                    buildMonthFeedUseCase = BuildMonthFeedUseCase(),
+                    clockProvider = fakeClock,
+                    dispatcherProvider = TestDispatcherProvider(testDispatcher),
+                    savedStateHandle = restoredHandle,
+                )
+            backgroundScope.launch { vm2.uiState.collect {} }
+            backgroundScope.launch { vm2.editingTask.collect {} }
+            advanceUntilIdle()
+
+            assertEquals(
+                "task-1",
+                vm2.uiState.value.editingTask
+                    ?.id,
+            )
+            assertEquals("task-1", vm2.editingTask.value?.id)
+
+            vm2.onIntent(JournalIntent.DismissTaskEditor)
+            advanceUntilIdle()
+            assertNull(restoredHandle.get<String>(JournalViewModel.KEY_EDITING_TASK_ID))
+            assertNull(vm2.editingTask.value)
+        }
+
+    @Test
+    fun `partial undo of status toggle preserves subsequent title and target date edits`() =
+        runTest {
+            collectUiState()
+            val effects = mutableListOf<JournalEffect>()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                viewModel.effects.collect { effects += it }
+            }
+            advanceUntilIdle()
+
+            viewModel.onIntent(JournalIntent.CaptureTextChanged("Buy milk"))
+            viewModel.onIntent(JournalIntent.SubmitCapture)
+            advanceUntilIdle()
+
+            // Toggle done -> emits partial RevertTaskStatus undo action
+            viewModel.onIntent(JournalIntent.ToggleTaskDone("task-1"))
+            advanceUntilIdle()
+            val undoAction = (effects.last() as JournalEffect.ShowUndoSnackbar).undoAction
+            assertTrue(undoAction is UndoAction.RevertTaskStatus)
+
+            // User edits title & target date while the Undo snackbar is still visible
+            val newTarget = LocalDate.of(2026, 12, 10)
+            viewModel.onIntent(
+                JournalIntent.SaveTaskEdits(
+                    taskId = "task-1",
+                    newTitle = "Buy oat milk",
+                    targetDate = newTarget,
+                ),
+            )
+            advanceUntilIdle()
+
+            // Tapping Undo reverts status/resolvedAt without clobbering the new title or target date
+            val updateCallsBeforeUndo = fakeTaskRepo.updateTaskCalls
+            val upsertCallsBeforeUndo = fakeTaskRepo.upsertTaskCalls
+            viewModel.onIntent(JournalIntent.PerformUndo(undoAction))
+            advanceUntilIdle()
+
+            val reverted = fakeTaskRepo.getTaskById("task-1")!!
+            assertEquals(TaskStatus.OPEN, reverted.status)
+            assertNull(reverted.resolvedAt)
+            assertEquals("Buy oat milk", reverted.title)
+            assertEquals(newTarget, reverted.targetDate)
+            assertEquals(updateCallsBeforeUndo + 1, fakeTaskRepo.updateTaskCalls)
+            assertEquals(upsertCallsBeforeUndo, fakeTaskRepo.upsertTaskCalls)
+        }
+
+    @Test
+    fun `partial undo of cross out preserves edits and ignores migrated tasks`() =
+        runTest {
+            collectUiState()
+            val effects = mutableListOf<JournalEffect>()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                viewModel.effects.collect { effects += it }
+            }
+            advanceUntilIdle()
+
+            viewModel.onIntent(JournalIntent.CaptureTextChanged("Check tire pressure"))
+            viewModel.onIntent(JournalIntent.SubmitCapture)
+            advanceUntilIdle()
+
+            viewModel.onIntent(JournalIntent.ToggleTaskCrossedOut("task-1"))
+            advanceUntilIdle()
+            val crossOutUndo = (effects.last() as JournalEffect.ShowUndoSnackbar).undoAction
+            assertTrue(crossOutUndo is UndoAction.RevertTaskStatus)
+
+            val editedTarget = LocalDate.of(2026, 12, 15)
+            viewModel.onIntent(
+                JournalIntent.SaveTaskEdits(
+                    taskId = "task-1",
+                    newTitle = "Check winter tire pressure",
+                    targetDate = editedTarget,
+                ),
+            )
+            advanceUntilIdle()
+
+            viewModel.onIntent(JournalIntent.PerformUndo(crossOutUndo))
+            advanceUntilIdle()
+
+            val restored = fakeTaskRepo.getTaskById("task-1")!!
+            assertEquals(TaskStatus.OPEN, restored.status)
+            assertNull(restored.resolvedAt)
+            assertEquals("Check winter tire pressure", restored.title)
+            assertEquals(editedTarget, restored.targetDate)
+
+            // Guard: if the task was later migrated, RevertTaskStatus must be a no-op
+            fakeTaskRepo.store.value =
+                fakeTaskRepo.store.value + ("task-1" to restored.copy(status = TaskStatus.MIGRATED))
+            val updateCallsBefore = fakeTaskRepo.updateTaskCalls
+            viewModel.onIntent(JournalIntent.PerformUndo(crossOutUndo))
+            advanceUntilIdle()
+
+            assertEquals(TaskStatus.MIGRATED, fakeTaskRepo.getTaskById("task-1")!!.status)
+            assertEquals(updateCallsBefore, fakeTaskRepo.updateTaskCalls)
+        }
+
+    @Test
+    fun `rapid per-task toggleDone and toggleCrossedOut calls serialize against latestActiveTasksById`() =
+        runTest {
+            val firstUpdateStarted = CompletableDeferred<Unit>()
+            val releaseFirstUpdate = CompletableDeferred<Unit>()
+            val observedTransitions = mutableListOf<Pair<TaskStatus, TaskStatus>>()
+            var updateInvocation = 0
+
+            val gatedRepo =
+                object : TaskRepository by fakeTaskRepo {
+                    override suspend fun updateTask(
+                        existing: Task,
+                        updated: Task,
+                    ) {
+                        val callIndex = ++updateInvocation
+                        observedTransitions += existing.status to updated.status
+                        if (callIndex == 1) {
+                            firstUpdateStarted.complete(Unit)
+                            releaseFirstUpdate.await()
+                        }
+                        fakeTaskRepo.updateTask(existing, updated)
+                    }
+                }
+
+            val serializedVm =
+                JournalViewModel(
+                    taskRepository = gatedRepo,
+                    buildMonthFeedUseCase = BuildMonthFeedUseCase(),
+                    clockProvider = fakeClock,
+                    idGenerator = { "task-1" },
+                    dispatcherProvider = TestDispatcherProvider(testDispatcher),
+                )
+            val effects = mutableListOf<JournalEffect>()
+            backgroundScope.launch { serializedVm.uiState.collect {} }
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                serializedVm.effects.collect { effects += it }
+            }
+            advanceUntilIdle()
+
+            serializedVm.onIntent(JournalIntent.CaptureTextChanged("Rapid toggle item"))
+            serializedVm.onIntent(JournalIntent.SubmitCapture)
+            advanceUntilIdle()
+
+            // Dispatch rapid double toggleDone + toggleCrossedOut while the first write is still in-flight
+            serializedVm.onIntent(JournalIntent.ToggleTaskDone("task-1"))
+            serializedVm.onIntent(JournalIntent.ToggleTaskDone("task-1"))
+            serializedVm.onIntent(JournalIntent.ToggleTaskCrossedOut("task-1"))
+            testScheduler.runCurrent()
+
+            assertTrue(firstUpdateStarted.isCompleted)
+            assertEquals(1, observedTransitions.size)
+
+            releaseFirstUpdate.complete(Unit)
+            advanceUntilIdle()
+
+            assertEquals(
+                listOf(
+                    TaskStatus.OPEN to TaskStatus.DONE,
+                    TaskStatus.DONE to TaskStatus.OPEN,
+                    TaskStatus.OPEN to TaskStatus.CROSSED_OUT,
+                ),
+                observedTransitions,
+            )
+            assertEquals(TaskStatus.CROSSED_OUT, fakeTaskRepo.getTaskById("task-1")!!.status)
+            val snackbarKinds = effects.filterIsInstance<JournalEffect.ShowUndoSnackbar>().map { it.kind }
+            assertEquals(
+                listOf(
+                    SnackbarKind.TASK_DONE,
+                    SnackbarKind.TASK_REOPENED,
+                    SnackbarKind.TASK_CROSSED_OUT,
+                ),
+                snackbarKinds,
+            )
         }
 
     private class TestDispatcherProvider(

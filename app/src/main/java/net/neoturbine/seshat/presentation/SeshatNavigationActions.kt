@@ -29,6 +29,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavController
 import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination.Companion.hierarchy
@@ -98,6 +99,21 @@ internal fun JournalClockRefreshEffect(onRefreshClock: () -> Unit) {
 }
 
 @Composable
+internal fun DismissSnackbarOnNavigationEffect(
+    navController: NavHostController,
+    snackbarHostState: SnackbarHostState,
+) {
+    DisposableEffect(navController, snackbarHostState) {
+        val listener =
+            NavController.OnDestinationChangedListener { _, _, _ ->
+                snackbarHostState.currentSnackbarData?.dismiss()
+            }
+        navController.addOnDestinationChangedListener(listener)
+        onDispose { navController.removeOnDestinationChangedListener(listener) }
+    }
+}
+
+@Composable
 internal fun JournalEffectsHost(
     journalEffects: Flow<JournalEffect>,
     snackbarHostState: SnackbarHostState,
@@ -111,6 +127,9 @@ internal fun JournalEffectsHost(
             withContext(Dispatchers.Main.immediate) {
                 var activeSnackbarJob: Job? = null
                 journalEffects.collect { effect ->
+                    if (effect is JournalEffect.DailyReflectionCompleted) {
+                        navigateToFeedTab()
+                    }
                     activeSnackbarJob?.cancel()
                     activeSnackbarJob =
                         launch {
@@ -127,7 +146,6 @@ internal fun JournalEffectsHost(
                                 }
 
                                 is JournalEffect.DailyReflectionCompleted -> {
-                                    navigateToFeedTab()
                                     snackbarHostState.showUndoSnackbar(
                                         resources.getString(R.string.snackbar_daily_reflection_done),
                                         resources.getString(R.string.action_undo),
@@ -390,8 +408,8 @@ private fun MonthlyReflectionDestination(
                 rolloverViewModel.effects.collect { effect ->
                     when (effect) {
                         is MonthlyReflectionEffect.RolloverCompleted -> {
-                            onJournalIntent(JournalIntent.NotifyRolloverCompleted(effect.targetMonth))
                             navController.popBackStack<SeshatRoute.MonthlyReflection>(inclusive = true)
+                            onJournalIntent(JournalIntent.NotifyRolloverCompleted(effect.targetMonth))
                         }
                     }
                 }

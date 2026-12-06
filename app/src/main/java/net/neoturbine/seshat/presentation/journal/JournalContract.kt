@@ -3,6 +3,8 @@ package net.neoturbine.seshat.presentation.journal
 import androidx.compose.runtime.Immutable
 import net.neoturbine.seshat.domain.model.MonthFeed
 import net.neoturbine.seshat.domain.model.Task
+import net.neoturbine.seshat.domain.model.TaskStatus
+import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -100,6 +102,13 @@ enum class SnackbarKind {
 }
 
 sealed interface UndoAction {
+    data class RevertTaskStatus(
+        val taskId: String,
+        val activeMonth: YearMonth,
+        val previousStatus: TaskStatus,
+        val previousResolvedAt: Instant?,
+    ) : UndoAction
+
     data class RestoreTask(
         val snapshot: Task,
     ) : UndoAction

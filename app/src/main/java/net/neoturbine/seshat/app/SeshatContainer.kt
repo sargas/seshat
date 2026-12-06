@@ -1,7 +1,10 @@
 package net.neoturbine.seshat.app
 
 import android.content.Context
+import androidx.lifecycle.SAVED_STATE_REGISTRY_OWNER_KEY
+import androidx.lifecycle.VIEW_MODEL_STORE_OWNER_KEY
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.google.firebase.firestore.FirebaseFirestore
@@ -140,6 +143,12 @@ class SeshatContainer(
         val viewModelFactory: ViewModelProvider.Factory by lazy {
             viewModelFactory {
                 initializer {
+                    val savedStateHandle =
+                        if (this[SAVED_STATE_REGISTRY_OWNER_KEY] != null && this[VIEW_MODEL_STORE_OWNER_KEY] != null) {
+                            createSavedStateHandle()
+                        } else {
+                            null
+                        }
                     JournalViewModel(
                         taskRepository = taskRepository,
                         buildMonthFeedUseCase = buildMonthFeedUseCase,
@@ -147,6 +156,7 @@ class SeshatContainer(
                         connectivityRepository = connectivityRepository,
                         rolloverDraftRepository = rolloverDraftRepository,
                         dispatcherProvider = dispatcherProvider,
+                        savedStateHandle = savedStateHandle,
                     )
                 }
                 initializer {

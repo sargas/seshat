@@ -22,10 +22,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.HasDefaultViewModelProviderFactory
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -238,8 +242,22 @@ private fun SeshatSignedInRoot(
         val activeSession = remember(userId) { container.activeSession(userId) }
         val userScope = activeSession.scope
         val coroutineScope = rememberCoroutineScope()
+        val sessionViewModelStoreOwner =
+            remember(activeSession, activity) {
+                object :
+                    ViewModelStoreOwner by activeSession.viewModelStoreOwner,
+                    HasDefaultViewModelProviderFactory {
+                    override val defaultViewModelProviderFactory: ViewModelProvider.Factory
+                        get() = userScope.viewModelFactory
 
-        CompositionLocalProvider(LocalViewModelStoreOwner provides activeSession.viewModelStoreOwner) {
+                    override val defaultViewModelCreationExtras: CreationExtras
+                        get() =
+                            (activity as? HasDefaultViewModelProviderFactory)?.defaultViewModelCreationExtras
+                                ?: CreationExtras.Empty
+                }
+            }
+
+        CompositionLocalProvider(LocalViewModelStoreOwner provides sessionViewModelStoreOwner) {
             SeshatApp(
                 viewModelFactory = userScope.viewModelFactory,
                 journalViewModelKey = userScope.userId,
