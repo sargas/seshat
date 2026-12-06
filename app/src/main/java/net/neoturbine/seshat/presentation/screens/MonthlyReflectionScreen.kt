@@ -4,17 +4,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -23,7 +20,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -44,6 +40,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import net.neoturbine.seshat.R
 import net.neoturbine.seshat.presentation.components.EditorialTopBar
 import net.neoturbine.seshat.presentation.components.EmptyJournalState
+import net.neoturbine.seshat.presentation.components.LoadErrorState
 import net.neoturbine.seshat.presentation.components.RolloverCommitBar
 import net.neoturbine.seshat.presentation.components.RolloverTriageCard
 import net.neoturbine.seshat.presentation.components.formatMonthHeader
@@ -133,29 +130,13 @@ fun MonthlyReflectionScreen(
                             .fillMaxWidth(),
                     contentAlignment = Alignment.TopCenter,
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .testTag("rollover_load_error_state"),
-                    ) {
-                        EmptyJournalState(
-                            title = stringResource(R.string.rollover_error_load_title),
-                            body = stringResource(R.string.rollover_error_load_body),
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Button(
-                            onClick = { onIntent(MonthlyReflectionIntent.RetryLoad) },
-                            shape = RoundedCornerShape(12.dp),
-                            modifier =
-                                Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("rollover_retry_button"),
-                        ) {
-                            Text(stringResource(R.string.action_retry))
-                        }
-                    }
+                    LoadErrorState(
+                        title = stringResource(R.string.rollover_error_load_title),
+                        body = stringResource(R.string.rollover_error_load_body),
+                        onRetry = { onIntent(MonthlyReflectionIntent.RetryLoad) },
+                        modifier = Modifier.testTag("rollover_load_error_state"),
+                        retryButtonTestTag = "rollover_retry_button",
+                    )
                 }
             }
 

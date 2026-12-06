@@ -35,6 +35,7 @@ import net.neoturbine.seshat.R
 import net.neoturbine.seshat.presentation.components.DailyReflectionBanner
 import net.neoturbine.seshat.presentation.components.EmptyJournalState
 import net.neoturbine.seshat.presentation.components.JournalHeaderOverflowMenu
+import net.neoturbine.seshat.presentation.components.LoadErrorState
 import net.neoturbine.seshat.presentation.components.OfflineIndicatorPill
 import net.neoturbine.seshat.presentation.components.QuickCaptureBar
 import net.neoturbine.seshat.presentation.components.RolloverBanner
@@ -139,48 +140,62 @@ fun FeedScreen(
 
         Spacer(modifier = Modifier.height(6.dp))
 
-        if (!uiState.isLoading && uiState.feed.isEmpty) {
-            EmptyJournalState(
-                title = stringResource(R.string.empty_feed_title, monthTitle),
-                body = stringResource(R.string.empty_feed_body),
-                modifier = Modifier.testTag("feed_empty_state"),
-            )
-        } else {
-            LazyColumn(
-                state = listState,
-                modifier =
-                    Modifier
-                        .fillMaxSize()
-                        .testTag("feed_list"),
-                contentPadding =
-                    PaddingValues(
-                        start = 16.dp,
-                        end = 16.dp,
-                        top = 4.dp,
-                        bottom = 32.dp,
-                    ),
-            ) {
-                // Daily Log sections in newest-first order
-                dailyLogSections(
-                    sections = uiState.feed.dailyLogs,
-                    today = uiState.today,
-                    keyPrefix = "feed",
-                    onToggleComplete = { taskId -> onIntent(JournalIntent.ToggleTaskDone(taskId)) },
-                    onEditClick = { taskId -> onIntent(JournalIntent.OpenTaskEditor(taskId)) },
-                    onToggleCrossOut = { taskId -> onIntent(JournalIntent.ToggleTaskCrossedOut(taskId)) },
-                    onDelete = { taskId -> onIntent(JournalIntent.DeleteTask(taskId)) },
+        when {
+            uiState.hasLoadError -> {
+                LoadErrorState(
+                    title = stringResource(R.string.journal_error_load_title),
+                    body = stringResource(R.string.journal_error_load_body),
+                    onRetry = { onIntent(JournalIntent.RetryLoad) },
+                    modifier = Modifier.testTag("feed_load_error_state"),
+                    retryButtonTestTag = "feed_retry_button",
                 )
+            }
 
-                // Monthly Spread (carried-over items) positioned below daily logs in daytime feed
-                monthlySpreadSection(
-                    tasks = uiState.feed.monthlySpread,
-                    today = uiState.today,
-                    keyPrefix = "feed",
-                    onToggleComplete = { taskId -> onIntent(JournalIntent.ToggleTaskDone(taskId)) },
-                    onEditClick = { taskId -> onIntent(JournalIntent.OpenTaskEditor(taskId)) },
-                    onToggleCrossOut = { taskId -> onIntent(JournalIntent.ToggleTaskCrossedOut(taskId)) },
-                    onDelete = { taskId -> onIntent(JournalIntent.DeleteTask(taskId)) },
+            !uiState.isLoading && uiState.feed.isEmpty -> {
+                EmptyJournalState(
+                    title = stringResource(R.string.empty_feed_title, monthTitle),
+                    body = stringResource(R.string.empty_feed_body),
+                    modifier = Modifier.testTag("feed_empty_state"),
                 )
+            }
+
+            else -> {
+                LazyColumn(
+                    state = listState,
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .testTag("feed_list"),
+                    contentPadding =
+                        PaddingValues(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = 4.dp,
+                            bottom = 32.dp,
+                        ),
+                ) {
+                    // Daily Log sections in newest-first order
+                    dailyLogSections(
+                        sections = uiState.feed.dailyLogs,
+                        today = uiState.today,
+                        keyPrefix = "feed",
+                        onToggleComplete = { taskId -> onIntent(JournalIntent.ToggleTaskDone(taskId)) },
+                        onEditClick = { taskId -> onIntent(JournalIntent.OpenTaskEditor(taskId)) },
+                        onToggleCrossOut = { taskId -> onIntent(JournalIntent.ToggleTaskCrossedOut(taskId)) },
+                        onDelete = { taskId -> onIntent(JournalIntent.DeleteTask(taskId)) },
+                    )
+
+                    // Monthly Spread (carried-over items) positioned below daily logs in daytime feed
+                    monthlySpreadSection(
+                        tasks = uiState.feed.monthlySpread,
+                        today = uiState.today,
+                        keyPrefix = "feed",
+                        onToggleComplete = { taskId -> onIntent(JournalIntent.ToggleTaskDone(taskId)) },
+                        onEditClick = { taskId -> onIntent(JournalIntent.OpenTaskEditor(taskId)) },
+                        onToggleCrossOut = { taskId -> onIntent(JournalIntent.ToggleTaskCrossedOut(taskId)) },
+                        onDelete = { taskId -> onIntent(JournalIntent.DeleteTask(taskId)) },
+                    )
+                }
             }
         }
     }

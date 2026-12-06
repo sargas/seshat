@@ -27,6 +27,7 @@ import net.neoturbine.seshat.R
 import net.neoturbine.seshat.presentation.components.DailyReflectionCompletionFooter
 import net.neoturbine.seshat.presentation.components.EmptyJournalState
 import net.neoturbine.seshat.presentation.components.JournalHeaderOverflowMenu
+import net.neoturbine.seshat.presentation.components.LoadErrorState
 import net.neoturbine.seshat.presentation.components.OfflineIndicatorPill
 import net.neoturbine.seshat.presentation.components.dailyLogSections
 import net.neoturbine.seshat.presentation.components.formatMonthHeader
@@ -93,71 +94,85 @@ fun DailyReflectionScreen(
             modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp),
         )
 
-        if (!uiState.isLoading && uiState.reflectionFeed.isEmpty) {
-            EmptyJournalState(
-                title = stringResource(R.string.empty_reflection_title),
-                body = stringResource(R.string.empty_reflection_body),
-                modifier = Modifier.testTag("reflection_empty_state"),
-            )
-        } else {
-            LazyColumn(
-                state = listState,
-                modifier =
-                    Modifier
-                        .fillMaxSize()
-                        .testTag("reflection_list"),
-                contentPadding =
-                    PaddingValues(
-                        start = 16.dp,
-                        end = 16.dp,
-                        top = 4.dp,
-                        bottom = 32.dp,
-                    ),
-            ) {
-                // Opens strictly at the top of Monthly Spread (carried-over items)
-                monthlySpreadSection(
-                    tasks = uiState.reflectionFeed.monthlySpread,
-                    today = uiState.today,
-                    keyPrefix = "reflection",
-                    onToggleComplete = { taskId -> onIntent(JournalIntent.ToggleTaskDone(taskId)) },
-                    onEditClick = { taskId -> onIntent(JournalIntent.OpenTaskEditor(taskId)) },
-                    onToggleCrossOut = { taskId -> onIntent(JournalIntent.ToggleTaskCrossedOut(taskId)) },
-                    onDelete = { taskId -> onIntent(JournalIntent.DeleteTask(taskId)) },
+        when {
+            uiState.hasLoadError -> {
+                LoadErrorState(
+                    title = stringResource(R.string.journal_error_load_title),
+                    body = stringResource(R.string.journal_error_load_body),
+                    onRetry = { onIntent(JournalIntent.RetryLoad) },
+                    modifier = Modifier.testTag("reflection_load_error_state"),
+                    retryButtonTestTag = "reflection_retry_button",
                 )
+            }
 
-                // Followed by Daily Logs in ascending chronological order ending at Today
-                dailyLogSections(
-                    sections = uiState.reflectionFeed.dailyLogs,
-                    today = uiState.today,
-                    keyPrefix = "reflection",
-                    onToggleComplete = { taskId -> onIntent(JournalIntent.ToggleTaskDone(taskId)) },
-                    onEditClick = { taskId -> onIntent(JournalIntent.OpenTaskEditor(taskId)) },
-                    onToggleCrossOut = { taskId -> onIntent(JournalIntent.ToggleTaskCrossedOut(taskId)) },
-                    onDelete = { taskId -> onIntent(JournalIntent.DeleteTask(taskId)) },
+            !uiState.isLoading && uiState.reflectionFeed.isEmpty -> {
+                EmptyJournalState(
+                    title = stringResource(R.string.empty_reflection_title),
+                    body = stringResource(R.string.empty_reflection_body),
+                    modifier = Modifier.testTag("reflection_empty_state"),
                 )
+            }
 
-                if (uiState.isDailyReflectionPending) {
-                    item(
-                        key = "reflection_completion_footer",
-                        contentType = "reflection_completion_footer",
-                    ) {
-                        DailyReflectionCompletionFooter(
-                            onCompleteReflection = {
-                                onIntent(JournalIntent.CompleteDailyReflection)
-                            },
-                            modifier =
-                                Modifier
-                                    .padding(horizontal = 4.dp)
-                                    .animateItem(),
-                        )
-                    }
-                }
-
-                item(
-                    key = "reflection_bottom_spacer",
-                    contentType = "bottom_spacer",
+            else -> {
+                LazyColumn(
+                    state = listState,
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .testTag("reflection_list"),
+                    contentPadding =
+                        PaddingValues(
+                            start = 16.dp,
+                            end = 16.dp,
+                            top = 4.dp,
+                            bottom = 32.dp,
+                        ),
                 ) {
-                    Spacer(modifier = Modifier.height(12.dp))
+                    // Opens strictly at the top of Monthly Spread (carried-over items)
+                    monthlySpreadSection(
+                        tasks = uiState.reflectionFeed.monthlySpread,
+                        today = uiState.today,
+                        keyPrefix = "reflection",
+                        onToggleComplete = { taskId -> onIntent(JournalIntent.ToggleTaskDone(taskId)) },
+                        onEditClick = { taskId -> onIntent(JournalIntent.OpenTaskEditor(taskId)) },
+                        onToggleCrossOut = { taskId -> onIntent(JournalIntent.ToggleTaskCrossedOut(taskId)) },
+                        onDelete = { taskId -> onIntent(JournalIntent.DeleteTask(taskId)) },
+                    )
+
+                    // Followed by Daily Logs in ascending chronological order ending at Today
+                    dailyLogSections(
+                        sections = uiState.reflectionFeed.dailyLogs,
+                        today = uiState.today,
+                        keyPrefix = "reflection",
+                        onToggleComplete = { taskId -> onIntent(JournalIntent.ToggleTaskDone(taskId)) },
+                        onEditClick = { taskId -> onIntent(JournalIntent.OpenTaskEditor(taskId)) },
+                        onToggleCrossOut = { taskId -> onIntent(JournalIntent.ToggleTaskCrossedOut(taskId)) },
+                        onDelete = { taskId -> onIntent(JournalIntent.DeleteTask(taskId)) },
+                    )
+
+                    if (uiState.isDailyReflectionPending) {
+                        item(
+                            key = "reflection_completion_footer",
+                            contentType = "reflection_completion_footer",
+                        ) {
+                            DailyReflectionCompletionFooter(
+                                onCompleteReflection = {
+                                    onIntent(JournalIntent.CompleteDailyReflection)
+                                },
+                                modifier =
+                                    Modifier
+                                        .padding(horizontal = 4.dp)
+                                        .animateItem(),
+                            )
+                        }
+                    }
+
+                    item(
+                        key = "reflection_bottom_spacer",
+                        contentType = "bottom_spacer",
+                    ) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                    }
                 }
             }
         }

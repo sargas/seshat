@@ -39,6 +39,7 @@ data class JournalUiState(
     val isDailyReflectionPending: Boolean
         get() =
             !isLoading &&
+                !hasLoadError &&
                 !hasPendingRollover &&
                 !reflectionFeed.isEmpty &&
                 (lastDailyReflectionDate == null || lastDailyReflectionDate.isBefore(today))
@@ -82,6 +83,8 @@ sealed interface JournalIntent {
     ) : JournalIntent
 
     data object RefreshClock : JournalIntent
+
+    data object RetryLoad : JournalIntent
 
     data class NotifyRolloverCompleted(
         val targetMonth: YearMonth,

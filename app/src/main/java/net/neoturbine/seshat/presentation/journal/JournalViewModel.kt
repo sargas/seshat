@@ -15,12 +15,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -58,6 +60,7 @@ class JournalViewModel(
 
     private val editingTaskId = MutableStateFlow<String?>(null)
     private val clockRefreshTick = MutableStateFlow(0L)
+    private val retryTrigger = MutableStateFlow(0L)
 
     private val _effects = MutableSharedFlow<JournalEffect>(extraBufferCapacity = 8)
     val effects: SharedFlow<JournalEffect> = _effects.asSharedFlow()
@@ -70,10 +73,17 @@ class JournalViewModel(
 
     // Single shared metadata stream so both Feed/Reflection UI and mutations (Daily Reflection,
     // Undo guards) reuse one Firestore snapshot listener instead of attaching transient `.first()` ones.
-    private val journalMetaFlow: SharedFlow<JournalMeta> =
-        taskRepository
-            .observeJournalMeta()
-            .shareIn(
+    private val journalMetaFlow: SharedFlow<MetaEmission> =
+        retryTrigger
+            .flatMapLatest { attempt ->
+                taskRepository
+                    .observeJournalMeta()
+                    .map { meta -> MetaEmission(attempt = attempt, result = Result.success(meta)) }
+                    .catch { error ->
+                        rethrowIfPureCancellation(error)
+                        emit(MetaEmission(attempt = attempt, result = Result.failure(error)))
+                    }
+            }.shareIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(5_000),
                 replay = 1,
@@ -81,38 +91,6 @@ class JournalViewModel(
 
     @Volatile
     private var latestActiveTasksById: Map<String, Task> = emptyMap()
-
-    private val activeMonthTasks =
-        journalMetaFlow
-            .map { it.activeYearMonth }
-            .distinctUntilChanged()
-            .flatMapLatest { activeMonth ->
-                taskRepository
-                    .observeActiveMonthTasks(activeMonth)
-                    .onEach { tasks -> latestActiveTasksById = tasks.associateBy { it.id } }
-                    .map { tasks -> activeMonth to tasks }
-            }
-
-    private val builtFeedsFlow: Flow<BuiltFeeds> =
-        activeMonthTasks
-            .map { (activeMonth, tasks) ->
-                BuiltFeeds(
-                    activeMonth = activeMonth,
-                    tasks = tasks,
-                    feed =
-                        buildMonthFeedUseCase(
-                            activeMonth = activeMonth,
-                            tasks = tasks,
-                            ordering = FeedOrdering.NEWEST_FIRST,
-                        ),
-                    reflectionFeed =
-                        buildMonthFeedUseCase(
-                            activeMonth = activeMonth,
-                            tasks = tasks,
-                            ordering = FeedOrdering.OLDEST_FIRST,
-                        ),
-                )
-            }.flowOn(dispatcherProvider.default)
 
     private fun initialUiState(
         isLoading: Boolean,
@@ -139,61 +117,98 @@ class JournalViewModel(
         )
     }
 
-    private val reflectionMetaAndDraftFlow: Flow<ReflectionMetaAndDraft> =
-        combine(
-            journalMetaFlow.map { it.lastDailyReflectionDate }.distinctUntilChanged(),
-            rolloverDraftFlow,
-        ) { lastDailyReflectionDate, rolloverDraft ->
-            ReflectionMetaAndDraft(
-                lastDailyReflectionDate = lastDailyReflectionDate,
-                rolloverDraft = rolloverDraft,
-            )
-        }
-
     val uiState: StateFlow<JournalUiState> =
-        combine(
-            builtFeedsFlow,
-            reflectionMetaAndDraftFlow,
-            editingTaskId,
-            clockRefreshTick,
-            offlineFlow,
-        ) { builtFeeds, metaAndDraft, selectedEditId, _, isOffline ->
-            val editingTask = selectedEditId?.let { id -> builtFeeds.tasks.firstOrNull { it.id == id } }
-            val currentMonth = clockProvider.currentYearMonth()
-            val pendingTarget = if (currentMonth.isAfter(builtFeeds.activeMonth)) currentMonth else null
-            val hasDraftInProgress =
-                pendingTarget != null &&
-                    !metaAndDraft.rolloverDraft.isEmpty &&
-                    builtFeeds.tasks.any { task ->
-                        task.activeMonth.isBefore(pendingTarget) &&
-                            task.status == TaskStatus.OPEN &&
-                            task.id in metaAndDraft.rolloverDraft.entries
+        retryTrigger
+            .flatMapLatest { attempt ->
+                val attemptMetaFlow: Flow<JournalMeta> =
+                    journalMetaFlow
+                        .filter { it.attempt == attempt }
+                        .map { it.result.getOrThrow() }
+
+                val builtFeedsFlow: Flow<BuiltFeeds> =
+                    attemptMetaFlow
+                        .map { it.activeYearMonth }
+                        .distinctUntilChanged()
+                        .flatMapLatest { activeMonth ->
+                            taskRepository
+                                .observeActiveMonthTasks(activeMonth)
+                                .onEach { tasks -> latestActiveTasksById = tasks.associateBy { it.id } }
+                                .map { tasks -> activeMonth to tasks }
+                        }.map { (activeMonth, tasks) ->
+                            BuiltFeeds(
+                                activeMonth = activeMonth,
+                                tasks = tasks,
+                                feed =
+                                    buildMonthFeedUseCase(
+                                        activeMonth = activeMonth,
+                                        tasks = tasks,
+                                        ordering = FeedOrdering.NEWEST_FIRST,
+                                    ),
+                                reflectionFeed =
+                                    buildMonthFeedUseCase(
+                                        activeMonth = activeMonth,
+                                        tasks = tasks,
+                                        ordering = FeedOrdering.OLDEST_FIRST,
+                                    ),
+                            )
+                        }.flowOn(dispatcherProvider.default)
+
+                val reflectionMetaAndDraftFlow: Flow<ReflectionMetaAndDraft> =
+                    combine(
+                        attemptMetaFlow.map { it.lastDailyReflectionDate }.distinctUntilChanged(),
+                        rolloverDraftFlow,
+                    ) { lastDailyReflectionDate, rolloverDraft ->
+                        ReflectionMetaAndDraft(
+                            lastDailyReflectionDate = lastDailyReflectionDate,
+                            rolloverDraft = rolloverDraft,
+                        )
                     }
 
-            JournalUiState(
-                activeYearMonth = builtFeeds.activeMonth,
-                today = clockProvider.today(),
-                pendingRolloverTarget = pendingTarget,
-                hasRolloverDraftInProgress = hasDraftInProgress,
-                lastDailyReflectionDate = metaAndDraft.lastDailyReflectionDate,
-                feed = builtFeeds.feed,
-                reflectionFeed = builtFeeds.reflectionFeed,
-                editingTask = editingTask,
-                isLoading = false,
-                isOffline = isOffline,
-                hasLoadError = false,
+                combine(
+                    builtFeedsFlow,
+                    reflectionMetaAndDraftFlow,
+                    editingTaskId,
+                    clockRefreshTick,
+                    offlineFlow,
+                ) { builtFeeds, metaAndDraft, selectedEditId, _, isOffline ->
+                    val editingTask = selectedEditId?.let { id -> builtFeeds.tasks.firstOrNull { it.id == id } }
+                    val currentMonth = clockProvider.currentYearMonth()
+                    val pendingTarget = if (currentMonth.isAfter(builtFeeds.activeMonth)) currentMonth else null
+                    val hasDraftInProgress =
+                        pendingTarget != null &&
+                            !metaAndDraft.rolloverDraft.isEmpty &&
+                            builtFeeds.tasks.any { task ->
+                                task.activeMonth.isBefore(pendingTarget) &&
+                                    task.status == TaskStatus.OPEN &&
+                                    task.id in metaAndDraft.rolloverDraft.entries
+                            }
+
+                    JournalUiState(
+                        activeYearMonth = builtFeeds.activeMonth,
+                        today = clockProvider.today(),
+                        pendingRolloverTarget = pendingTarget,
+                        hasRolloverDraftInProgress = hasDraftInProgress,
+                        lastDailyReflectionDate = metaAndDraft.lastDailyReflectionDate,
+                        feed = builtFeeds.feed,
+                        reflectionFeed = builtFeeds.reflectionFeed,
+                        editingTask = editingTask,
+                        isLoading = false,
+                        isOffline = isOffline,
+                        hasLoadError = false,
+                    )
+                }.onStart {
+                    if (attempt > 0L) {
+                        emit(initialUiState(isLoading = true))
+                    }
+                }.catch { error ->
+                    rethrowIfPureCancellation(error)
+                    emit(initialUiState(isLoading = false, hasLoadError = true))
+                }
+            }.stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5_000),
+                initialValue = initialUiState(isLoading = true),
             )
-        }.catch { error ->
-            val nonCancellationCause =
-                generateSequence(error) { it.cause }
-                    .firstOrNull { it !is CancellationException }
-            if (nonCancellationCause == null && error is CancellationException) throw error
-            emit(initialUiState(isLoading = false, hasLoadError = true))
-        }.stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = initialUiState(isLoading = true),
-        )
 
     // Isolated editing-task stream so TaskEditorBottomSheet host does not recompose on unrelated feed updates.
     val editingTask: StateFlow<Task?> =
@@ -256,6 +271,10 @@ class JournalViewModel(
                 clockRefreshTick.value = clockRefreshTick.value + 1
             }
 
+            JournalIntent.RetryLoad -> {
+                retryTrigger.value = retryTrigger.value + 1
+            }
+
             is JournalIntent.NotifyRolloverCompleted -> {
                 viewModelScope.launch {
                     _effects.emit(JournalEffect.ShowRolloverCompletedSnackbar(intent.targetMonth))
@@ -271,26 +290,30 @@ class JournalViewModel(
         _captureText.value = ""
 
         viewModelScope.launch {
-            runMutation {
-                // Always stamp both loggedDate and activeMonth from the submission clock.
-                // Main views render `activeMonth >= activeYearMonth`, so pre-rollover captures on
-                // the 1st of a new month appear immediately on screen and stay out of prior-month triage.
-                val today = clockProvider.today()
-                val newTask =
-                    Task(
-                        id = idGenerator(),
-                        title = trimmed,
-                        status = TaskStatus.OPEN,
-                        loggedDate = today,
-                        activeMonth = YearMonth.from(today),
-                        targetDate = null,
-                        carryoverCount = 0,
-                        originTaskId = null,
-                        resolvedAt = null,
-                        createdAt = clockProvider.now(),
-                        sortOrder = 0,
-                    )
-                taskRepository.createTask(newTask)
+            val succeeded =
+                runMutation {
+                    // Always stamp both loggedDate and activeMonth from the submission clock.
+                    // Main views render `activeMonth >= activeYearMonth`, so pre-rollover captures on
+                    // the 1st of a new month appear immediately on screen and stay out of prior-month triage.
+                    val today = clockProvider.today()
+                    val newTask =
+                        Task(
+                            id = idGenerator(),
+                            title = trimmed,
+                            status = TaskStatus.OPEN,
+                            loggedDate = today,
+                            activeMonth = YearMonth.from(today),
+                            targetDate = null,
+                            carryoverCount = 0,
+                            originTaskId = null,
+                            resolvedAt = null,
+                            createdAt = clockProvider.now(),
+                            sortOrder = 0,
+                        )
+                    taskRepository.createTask(newTask)
+                }
+            if (!succeeded && _captureText.value.isEmpty()) {
+                _captureText.value = trimmed
             }
         }
     }
@@ -427,7 +450,7 @@ class JournalViewModel(
         viewModelScope.launch {
             runMutation {
                 val today = clockProvider.today()
-                val meta = journalMetaFlow.first()
+                val meta = currentJournalMeta()
                 // Monthly Reflection takes precedence and covers that day's reflection.
                 if (clockProvider.currentYearMonth().isAfter(meta.activeYearMonth)) {
                     return@runMutation
@@ -456,7 +479,7 @@ class JournalViewModel(
                 when (action) {
                     is UndoAction.RestoreTask -> {
                         // Guard against restoring a snapshot into an already-closed archive month.
-                        val currentActiveMonth = journalMetaFlow.first().activeYearMonth
+                        val currentActiveMonth = currentJournalMeta().activeYearMonth
                         if (!action.snapshot.activeMonth.isBefore(currentActiveMonth)) {
                             taskRepository.upsertTask(action.snapshot)
                         }
@@ -464,7 +487,7 @@ class JournalViewModel(
 
                     is UndoAction.RestoreDailyReflection -> {
                         val today = clockProvider.today()
-                        val meta = journalMetaFlow.first()
+                        val meta = currentJournalMeta()
                         val hasPendingRollover = clockProvider.currentYearMonth().isAfter(meta.activeYearMonth)
                         val currentReflectionDate = meta.lastDailyReflectionDate
                         if (!hasPendingRollover &&
@@ -479,15 +502,36 @@ class JournalViewModel(
         }
     }
 
-    private suspend fun runMutation(block: suspend () -> Unit) {
+    private suspend fun currentJournalMeta(): JournalMeta {
+        val currentAttempt = retryTrigger.value
+        return journalMetaFlow
+            .first { it.attempt == currentAttempt }
+            .result
+            .getOrThrow()
+    }
+
+    private suspend fun runMutation(block: suspend () -> Unit): Boolean =
         try {
             block()
+            true
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             _effects.emit(JournalEffect.ShowStorageError)
+            false
         }
+
+    private fun rethrowIfPureCancellation(error: Throwable) {
+        val nonCancellationCause =
+            generateSequence(error) { it.cause }
+                .firstOrNull { it !is CancellationException }
+        if (nonCancellationCause == null && error is CancellationException) throw error
     }
+
+    private data class MetaEmission(
+        val attempt: Long,
+        val result: Result<JournalMeta>,
+    )
 
     private data class BuiltFeeds(
         val activeMonth: YearMonth,

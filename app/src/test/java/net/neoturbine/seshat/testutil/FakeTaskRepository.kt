@@ -3,7 +3,10 @@ package net.neoturbine.seshat.testutil
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.onStart
 import net.neoturbine.seshat.domain.model.JournalMeta
 import net.neoturbine.seshat.domain.model.Task
@@ -26,8 +29,13 @@ class FakeTaskRepository(
     var failNextWrite: Boolean = false
     var failNextLoad: Boolean = false
     var failNextCommit: Boolean = false
+    var failNextMetaStream: Boolean = false
+    var failNextActiveMonthStream: Boolean = false
+    var failNextClosedMonthsStream: Boolean = false
+    var failNextMonthDetailStream: Boolean = false
     var rolloverCalls: Int = 0
     var metaSubscriptionCount: Int = 0
+    var activeMonthDetailSubscriptions: Int = 0
     var createTaskCalls: Int = 0
     var updateTaskCalls: Int = 0
     var upsertTaskCalls: Int = 0
@@ -42,12 +50,21 @@ class FakeTaskRepository(
     fun allTasksFor(month: YearMonth): List<Task> = store.value.values.filter { it.activeMonth == month }
 
     override fun observeJournalMeta(): Flow<JournalMeta> =
-        combine(activeMonth, lastDailyReflectionDate) { month, reflectionDate ->
-            JournalMeta(
-                activeYearMonth = month,
-                lastDailyReflectionDate = reflectionDate,
+        flow {
+            metaSubscriptionCount++
+            if (failNextMetaStream) {
+                failNextMetaStream = false
+                throw IllegalStateException("Simulated metadata stream failure")
+            }
+            emitAll(
+                combine(activeMonth, lastDailyReflectionDate) { month, reflectionDate ->
+                    JournalMeta(
+                        activeYearMonth = month,
+                        lastDailyReflectionDate = reflectionDate,
+                    )
+                },
             )
-        }.onStart { metaSubscriptionCount++ }
+        }
 
     override suspend fun setLastDailyReflectionDate(date: LocalDate?) {
         if (failNextWrite) {
@@ -58,8 +75,16 @@ class FakeTaskRepository(
     }
 
     override fun observeActiveMonthTasks(activeMonth: YearMonth): Flow<List<Task>> =
-        store.map { map ->
-            map.values.filter { !it.activeMonth.isBefore(activeMonth) && it.status != TaskStatus.MIGRATED }
+        flow {
+            if (failNextActiveMonthStream) {
+                failNextActiveMonthStream = false
+                throw IllegalStateException("Simulated active month stream failure")
+            }
+            emitAll(
+                store.map { map ->
+                    map.values.filter { !it.activeMonth.isBefore(activeMonth) && it.status != TaskStatus.MIGRATED }
+                },
+            )
         }
 
     override suspend fun getOpenTasksBeforeMonth(beforeMonth: YearMonth): List<Task> {
@@ -130,8 +155,21 @@ class FakeTaskRepository(
     }
 
     override fun observeClosedMonthsTasks(beforeMonth: YearMonth): Flow<List<Task>> =
-        store.map { map -> map.values.filter { it.activeMonth.isBefore(beforeMonth) } }
+        flow {
+            if (failNextClosedMonthsStream) {
+                failNextClosedMonthsStream = false
+                throw IllegalStateException("Simulated closed months stream failure")
+            }
+            emitAll(store.map { map -> map.values.filter { it.activeMonth.isBefore(beforeMonth) } })
+        }
 
     override fun observeAllTasksForMonth(yearMonth: YearMonth): Flow<List<Task>> =
-        store.map { map -> map.values.filter { it.activeMonth == yearMonth } }
+        flow {
+            if (failNextMonthDetailStream) {
+                failNextMonthDetailStream = false
+                throw IllegalStateException("Simulated archive month detail stream failure")
+            }
+            emitAll(store.map { map -> map.values.filter { it.activeMonth == yearMonth } })
+        }.onStart { activeMonthDetailSubscriptions++ }
+            .onCompletion { activeMonthDetailSubscriptions-- }
 }

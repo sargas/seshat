@@ -60,6 +60,8 @@
     <string name="empty_feed_body">Every task you capture lands directly in Today.</string>
     <string name="empty_reflection_title">Nothing to review yet</string>
     <string name="empty_reflection_body">Tasks logged during the day will gather here from oldest to newest.</string>
+    <string name="journal_error_load_title">Could not load your journal</string>
+    <string name="journal_error_load_body">Something went wrong while loading your entries. Please try again.</string>
 
     <!-- Header Overflow Menu -->
     <string name="header_more_options_cd">Journal options</string>
@@ -104,7 +106,7 @@
     <string name="rollover_not_needed_title">Up to date</string>
     <string name="rollover_not_needed_body">Monthly reflection unlocks once a new calendar month begins.</string>
     <string name="rollover_error_load_title">Could not load reflection</string>
-    <string name="rollover_error_load_body">Something prevented reading your open tasks. Your entries are safe.</string>
+    <string name="rollover_error_load_body">Something went wrong while loading your open tasks. Please try again.</string>
     <string name="rollover_error_commit">Could not complete rollover. Nothing was changed — please try again.</string>
     <string name="rollover_notice_queue_refreshed">New tasks synced from another device. Review them before completing rollover.</string>
     <string name="snackbar_rollover_completed">Rolled over into %1$s</string>

@@ -644,6 +644,124 @@ class JournalViewModelTest {
             assertFalse(vm.uiState.value.hasRolloverDraftInProgress)
         }
 
+    @Test
+    fun `quick capture write failure restores draft text and emits storage error`() =
+        runTest {
+            val effects = mutableListOf<JournalEffect>()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                viewModel.effects.collect { effects += it }
+            }
+            collectUiState()
+            advanceUntilIdle()
+
+            fakeTaskRepo.failNextWrite = true
+            viewModel.onIntent(JournalIntent.CaptureTextChanged("  Call the plumber  "))
+            viewModel.onIntent(JournalIntent.SubmitCapture)
+            advanceUntilIdle()
+
+            assertEquals("Call the plumber", viewModel.captureText.value)
+            assertEquals(listOf(JournalEffect.ShowStorageError), effects)
+            assertEquals(0, viewModel.uiState.value.feed.openTaskCount)
+        }
+
+    @Test
+    fun `quick capture write failure does not clobber newer draft text`() =
+        runTest {
+            collectUiState()
+            advanceUntilIdle()
+
+            fakeTaskRepo.failNextWrite = true
+            viewModel.onIntent(JournalIntent.CaptureTextChanged("First draft"))
+            viewModel.onIntent(JournalIntent.SubmitCapture)
+            // User begins typing a new task before the failing write coroutine completes
+            viewModel.onIntent(JournalIntent.CaptureTextChanged("Newer task"))
+            advanceUntilIdle()
+
+            assertEquals("Newer task", viewModel.captureText.value)
+        }
+
+    @Test
+    fun `metadata stream failure sets hasLoadError and RetryLoad recovers cleanly`() =
+        runTest {
+            val repo =
+                FakeTaskRepository(
+                    initialMonth = YearMonth.of(2026, 11),
+                    initialTasks =
+                        listOf(
+                            Task(
+                                id = "nov-1",
+                                title = "Recovered task",
+                                status = TaskStatus.OPEN,
+                                loggedDate = LocalDate.of(2026, 11, 27),
+                                activeMonth = YearMonth.of(2026, 11),
+                                createdAt = Instant.ofEpochMilli(100L),
+                            ),
+                        ),
+                ).apply {
+                    failNextMetaStream = true
+                }
+            val vm =
+                JournalViewModel(
+                    taskRepository = repo,
+                    buildMonthFeedUseCase = BuildMonthFeedUseCase(),
+                    clockProvider = fakeClock,
+                    dispatcherProvider = TestDispatcherProvider(testDispatcher),
+                )
+            backgroundScope.launch { vm.uiState.collect {} }
+            advanceUntilIdle()
+
+            assertTrue(vm.uiState.value.hasLoadError)
+            assertFalse(vm.uiState.value.isLoading)
+            assertFalse(vm.uiState.value.isDailyReflectionPending)
+
+            vm.onIntent(JournalIntent.RetryLoad)
+            advanceUntilIdle()
+
+            assertFalse(vm.uiState.value.hasLoadError)
+            assertFalse(vm.uiState.value.isLoading)
+            assertEquals(1, vm.uiState.value.feed.openTaskCount)
+        }
+
+    @Test
+    fun `active month tasks stream failure sets hasLoadError and RetryLoad recovers cleanly`() =
+        runTest {
+            val repo =
+                FakeTaskRepository(
+                    initialMonth = YearMonth.of(2026, 11),
+                    initialTasks =
+                        listOf(
+                            Task(
+                                id = "nov-1",
+                                title = "Recovered task",
+                                status = TaskStatus.OPEN,
+                                loggedDate = LocalDate.of(2026, 11, 27),
+                                activeMonth = YearMonth.of(2026, 11),
+                                createdAt = Instant.ofEpochMilli(100L),
+                            ),
+                        ),
+                ).apply {
+                    failNextActiveMonthStream = true
+                }
+            val vm =
+                JournalViewModel(
+                    taskRepository = repo,
+                    buildMonthFeedUseCase = BuildMonthFeedUseCase(),
+                    clockProvider = fakeClock,
+                    dispatcherProvider = TestDispatcherProvider(testDispatcher),
+                )
+            backgroundScope.launch { vm.uiState.collect {} }
+            advanceUntilIdle()
+
+            assertTrue(vm.uiState.value.hasLoadError)
+            assertFalse(vm.uiState.value.isLoading)
+
+            vm.onIntent(JournalIntent.RetryLoad)
+            advanceUntilIdle()
+
+            assertFalse(vm.uiState.value.hasLoadError)
+            assertEquals(1, vm.uiState.value.feed.openTaskCount)
+        }
+
     private class TestDispatcherProvider(
         private val dispatcher: CoroutineDispatcher,
     ) : DispatcherProvider {

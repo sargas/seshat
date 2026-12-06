@@ -1008,4 +1008,48 @@ class SeshatUiRobolectricTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("reflection_monthly_spread_header").assertIsDisplayed()
     }
+
+    @Test
+    fun `feed and daily reflection show retryable load error state and recover on retry`() {
+        val harness =
+            TestHarness(
+                initialActiveMonth = YearMonth.of(2026, 11),
+                today = LocalDate.of(2026, 11, 27),
+                initialTasks =
+                    listOf(
+                        Task(
+                            id = "nov-1",
+                            title = "Recoverable entry",
+                            status = TaskStatus.OPEN,
+                            loggedDate = LocalDate.of(2026, 11, 27),
+                            activeMonth = YearMonth.of(2026, 11),
+                            createdAt = Instant.ofEpochMilli(100L),
+                        ),
+                    ),
+            )
+        harness.taskRepo.failNextActiveMonthStream = true
+
+        composeTestRule.setContent {
+            SeshatTheme {
+                SeshatApp(
+                    viewModelFactory = harness.viewModelFactory,
+                    viewModel = harness.journalViewModel,
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("feed_load_error_state").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("feed_retry_button").assertIsDisplayed()
+
+        // Daily Reflection also displays the retryable load error state
+        composeTestRule.onNodeWithTag("nav_tab_reflection").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("reflection_load_error_state").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("reflection_retry_button").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("reflection_load_error_state").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("task_row_nov-1").assertIsDisplayed()
+    }
 }

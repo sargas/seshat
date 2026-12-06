@@ -10,9 +10,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -224,5 +229,62 @@ fun EmptyJournalState(
             color = colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
+    }
+}
+
+@Composable
+fun LoadErrorState(
+    title: String,
+    body: String,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+    retryButtonTestTag: String = "load_error_retry_button",
+) {
+    val colorScheme = MaterialTheme.colorScheme
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 32.dp, vertical = 36.dp),
+    ) {
+        SeshatTriadMark(
+            modifier =
+                Modifier
+                    .size(44.dp)
+                    .testTag("empty_state_brand_mark"),
+            primaryMarkColor = colorScheme.primary.copy(alpha = 0.65f),
+            accentMarkColor = colorScheme.tertiary.copy(alpha = 0.78f),
+        )
+
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleLarge,
+            color = colorScheme.onSurface,
+            textAlign = TextAlign.Center,
+        )
+
+        Text(
+            text = body,
+            style = MaterialTheme.typography.bodyMedium,
+            color = colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+
+        Spacer(modifier = Modifier.height(4.dp))
+
+        Button(
+            onClick = onRetry,
+            shape = RoundedCornerShape(12.dp),
+            modifier =
+                Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag(retryButtonTestTag),
+        ) {
+            Text(stringResource(R.string.action_retry))
+        }
     }
 }
