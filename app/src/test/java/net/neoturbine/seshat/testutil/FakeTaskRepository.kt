@@ -8,6 +8,10 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.onStart
+import net.neoturbine.seshat.data.remote.buildFirestoreTaskUpdateMaps
+import net.neoturbine.seshat.data.remote.buildRolloverCloseUpdateMap
+import net.neoturbine.seshat.data.remote.requireValidFirestoreDocumentId
+import net.neoturbine.seshat.data.remote.toFirestoreCreateMap
 import net.neoturbine.seshat.domain.model.JournalMeta
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
@@ -95,9 +99,13 @@ class FakeTaskRepository(
         return store.value.values.filter { it.activeMonth.isBefore(beforeMonth) && it.status == TaskStatus.OPEN }
     }
 
-    override suspend fun getTaskById(id: String): Task? = store.value[id]
+    override suspend fun getTaskById(id: String): Task? {
+        requireValidFirestoreDocumentId(id)
+        return store.value[id]
+    }
 
     override suspend fun createTask(task: Task) {
+        task.toFirestoreCreateMap()
         if (failNextWrite) {
             failNextWrite = false
             throw IllegalStateException("Simulated disk failure")
@@ -110,6 +118,7 @@ class FakeTaskRepository(
         existing: Task,
         updated: Task,
     ) {
+        buildFirestoreTaskUpdateMaps(existing, updated)
         if (failNextWrite) {
             failNextWrite = false
             throw IllegalStateException("Simulated disk failure")
@@ -119,6 +128,12 @@ class FakeTaskRepository(
     }
 
     override suspend fun upsertTask(task: Task) {
+        val existing = store.value[task.id]
+        if (existing == null) {
+            task.toFirestoreCreateMap()
+        } else {
+            buildFirestoreTaskUpdateMaps(existing, task)
+        }
         if (failNextWrite) {
             failNextWrite = false
             throw IllegalStateException("Simulated disk failure")
@@ -128,6 +143,7 @@ class FakeTaskRepository(
     }
 
     override suspend fun deleteTask(id: String) {
+        requireValidFirestoreDocumentId(id)
         if (failNextWrite) {
             failNextWrite = false
             throw IllegalStateException("Simulated disk failure")
@@ -141,6 +157,8 @@ class FakeTaskRepository(
         insertedTargetTasks: List<Task>,
         dailyReflectionDate: LocalDate,
     ) {
+        updatedClosingTasks.forEach(::buildRolloverCloseUpdateMap)
+        insertedTargetTasks.forEach(Task::toFirestoreCreateMap)
         if (failNextCommit) {
             failNextCommit = false
             throw IllegalStateException("Simulated transaction error")

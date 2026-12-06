@@ -237,6 +237,21 @@ class FirestoreModelsTest {
         baseTask.copy(id = "task-1", carryoverCount = 1, originTaskId = "task-1").toFirestoreCreateMap()
     }
 
+    @Test(expected = IllegalArgumentException::class)
+    fun `toFirestoreCreateMap rejects document IDs outside firestore rule bounds`() {
+        baseTask.copy(id = "task.with.dot").toFirestoreCreateMap()
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `toFirestoreCreateMap rejects origin IDs outside firestore rule bounds`() {
+        baseTask
+            .copy(
+                id = "task-2",
+                carryoverCount = 1,
+                originTaskId = "origin.with.dot",
+            ).toFirestoreCreateMap()
+    }
+
     // --- buildFirestoreTaskUpdateMaps ---
 
     @Test

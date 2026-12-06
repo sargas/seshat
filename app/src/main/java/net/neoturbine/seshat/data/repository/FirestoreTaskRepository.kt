@@ -36,6 +36,7 @@ import net.neoturbine.seshat.data.remote.findFirestoreException
 import net.neoturbine.seshat.data.remote.handleFirestoreError
 import net.neoturbine.seshat.data.remote.lookupFirestoreDocument
 import net.neoturbine.seshat.data.remote.planRolloverBatches
+import net.neoturbine.seshat.data.remote.requireValidFirestoreDocumentId
 import net.neoturbine.seshat.data.remote.resolveMetaExistence
 import net.neoturbine.seshat.data.remote.toDomainOrNull
 import net.neoturbine.seshat.data.remote.toFirestoreCreateMap
@@ -248,7 +249,7 @@ class FirestoreTaskRepository(
     }
 
     override suspend fun getTaskById(id: String): Task? {
-        require(id.isNotBlank()) { "Task ID must not be blank" }
+        requireValidFirestoreDocumentId(id)
         val uid = requireUserId()
         val docRef = tasksCollection(uid).document(id)
         return runFirestoreRead(OperationType.GET, docRef.path) {
@@ -346,7 +347,7 @@ class FirestoreTaskRepository(
             operationType = OperationType.DELETE,
             initialPath = fallbackTaskPath(id),
         ) { setPath ->
-            require(id.isNotBlank()) { "Task ID must not be blank for delete" }
+            requireValidFirestoreDocumentId(id)
             val uid = requireUserId()
             val docRef = tasksCollection(uid).document(id)
             setPath(docRef.path)
@@ -511,7 +512,7 @@ class FirestoreTaskRepository(
     }
 
     private fun validateTaskForWrite(task: Task) {
-        require(task.id.isNotBlank()) { "Task ID must not be blank" }
+        requireValidFirestoreDocumentId(task.id)
         val safeTitle = task.title.trim()
         require(safeTitle.isNotEmpty() && safeTitle.length <= Task.MAX_TITLE_LENGTH) {
             "Task title must be between 1 and ${Task.MAX_TITLE_LENGTH} characters"

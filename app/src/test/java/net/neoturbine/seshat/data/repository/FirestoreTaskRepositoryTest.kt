@@ -1,0 +1,319 @@
+package net.neoturbine.seshat.data.repository
+
+import com.google.android.gms.tasks.Tasks
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.firestore.CollectionReference
+import com.google.firebase.firestore.DocumentReference
+import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.QuerySnapshot
+import com.google.firebase.firestore.Source
+import com.google.firebase.firestore.WriteBatch
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.runTest
+import net.neoturbine.seshat.data.remote.FirestoreTaskDto
+import net.neoturbine.seshat.domain.model.Task
+import net.neoturbine.seshat.domain.model.TaskStatus
+import net.neoturbine.seshat.domain.port.ConnectivityRepository
+import net.neoturbine.seshat.testutil.FakeClockProvider
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.mockito.ArgumentCaptor
+import org.mockito.Mockito
+import org.mockito.Mockito.times
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class FirestoreTaskRepositoryTest {
+    private val uid = "alice_uid_123"
+    private val db = Mockito.mock(FirebaseFirestore::class.java)
+    private val auth = Mockito.mock(FirebaseAuth::class.java)
+    private val user = Mockito.mock(FirebaseUser::class.java)
+    private val usersCollection = Mockito.mock(CollectionReference::class.java)
+    private val userDocument = Mockito.mock(DocumentReference::class.java)
+    private val tasksCollection = Mockito.mock(CollectionReference::class.java)
+    private val metaCollection = Mockito.mock(CollectionReference::class.java)
+    private val taskDocument = Mockito.mock(DocumentReference::class.java)
+    private val metaDocument = Mockito.mock(DocumentReference::class.java)
+    private val offlineConnectivity =
+        object : ConnectivityRepository {
+            override fun observeIsOffline(): Flow<Boolean> = flowOf(true)
+
+            override fun isCurrentlyOffline(): Boolean = true
+        }
+
+    private val task =
+        Task(
+            id = "task_1",
+            title = "Draft monthly goals",
+            status = TaskStatus.OPEN,
+            loggedDate = LocalDate.of(2026, 11, 29),
+            activeMonth = YearMonth.of(2026, 11),
+            createdAt = Instant.parse("2026-11-29T12:00:00Z"),
+            sortOrder = 1,
+        )
+
+    @Before
+    fun setUp() {
+        Mockito.`when`(auth.currentUser).thenReturn(user)
+        Mockito.`when`(user.uid).thenReturn(uid)
+        Mockito.`when`(db.collection("users")).thenReturn(usersCollection)
+        Mockito.`when`(usersCollection.document(uid)).thenReturn(userDocument)
+        Mockito.`when`(userDocument.collection("tasks")).thenReturn(tasksCollection)
+        Mockito.`when`(userDocument.collection("journal_meta")).thenReturn(metaCollection)
+        Mockito.`when`(metaCollection.document("state")).thenReturn(metaDocument)
+        Mockito.`when`(tasksCollection.document(task.id)).thenReturn(taskDocument)
+        Mockito.`when`(taskDocument.path).thenReturn("users/$uid/tasks/${task.id}")
+        Mockito.`when`(metaDocument.path).thenReturn("users/$uid/journal_meta/state")
+    }
+
+    @Test
+    fun `getTaskById scopes reads to the signed in user and maps Firestore DTO fields`() =
+        runTest {
+            val snapshot = Mockito.mock(DocumentSnapshot::class.java)
+            val dto =
+                FirestoreTaskDto(
+                    id = task.id,
+                    title = task.title,
+                    status = TaskStatus.DONE.name,
+                    loggedDate = task.loggedDate.toString(),
+                    activeMonth = task.activeMonth.toString(),
+                    targetDate = "2026-12-05",
+                    carryoverCount = 1,
+                    originTaskId = "origin_task",
+                    resolvedAtEpochMillis = 1_795_976_400_000L,
+                    sortOrder = 7,
+                    clientCreatedAtEpochMillis = task.createdAt.toEpochMilli(),
+                )
+            Mockito.`when`(taskDocument.get(Source.CACHE)).thenReturn(Tasks.forResult(snapshot))
+            Mockito.`when`(snapshot.exists()).thenReturn(true)
+            Mockito
+                .`when`(
+                    snapshot.toObject(
+                        FirestoreTaskDto::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+                    ),
+                ).thenReturn(dto)
+
+            val result = repository().getTaskById(task.id)
+
+            assertEquals(
+                task.copy(
+                    status = TaskStatus.DONE,
+                    targetDate = LocalDate.of(2026, 12, 5),
+                    carryoverCount = 1,
+                    originTaskId = "origin_task",
+                    resolvedAt = Instant.ofEpochMilli(1_795_976_400_000L),
+                    sortOrder = 7,
+                ),
+                result,
+            )
+            Mockito.verify(db).collection("users")
+            Mockito.verify(usersCollection).document(uid)
+            Mockito.verify(userDocument).collection("tasks")
+            Mockito.verify(tasksCollection).document(task.id)
+        }
+
+    @Test
+    fun `getTaskById rejects a scoped account switch before accessing Firestore`() {
+        Mockito.`when`(user.uid).thenReturn("bob_uid_456")
+
+        val error =
+            assertThrows(IllegalStateException::class.java) {
+                kotlinx.coroutines.runBlocking {
+                    repository(scopedUserId = uid).getTaskById(task.id)
+                }
+            }
+
+        assertEquals("Signed-in user changed; refusing cross-user Firestore operation.", error.message)
+        Mockito.verifyNoInteractions(db)
+    }
+
+    @Test
+    fun `getOpenTasksBeforeMonth maps task documents and filters non-open results`() =
+        runTest {
+            val query = Mockito.mock(Query::class.java)
+            val querySnapshot = Mockito.mock(QuerySnapshot::class.java)
+            Mockito.`when`(tasksCollection.whereEqualTo("status", TaskStatus.OPEN.name)).thenReturn(query)
+            Mockito.`when`(query.whereLessThan("activeMonth", "2026-12")).thenReturn(query)
+            Mockito.`when`(query.get(Source.CACHE)).thenReturn(Tasks.forResult(querySnapshot))
+            Mockito
+                .`when`(
+                    querySnapshot.toObjects(
+                        FirestoreTaskDto::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+                    ),
+                ).thenReturn(
+                    listOf(
+                        FirestoreTaskDto(
+                            id = task.id,
+                            title = task.title,
+                            loggedDate = task.loggedDate.toString(),
+                            activeMonth = task.activeMonth.toString(),
+                            clientCreatedAtEpochMillis = task.createdAt.toEpochMilli(),
+                            sortOrder = task.sortOrder.toLong(),
+                        ),
+                        FirestoreTaskDto(
+                            id = "task_done",
+                            title = "Resolved item",
+                            status = TaskStatus.DONE.name,
+                            loggedDate = task.loggedDate.toString(),
+                            activeMonth = task.activeMonth.toString(),
+                            clientCreatedAtEpochMillis = task.createdAt.toEpochMilli(),
+                        ),
+                    ),
+                )
+
+            assertEquals(listOf(task), repository().getOpenTasksBeforeMonth(YearMonth.of(2026, 12)))
+            Mockito.verify(tasksCollection).whereEqualTo("status", TaskStatus.OPEN.name)
+            Mockito.verify(query).whereLessThan("activeMonth", "2026-12")
+        }
+
+    @Test
+    fun `createTask writes rule-aligned payload under the current user task path`() =
+        runTest {
+            Mockito.`when`(taskDocument.set(Mockito.anyMap<String, Any>())).thenReturn(successfulWrite())
+
+            repository().createTask(task.copy(title = "  Draft monthly goals  "))
+
+            val payload = captureMap { captor -> Mockito.verify(taskDocument).set(captor.capture()) }
+            assertEquals("Draft monthly goals", payload["title"])
+            assertEquals("2026-11-29", payload["loggedDate"])
+            assertEquals("2026-11", payload["activeMonth"])
+            assertEquals(FieldValue.serverTimestamp(), payload["createdAt"])
+            assertEquals(FieldValue.serverTimestamp(), payload["updatedAt"])
+            assertFalse(payload.containsKey("id"))
+            assertFalse(payload.containsKey("originTaskId"))
+            assertFalse(payload.containsKey("resolvedAtEpochMillis"))
+            Mockito.verify(userDocument).collection("tasks")
+            Mockito.verify(tasksCollection).document(task.id)
+        }
+
+    @Test
+    fun `updateTask emits rule-scoped details before status payloads`() =
+        runTest {
+            Mockito.`when`(taskDocument.update(Mockito.anyMap<String, Any>())).thenReturn(successfulWrite())
+            val updated =
+                task.copy(
+                    title = "Final title",
+                    targetDate = LocalDate.of(2026, 12, 10),
+                    sortOrder = 4,
+                    status = TaskStatus.MIGRATED,
+                    resolvedAt = Instant.parse("2026-11-30T12:00:00Z"),
+                )
+
+            repository().updateTask(task, updated)
+
+            val updates = captureMaps { captor -> Mockito.verify(taskDocument, times(2)).update(captor.capture()) }
+            assertEquals(setOf("title", "sortOrder", "targetDate", "updatedAt"), updates[0].keys)
+            assertEquals("Final title", updates[0]["title"])
+            assertEquals("2026-12-10", updates[0]["targetDate"])
+            assertEquals(setOf("status", "resolvedAtEpochMillis", "updatedAt"), updates[1].keys)
+            assertEquals(TaskStatus.MIGRATED.name, updates[1]["status"])
+            assertEquals(updated.resolvedAt?.toEpochMilli(), updates[1]["resolvedAtEpochMillis"])
+        }
+
+    @Test
+    fun `setLastDailyReflectionDate clears only the optional meta field`() =
+        runTest {
+            val snapshot = Mockito.mock(DocumentSnapshot::class.java)
+            Mockito.`when`(metaDocument.get(Source.CACHE)).thenReturn(Tasks.forResult(snapshot))
+            Mockito.`when`(snapshot.exists()).thenReturn(true)
+            Mockito.`when`(metaDocument.update(Mockito.anyMap<String, Any>())).thenReturn(successfulWrite())
+
+            repository().setLastDailyReflectionDate(null)
+
+            val payload = captureMap { captor -> Mockito.verify(metaDocument).update(captor.capture()) }
+            assertEquals(FieldValue.delete(), payload["lastDailyReflectionDate"])
+            assertEquals(FieldValue.serverTimestamp(), payload["updatedAt"])
+            assertFalse(payload.containsKey("activeYearMonth"))
+            assertFalse(payload.containsKey("createdAt"))
+        }
+
+    @Test
+    fun `applyRollover batches closure carryover and metadata payloads together`() =
+        runTest {
+            val snapshot = Mockito.mock(DocumentSnapshot::class.java)
+            val batch = Mockito.mock(WriteBatch::class.java)
+            val targetDocument = Mockito.mock(DocumentReference::class.java)
+            val targetTask =
+                task.copy(
+                    id = "task_2",
+                    activeMonth = YearMonth.of(2026, 12),
+                    carryoverCount = 1,
+                    originTaskId = task.id,
+                )
+            Mockito.`when`(tasksCollection.document(targetTask.id)).thenReturn(targetDocument)
+            Mockito.`when`(targetDocument.path).thenReturn("users/$uid/tasks/${targetTask.id}")
+            Mockito.`when`(metaDocument.get(Source.CACHE)).thenReturn(Tasks.forResult(snapshot))
+            Mockito.`when`(snapshot.exists()).thenReturn(true)
+            Mockito.`when`(db.batch()).thenReturn(batch)
+            Mockito.`when`(batch.commit()).thenReturn(successfulWrite())
+
+            repository().applyRollover(
+                targetMonth = YearMonth.of(2026, 12),
+                updatedClosingTasks =
+                    listOf(
+                        task.copy(
+                            status = TaskStatus.MIGRATED,
+                            resolvedAt = Instant.parse("2026-11-30T12:00:00Z"),
+                        ),
+                    ),
+                insertedTargetTasks = listOf(targetTask),
+                dailyReflectionDate = LocalDate.of(2026, 12, 1),
+            )
+
+            val taskUpdates =
+                captureMaps { captor ->
+                    Mockito.verify(batch, times(2)).update(Mockito.any(DocumentReference::class.java), captor.capture())
+                }
+            val createdTaskPayload =
+                captureMap { captor ->
+                    Mockito.verify(batch).set(Mockito.eq(targetDocument), captor.capture())
+                }
+            assertEquals(TaskStatus.MIGRATED.name, taskUpdates[0]["status"])
+            assertEquals(targetTask.title, createdTaskPayload["title"])
+            assertEquals(1L, createdTaskPayload["carryoverCount"])
+            assertEquals(task.id, createdTaskPayload["originTaskId"])
+            Mockito.verify(tasksCollection).document(targetTask.id)
+            assertEquals("2026-12", taskUpdates[1]["activeYearMonth"])
+            assertEquals("2026-12-01", taskUpdates[1]["lastDailyReflectionDate"])
+            assertEquals(FieldValue.serverTimestamp(), taskUpdates[1]["updatedAt"])
+            Mockito.verify(batch).commit()
+        }
+
+    private fun repository(scopedUserId: String? = uid): FirestoreTaskRepository =
+        FirestoreTaskRepository(
+            db = db,
+            clockProvider = FakeClockProvider(today = LocalDate.of(2026, 11, 30)),
+            connectivityRepository = offlineConnectivity,
+            scopedUserId = scopedUserId,
+            auth = auth,
+            onFatalWriteError = {},
+        )
+
+    private fun successfulWrite() = Tasks.forResult<Void>(null)
+
+    private fun captureMap(verify: (ArgumentCaptor<Map<String, Any>>) -> Unit): Map<String, Any> =
+        captureMaps { captor -> verify(captor) }.single()
+
+    @Suppress("UNCHECKED_CAST")
+    private fun captureMaps(verify: (ArgumentCaptor<Map<String, Any>>) -> Unit): List<Map<String, Any>> {
+        val captor = ArgumentCaptor.forClass(Map::class.java) as ArgumentCaptor<Map<String, Any>>
+        verify(captor)
+        return captor.allValues
+    }
+}

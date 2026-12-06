@@ -253,6 +253,7 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.konsist)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.mockito.core)
     testImplementation(libs.robolectric)
 
     debugImplementation(libs.androidx.compose.ui.test.manifest)

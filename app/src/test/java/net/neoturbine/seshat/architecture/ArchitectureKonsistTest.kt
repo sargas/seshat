@@ -213,6 +213,26 @@ class ArchitectureKonsistTest {
     }
 
     @Test
+    fun `concrete task repository adapters have matching unit tests`() {
+        val repositoryAdapters =
+            mainScope
+                .classes()
+                .withPackage("net.neoturbine.seshat.data.repository..")
+                .filter { koClass ->
+                    koClass.containingFile.imports.any { import ->
+                        import.name == "net.neoturbine.seshat.domain.port.TaskRepository"
+                    }
+                }
+
+        assertTrue("Expected concrete data task repository adapters to be present", repositoryAdapters.isNotEmpty())
+
+        val testClassNames = testScope.classes().map { it.name }.toSet()
+        repositoryAdapters.assertTrue { koClass ->
+            "${koClass.name}Test" in testClassNames
+        }
+    }
+
+    @Test
     fun `reusable presentation components remain stateless without ViewModel parameters`() {
         mainScope
             .functions()

@@ -78,12 +78,20 @@ fun FirestoreTaskDto.toDomainOrNull(): Task? {
 
 private const val MAX_CARRYOVER_COUNT = 1000
 private const val MAX_SORT_ORDER = 1_000_000
+private val FIRESTORE_DOCUMENT_ID_PATTERN = Regex("""^[a-zA-Z0-9_-]{1,128}$""")
+
+internal fun requireValidFirestoreDocumentId(id: String) {
+    require(FIRESTORE_DOCUMENT_ID_PATTERN.matches(id)) {
+        "Firestore document IDs must contain 1-128 letters, digits, underscores, or hyphens"
+    }
+}
 
 /**
  * Serializes a [Task] into a Firestore create payload map aligned 1:1 with `firestore.rules`.
  * Never includes `@DocumentId` `"id"`, strips all `null` optional keys, and uses server timestamps.
  */
 fun Task.toFirestoreCreateMap(): Map<String, Any> {
+    requireValidFirestoreDocumentId(id)
     val safeTitle = title.trim().take(Task.MAX_TITLE_LENGTH)
     require(safeTitle.isNotEmpty()) { "Task title must not be blank" }
     require(status != TaskStatus.MIGRATED) { "Cannot create a task directly in MIGRATED status" }
@@ -99,6 +107,7 @@ fun Task.toFirestoreCreateMap(): Map<String, Any> {
             requireNotNull(safeOriginTaskId) {
                 "Carried-over tasks must include an originTaskId"
             }
+        requireValidFirestoreDocumentId(requiredOriginTaskId)
         require(requiredOriginTaskId != id) {
             "Task originTaskId must differ from task id"
         }
@@ -134,6 +143,8 @@ fun buildFirestoreTaskUpdateMaps(
     existing: Task,
     updated: Task,
 ): List<Map<String, Any>> {
+    requireValidFirestoreDocumentId(existing.id)
+    require(updated.id == existing.id) { "Updated task ID must match the existing task ID" }
     require(existing.status != TaskStatus.MIGRATED) {
         "Cannot update a terminal MIGRATED task"
     }
@@ -181,6 +192,7 @@ fun buildFirestoreTaskUpdateMaps(
 }
 
 fun buildRolloverCloseUpdateMap(closingTask: Task): Map<String, Any> {
+    requireValidFirestoreDocumentId(closingTask.id)
     val map =
         mutableMapOf<String, Any>(
             "status" to closingTask.status.name,

@@ -104,6 +104,7 @@ updates:
       testing:
         patterns:
           - "junit:*"
+          - "org.mockito:*"
           - "org.robolectric:*"
           - "com.lemonappdev:konsist"
           - "androidx.test*"
