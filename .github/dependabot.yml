@@ -118,3 +118,18 @@ updates:
           - "org.jdom:jdom2"
           - "org.apache.commons:commons-lang3"
           - "org.freemarker:freemarker"
+
+  - package-ecosystem: "bundler"
+    directory: "/"
+    schedule:
+      interval: "cron"
+      cronjob: "0 17 * * 1,4,6"
+      timezone: "America/Chicago"
+    open-pull-requests-limit: 3
+    cooldown:
+      default-days: 3
+    commit-message:
+      prefix: "chore(ci)"
+    labels:
+      - "dependencies"
+      - "bundler"

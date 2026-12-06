@@ -21,9 +21,9 @@ class DependabotConfigTest {
     }
 
     @Test
-    fun `dependabot configures github actions and gradle with central cron schedule cooldown and commits`() {
+    fun `dependabot configures github actions gradle and bundler with central cron schedule cooldown and commits`() {
         assertEquals(2, dependabotConfig.version)
-        assertEquals(setOf("github-actions", "gradle"), dependabotConfig.updates.keys)
+        assertEquals(setOf("github-actions", "gradle", "bundler"), dependabotConfig.updates.keys)
 
         val actions = dependabotConfig.updates.getValue("github-actions")
         assertEquals(listOf("/", "/.github/actions/setup-android-ci"), actions.directories)
@@ -47,6 +47,15 @@ class DependabotConfigTest {
         assertEquals("7", gradle.cooldownMajorDays)
         assertEquals("chore(deps)", gradle.commitPrefix)
         assertTrue(gradle.labels.containsAll(listOf("dependencies", "gradle")))
+
+        val bundler = dependabotConfig.updates.getValue("bundler")
+        assertEquals(listOf("/"), bundler.directories)
+        assertEquals("cron", bundler.scheduleInterval)
+        assertEquals("0 17 * * 1,4,6", bundler.scheduleCronjob)
+        assertEquals("America/Chicago", bundler.scheduleTimezone)
+        assertEquals("3", bundler.cooldownDefaultDays)
+        assertEquals("chore(ci)", bundler.commitPrefix)
+        assertTrue(bundler.labels.containsAll(listOf("dependencies", "bundler")))
     }
 
     @Test

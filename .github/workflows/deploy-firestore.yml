@@ -22,6 +22,9 @@ jobs:
     name: Check Deployment Eligibility
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event.workflow_run.conclusion == 'success' &&
@@ -36,13 +39,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
-          fetch-depth: 2
+          fetch-depth: 0
 
       - name: Determine whether Firestore rules or indexes changed
         id: check
         env:
           EVENT_NAME: ${{ github.event_name }}
           TARGET_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           echo "target_sha=${TARGET_SHA}" >> "$GITHUB_OUTPUT"
 
@@ -52,13 +56,21 @@ jobs:
             exit 0
           fi
 
-          if ! git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
-            echo "deploy=true" >> "$GITHUB_OUTPUT"
-            exit 0
+          BASE_SHA="$(
+            gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy-firestore.yml/runs?branch=main&status=success&per_page=1" \
+              --jq '.workflow_runs[0].head_sha // ""' 2>/dev/null || true
+          )"
+
+          if [ -z "$BASE_SHA" ] || ! git merge-base --is-ancestor "$BASE_SHA" HEAD 2>/dev/null; then
+            if ! git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+              echo "deploy=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            BASE_SHA="$(git rev-parse HEAD~1)"
           fi
 
           CHANGED_FIRESTORE_FILES="$(
-            git diff --name-only HEAD~1 HEAD | grep -E \
+            git diff --name-only "$BASE_SHA" HEAD | grep -E \
               '^(firestore\.rules|firestore\.indexes\.json|firebase\.json|\.firebaserc)$' \
               || true
           )"
@@ -128,7 +140,7 @@ jobs:
         run: |
           DEPS_DIR="$RUNNER_TEMP/firebase-deploy-deps"
           mkdir -p "$DEPS_DIR"
-          npm --prefix "$DEPS_DIR" install --no-audit --no-fund --prefer-offline \
+          npm --prefix "$DEPS_DIR" install --ignore-scripts --no-audit --no-fund --prefer-offline \
             "firebase-tools@${FIREBASE_TOOLS_VERSION}"
 
       - name: Authenticate to Google Cloud (Workload Identity Federation)

@@ -22,6 +22,9 @@ jobs:
     name: Check Deployment Eligibility
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event.workflow_run.conclusion == 'success' &&
@@ -36,13 +39,14 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
-          fetch-depth: 2
+          fetch-depth: 0
 
       - name: Determine whether app or build files changed
         id: check
         env:
           EVENT_NAME: ${{ github.event_name }}
           TARGET_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           echo "target_sha=${TARGET_SHA}" >> "$GITHUB_OUTPUT"
 
@@ -52,14 +56,22 @@ jobs:
             exit 0
           fi
 
-          if ! git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
-            echo "deploy=true" >> "$GITHUB_OUTPUT"
-            exit 0
+          BASE_SHA="$(
+            gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy-play-internal.yml/runs?branch=main&status=success&per_page=1" \
+              --jq '.workflow_runs[0].head_sha // ""' 2>/dev/null || true
+          )"
+
+          if [ -z "$BASE_SHA" ] || ! git merge-base --is-ancestor "$BASE_SHA" HEAD 2>/dev/null; then
+            if ! git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+              echo "deploy=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            BASE_SHA="$(git rev-parse HEAD~1)"
           fi
 
           CHANGED_APP_FILES="$(
-            git diff --name-only HEAD~1 HEAD | grep -Ev \
-              '^(README\.md|AGENTS\.md|hosting/|firebase\.json|\.firebaserc|firestore\.rules|firestore\.indexes\.json|firestore\.test\.js|\.github/workflows/firebase-hosting-|\.github/workflows/firestore-rules\.yml|\.github/workflows/deploy-firestore\.yml|\.github/workflows/dependency-submission\.yml)' \
+            git diff --name-only "$BASE_SHA" HEAD | grep -Ev \
+              '^(README\.md|AGENTS\.md|app/src/test/|hosting/|firebase\.json|\.firebaserc|firestore\.rules|firestore\.indexes\.json|firestore\.test\.js|\.github/dependabot\.yml|\.github/workflows/ci\.yml|\.github/workflows/junie\.yml|\.github/workflows/firebase-hosting-|\.github/workflows/firestore-rules\.yml|\.github/workflows/deploy-firestore\.yml|\.github/workflows/dependency-submission\.yml)' \
               || true
           )"
 
@@ -150,6 +162,11 @@ jobs:
           chmod +x gradlew
           ./gradlew :app:lintVitalRelease :app:bundleRelease --stacktrace
 
+      - name: Clean up decoded keystore and google-services.json
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/play-upload-key.jks" app/google-services.json
+
       - name: Authenticate to Google Cloud (Workload Identity Federation)
         id: auth
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
@@ -174,11 +191,6 @@ jobs:
           bundle exec fastlane android deploy_internal \
             aab:app/build/outputs/bundle/release/app-release.aab \
             json_key:"${{ steps.auth.outputs.credentials_file_path }}"
-
-      - name: Clean up decoded keystore and google-services.json
-        if: always()
-        run: |
-          rm -f "$RUNNER_TEMP/play-upload-key.jks" app/google-services.json
 
       - name: Publish Play Internal deployment summary
         if: success()
