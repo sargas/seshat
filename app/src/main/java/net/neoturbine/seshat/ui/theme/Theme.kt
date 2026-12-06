@@ -11,8 +11,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 
 @Immutable
@@ -135,18 +137,23 @@ fun SeshatTheme(
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
+    val configuration = LocalConfiguration.current
     val colorScheme =
-        when {
-            dynamicColor && darkTheme -> dynamicDarkColorScheme(context)
-            dynamicColor && !darkTheme -> dynamicLightColorScheme(context)
-            darkTheme -> SeshatDarkColorScheme
-            else -> SeshatLightColorScheme
+        remember(darkTheme, dynamicColor, context, configuration) {
+            when {
+                dynamicColor && darkTheme -> dynamicDarkColorScheme(context)
+                dynamicColor && !darkTheme -> dynamicLightColorScheme(context)
+                darkTheme -> SeshatDarkColorScheme
+                else -> SeshatLightColorScheme
+            }
         }
     val extendedColors =
-        when {
-            dynamicColor -> dynamicExtendedColors(colorScheme = colorScheme, darkTheme = darkTheme)
-            darkTheme -> DarkSeshatExtendedColors
-            else -> LightSeshatExtendedColors
+        remember(darkTheme, dynamicColor, colorScheme) {
+            when {
+                dynamicColor -> dynamicExtendedColors(colorScheme = colorScheme, darkTheme = darkTheme)
+                darkTheme -> DarkSeshatExtendedColors
+                else -> LightSeshatExtendedColors
+            }
         }
 
     CompositionLocalProvider(LocalSeshatExtendedColors provides extendedColors) {

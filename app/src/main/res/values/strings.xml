@@ -153,6 +153,7 @@
     <string name="settings_dynamic_color_title">Dynamic color</string>
     <string name="settings_dynamic_color_subtitle">Match your wallpaper instead of Warm Paper &amp; Ink</string>
     <string name="settings_preview_header">Ink preview</string>
+    <string name="settings_preview_summary_cd">Ink preview: %1$s palette</string>
     <string name="settings_preview_palette_editorial">Warm Paper &amp; Ink</string>
     <string name="settings_preview_palette_dynamic">Material You</string>
     <string name="settings_preview_open_with_date">Schedule car inspection</string>

@@ -86,7 +86,10 @@ class ThemeTypographyTest {
     fun `every SeshatTypography text style uses a weight explicitly registered in its font family`() {
         val styles =
             listOf(
+                "displayLarge" to SeshatTypography.displayLarge,
+                "displayMedium" to SeshatTypography.displayMedium,
                 "displaySmall" to SeshatTypography.displaySmall,
+                "headlineLarge" to SeshatTypography.headlineLarge,
                 "headlineMedium" to SeshatTypography.headlineMedium,
                 "headlineSmall" to SeshatTypography.headlineSmall,
                 "titleLarge" to SeshatTypography.titleLarge,

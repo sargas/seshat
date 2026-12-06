@@ -29,6 +29,7 @@ import net.neoturbine.seshat.domain.port.TaskRepository
 import net.neoturbine.seshat.domain.usecase.BuildRolloverQueueUseCase
 import net.neoturbine.seshat.domain.usecase.ExecuteMonthlyReflectionUseCase
 import java.time.LocalDate
+import java.time.YearMonth
 
 class MonthlyReflectionViewModel(
     private val taskRepository: TaskRepository,
@@ -39,13 +40,17 @@ class MonthlyReflectionViewModel(
 ) : ViewModel() {
     private val _uiState =
         MutableStateFlow(
-            MonthlyReflectionUiState(
-                closingYearMonth = clockProvider.currentYearMonth(),
-                targetYearMonth = clockProvider.currentYearMonth(),
-                today = clockProvider.today(),
-                items = emptyList(),
-                isLoading = true,
-            ),
+            run {
+                val initialToday = clockProvider.today()
+                val initialMonth = YearMonth.from(initialToday)
+                MonthlyReflectionUiState(
+                    closingYearMonth = initialMonth,
+                    targetYearMonth = initialMonth,
+                    today = initialToday,
+                    items = emptyList(),
+                    isLoading = true,
+                )
+            },
         )
     val uiState: StateFlow<MonthlyReflectionUiState> = _uiState.asStateFlow()
 
@@ -70,8 +75,8 @@ class MonthlyReflectionViewModel(
         viewModelScope.launch {
             try {
                 val activeMonth = taskRepository.observeJournalMeta().first().activeYearMonth
-                val targetMonth = clockProvider.currentYearMonth()
                 val today = clockProvider.today()
+                val targetMonth = YearMonth.from(today)
 
                 if (!targetMonth.isAfter(activeMonth)) {
                     clearDraftSafely(markCompleted = true)

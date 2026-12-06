@@ -48,6 +48,22 @@ val JetBrainsMonoFontFamily =
 
 val SeshatTypography =
     Typography(
+        displayLarge =
+            TextStyle(
+                fontFamily = NewsreaderFontFamily,
+                fontWeight = FontWeight.Medium,
+                fontSize = 52.sp,
+                lineHeight = 60.sp,
+                letterSpacing = (-0.5).sp,
+            ),
+        displayMedium =
+            TextStyle(
+                fontFamily = NewsreaderFontFamily,
+                fontWeight = FontWeight.Medium,
+                fontSize = 42.sp,
+                lineHeight = 48.sp,
+                letterSpacing = (-0.45).sp,
+            ),
         displaySmall =
             TextStyle(
                 fontFamily = NewsreaderFontFamily,
@@ -55,6 +71,14 @@ val SeshatTypography =
                 fontSize = 32.sp,
                 lineHeight = 38.sp,
                 letterSpacing = (-0.4).sp,
+            ),
+        headlineLarge =
+            TextStyle(
+                fontFamily = NewsreaderFontFamily,
+                fontWeight = FontWeight.Medium,
+                fontSize = 30.sp,
+                lineHeight = 36.sp,
+                letterSpacing = (-0.3).sp,
             ),
         headlineMedium =
             TextStyle(

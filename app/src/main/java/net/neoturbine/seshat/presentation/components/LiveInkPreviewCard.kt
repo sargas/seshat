@@ -25,6 +25,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
@@ -68,6 +70,8 @@ fun LiveInkPreviewCard(
             stringResource(R.string.settings_preview_palette_editorial)
         }
 
+    val previewSummary = stringResource(R.string.settings_preview_summary_cd, paletteLabel)
+
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = surfaceColor,
@@ -75,7 +79,9 @@ fun LiveInkPreviewCard(
         modifier =
             modifier
                 .fillMaxWidth()
-                .testTag("settings_live_preview_card"),
+                .semantics(mergeDescendants = true) {
+                    contentDescription = previewSummary
+                }.testTag("settings_live_preview_card"),
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
@@ -159,7 +165,7 @@ private fun PreviewTaskLine(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().clearAndSetSemantics {},
         verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {

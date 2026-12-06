@@ -488,7 +488,7 @@ class SeshatUiRobolectricTest {
         composeTestRule.onNodeWithTag("settings_screen").assertIsDisplayed()
         composeTestRule.onNodeWithTag("settings_live_preview_card").assertIsDisplayed()
         composeTestRule
-            .onNodeWithTag("settings_preview_palette_label")
+            .onNodeWithTag("settings_preview_palette_label", useUnmergedTree = true)
             .assertTextContains("Warm Paper & Ink")
 
         // 3. Switch Theme to Dark and enable Dynamic Color
@@ -499,7 +499,7 @@ class SeshatUiRobolectricTest {
         assertEquals(ThemePreference.DARK, harness.displayPrefs.value.themePreference)
         assertTrue(harness.displayPrefs.value.dynamicColor)
         composeTestRule
-            .onNodeWithTag("settings_preview_palette_label")
+            .onNodeWithTag("settings_preview_palette_label", useUnmergedTree = true)
             .assertTextContains("Material You")
 
         // 4. Scroll to Account & Sync section and verify signed-in Google account and sign-out dialog

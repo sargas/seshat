@@ -96,7 +96,8 @@ class JournalViewModel(
         isLoading: Boolean,
         hasLoadError: Boolean = false,
     ): JournalUiState {
-        val initialMonth = clockProvider.currentYearMonth()
+        val today = clockProvider.today()
+        val initialMonth = YearMonth.from(today)
         val emptyFeed =
             MonthFeed(
                 activeMonth = initialMonth,
@@ -106,7 +107,7 @@ class JournalViewModel(
             )
         return JournalUiState(
             activeYearMonth = initialMonth,
-            today = clockProvider.today(),
+            today = today,
             pendingRolloverTarget = null,
             feed = emptyFeed,
             reflectionFeed = emptyFeed,
@@ -172,7 +173,8 @@ class JournalViewModel(
                     offlineFlow,
                 ) { builtFeeds, metaAndDraft, selectedEditId, _, isOffline ->
                     val editingTask = selectedEditId?.let { id -> builtFeeds.tasks.firstOrNull { it.id == id } }
-                    val currentMonth = clockProvider.currentYearMonth()
+                    val today = clockProvider.today()
+                    val currentMonth = YearMonth.from(today)
                     val pendingTarget = if (currentMonth.isAfter(builtFeeds.activeMonth)) currentMonth else null
                     val hasDraftInProgress =
                         pendingTarget != null &&
@@ -185,7 +187,7 @@ class JournalViewModel(
 
                     JournalUiState(
                         activeYearMonth = builtFeeds.activeMonth,
-                        today = clockProvider.today(),
+                        today = today,
                         pendingRolloverTarget = pendingTarget,
                         hasRolloverDraftInProgress = hasDraftInProgress,
                         lastDailyReflectionDate = metaAndDraft.lastDailyReflectionDate,
@@ -454,7 +456,7 @@ class JournalViewModel(
                 val today = clockProvider.today()
                 val meta = currentJournalMeta()
                 // Monthly Reflection takes precedence and covers that day's reflection.
-                if (clockProvider.currentYearMonth().isAfter(meta.activeYearMonth)) {
+                if (YearMonth.from(today).isAfter(meta.activeYearMonth)) {
                     return@runMutation
                 }
                 val previousDate = meta.lastDailyReflectionDate
@@ -490,7 +492,7 @@ class JournalViewModel(
                     is UndoAction.RestoreDailyReflection -> {
                         val today = clockProvider.today()
                         val meta = currentJournalMeta()
-                        val hasPendingRollover = clockProvider.currentYearMonth().isAfter(meta.activeYearMonth)
+                        val hasPendingRollover = YearMonth.from(today).isAfter(meta.activeYearMonth)
                         val currentReflectionDate = meta.lastDailyReflectionDate
                         if (!hasPendingRollover &&
                             today == action.markedDate &&
