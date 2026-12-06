@@ -3,6 +3,9 @@ package net.neoturbine.seshat.presentation
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -27,6 +30,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import net.neoturbine.seshat.domain.model.DisplayPreferences
+import net.neoturbine.seshat.domain.model.MonthFeed
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.model.ThemePreference
@@ -40,9 +44,12 @@ import net.neoturbine.seshat.domain.usecase.BuildMonthFeedUseCase
 import net.neoturbine.seshat.domain.usecase.BuildRolloverQueueUseCase
 import net.neoturbine.seshat.domain.usecase.ExecuteMonthlyReflectionUseCase
 import net.neoturbine.seshat.presentation.archive.ArchiveViewModel
+import net.neoturbine.seshat.presentation.journal.JournalUiState
 import net.neoturbine.seshat.presentation.journal.JournalViewModel
 import net.neoturbine.seshat.presentation.navigation.SeshatRoute
 import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionViewModel
+import net.neoturbine.seshat.presentation.screens.DailyReflectionScreen
+import net.neoturbine.seshat.presentation.screens.FeedScreen
 import net.neoturbine.seshat.presentation.screens.AuthCheckingScreen
 import net.neoturbine.seshat.presentation.screens.AuthScreen
 import net.neoturbine.seshat.presentation.screens.SettingsScreen
@@ -1215,5 +1222,87 @@ class SeshatUiRobolectricTest {
 
         composeTestRule.onNodeWithTag("archive_list_screen").assertIsDisplayed()
         assertEquals(0, harness.taskRepo.activeMonthDetailSubscriptions)
+    }
+
+    @Test
+    fun `feed and daily reflection screens render loading indicators while loading`() {
+        val month = YearMonth.of(2026, 11)
+        val loadingState =
+            JournalUiState(
+                activeYearMonth = month,
+                today = LocalDate.of(2026, 11, 20),
+                pendingRolloverTarget = null,
+                feed = MonthFeed(month, emptyList(), emptyList(), openTaskCount = 0),
+                reflectionFeed = MonthFeed(month, emptyList(), emptyList(), openTaskCount = 0),
+                isLoading = true,
+            )
+
+        var showReflection by mutableStateOf(false)
+        composeTestRule.setContent {
+            SeshatTheme {
+                if (showReflection) {
+                    DailyReflectionScreen(
+                        uiState = loadingState,
+                        onIntent = {},
+                        onOpenArchive = {},
+                        onOpenSettings = {},
+                    )
+                } else {
+                    FeedScreen(
+                        uiState = loadingState,
+                        captureTextFlow = MutableStateFlow(""),
+                        onIntent = {},
+                        onOpenRollover = {},
+                        onOpenDailyReflection = {},
+                        onOpenArchive = {},
+                        onOpenSettings = {},
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("feed_loading_indicator").assertIsDisplayed()
+
+        composeTestRule.runOnUiThread { showReflection = true }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("reflection_loading_indicator").assertIsDisplayed()
+    }
+
+    @Test
+    fun `task row exposes state description and carryover pill announces plural history`() {
+        val nov = YearMonth.of(2026, 11)
+        val harness =
+            TestHarness(
+                initialActiveMonth = nov,
+                today = LocalDate.of(2026, 11, 20),
+                initialTasks =
+                    listOf(
+                        Task(
+                            id = "a11y-1",
+                            title = "Carry over task",
+                            status = TaskStatus.OPEN,
+                            loggedDate = LocalDate.of(2026, 10, 5),
+                            activeMonth = nov,
+                            carryoverCount = 1,
+                            originTaskId = "orig-1",
+                            createdAt = Instant.ofEpochMilli(10L),
+                        ),
+                    ),
+            )
+
+        composeTestRule.setContent {
+            SeshatTheme {
+                SeshatApp(
+                    viewModelFactory = harness.viewModelFactory,
+                    viewModel = harness.journalViewModel,
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule
+            .onNodeWithTag("task_row_a11y-1")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Open"))
+        composeTestRule.onNodeWithContentDescription("Carried over 1 month").assertIsDisplayed()
     }
 }

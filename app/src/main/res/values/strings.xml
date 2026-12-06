@@ -22,7 +22,7 @@
     <!-- Task Actions & Accessibility -->
     <string name="task_mark_done_cd">Mark task done: %1$s</string>
     <string name="task_reopen_cd">Reopen task: %1$s</string>
-    <string name="task_crossed_out_cd">Crossed out task: %1$s</string>
+    <string name="task_crossed_out_cd">More options for %1$s</string>
     <string name="task_more_actions_cd">More actions for %1$s</string>
     <string name="task_state_open">Open</string>
     <string name="task_state_done">Completed</string>
@@ -30,6 +30,7 @@
     <string name="task_action_mark_done">Mark done</string>
     <string name="task_action_reopen">Reopen</string>
     <string name="task_action_more_options">More options</string>
+    <string name="loading_journal_cd">Loading journal</string>
     <string name="loading_monthly_reflection_cd">Loading monthly reflection</string>
     <string name="loading_archive_cd">Loading past months</string>
     <string name="loading_archive_month_cd">Loading %1$s</string>

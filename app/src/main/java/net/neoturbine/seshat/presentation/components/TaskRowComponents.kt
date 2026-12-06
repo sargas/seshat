@@ -26,8 +26,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -132,11 +135,13 @@ internal fun CarryoverPill(
         } else {
             stringResource(R.string.carryover_badge_plural, carryoverCount)
         }
+    val carryoverDescription =
+        pluralStringResource(R.plurals.rollover_carryover_history, carryoverCount, carryoverCount)
 
     Surface(
         shape = RoundedCornerShape(6.dp),
         color = if (isResolved) extendedColors.resolvedContainer else colorScheme.surfaceContainerLow,
-        modifier = modifier,
+        modifier = modifier.semantics(mergeDescendants = true) { contentDescription = carryoverDescription },
     ) {
         Text(
             text = label,

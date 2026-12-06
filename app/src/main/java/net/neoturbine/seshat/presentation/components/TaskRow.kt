@@ -152,6 +152,7 @@ fun TaskRow(
                     onLongClickLabel = moreOptionsLabel,
                     onLongClick = { menuExpanded = true },
                 ).semantics {
+                    stateDescription = taskStateDescription
                     customActions = rowCustomActions
                 }.padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 2.dp)
                 .testTag("task_row_${task.id}"),
