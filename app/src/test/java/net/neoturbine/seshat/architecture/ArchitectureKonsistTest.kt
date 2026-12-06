@@ -213,18 +213,22 @@ class ArchitectureKonsistTest {
     }
 
     @Test
-    fun `concrete task repository adapters have matching unit tests`() {
+    fun `firebase task and auth repository adapters have matching unit tests`() {
         val repositoryAdapters =
             mainScope
                 .classes()
                 .withPackage("net.neoturbine.seshat.data.repository..")
                 .filter { koClass ->
                     koClass.containingFile.imports.any { import ->
-                        import.name == "net.neoturbine.seshat.domain.port.TaskRepository"
+                        import.name in
+                            setOf(
+                                "net.neoturbine.seshat.domain.port.AuthSessionRepository",
+                                "net.neoturbine.seshat.domain.port.TaskRepository",
+                            )
                     }
                 }
 
-        assertTrue("Expected concrete data task repository adapters to be present", repositoryAdapters.isNotEmpty())
+        assertTrue("Expected Firebase task and auth repository adapters to be present", repositoryAdapters.isNotEmpty())
 
         val testClassNames = testScope.classes().map { it.name }.toSet()
         repositoryAdapters.assertTrue { koClass ->
