@@ -9,10 +9,12 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.lifecycle.Lifecycle
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination.Companion.hierarchy
+import androidx.navigation.NavHostController
 import kotlinx.serialization.Serializable
 import java.time.YearMonth
 
@@ -52,6 +54,17 @@ internal fun NavDestination?.isTopLevelTab(): Boolean {
     return hierarchy.any {
         it.hasRoute<SeshatRoute.Feed>() || it.hasRoute<SeshatRoute.DailyReflection>()
     }
+}
+
+/**
+ * Pops the top destination only when it is [Lifecycle.State.RESUMED] and has a previous entry,
+ * preventing rapid double-taps during exit animations from popping past the intended destination.
+ */
+internal fun NavHostController.popBackStackIfResumed(): Boolean {
+    val currentEntry = currentBackStackEntry ?: return false
+    if (currentEntry.lifecycle.currentState != Lifecycle.State.RESUMED) return false
+    if (previousBackStackEntry == null) return false
+    return popBackStack()
 }
 
 /**
