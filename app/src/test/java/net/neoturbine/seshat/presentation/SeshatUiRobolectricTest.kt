@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -189,10 +190,10 @@ class SeshatUiRobolectricTest {
         }
         composeTestRule.waitForIdle()
 
-        // 1. Clean empty state on launch with three-mark triad emblem & no rollover/reflection banners
+        // 1. Clean empty state on launch with three-mark triad emblem & no task count pill or banners
         composeTestRule.onNodeWithTag("feed_empty_state").assertIsDisplayed()
         composeTestRule.onNodeWithTag("empty_state_brand_mark").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("feed_open_count").assertTextContains("0 open")
+        composeTestRule.onNodeWithTag("feed_open_count").assertDoesNotExist()
         composeTestRule.onNodeWithTag("rollover_banner").assertDoesNotExist()
         composeTestRule.onNodeWithTag("daily_reflection_banner").assertDoesNotExist()
 
@@ -203,12 +204,13 @@ class SeshatUiRobolectricTest {
 
         composeTestRule.onNodeWithTag("task_title_ui-1", useUnmergedTree = true).assertIsDisplayed()
         composeTestRule.onNodeWithText("Buy espresso beans").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("feed_open_count").assertTextContains("1 open")
+        composeTestRule.onNodeWithTag("feed_open_count").assertDoesNotExist()
 
-        // 3. Toggle done via bullet glyph -> shows x glyph and 0 open
+        // 3. Toggle done via bullet glyph -> switches action to reopen without showing task counts
         composeTestRule.onNodeWithTag("task_glyph_ui-1").performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("feed_open_count").assertTextContains("0 open")
+        composeTestRule.onNodeWithContentDescription("Reopen task: Buy espresso beans").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("feed_open_count").assertDoesNotExist()
 
         // 4. Tap row to edit title via bottom sheet
         composeTestRule.onNodeWithTag("task_row_ui-1").performClick()
@@ -826,5 +828,184 @@ class SeshatUiRobolectricTest {
         composeTestRule.onNodeWithTag("feed_month_header").assertTextContains("December 2026")
         composeTestRule.onNodeWithText("Publish updated case studies").assertIsDisplayed()
         assertTrue(harness.rolloverDraftRepo.draftFlow.value.isEmpty)
+    }
+
+    @Test
+    fun `task counts are hidden across feed monthly spread rollover and archive`() {
+        val oct = YearMonth.of(2026, 10)
+        val nov = YearMonth.of(2026, 11)
+        val harness =
+            TestHarness(
+                initialActiveMonth = nov,
+                today = LocalDate.of(2026, 12, 3),
+                initialTasks =
+                    listOf(
+                        Task(
+                            id = "oct-done",
+                            title = "Closed October task",
+                            status = TaskStatus.DONE,
+                            loggedDate = LocalDate.of(2026, 10, 5),
+                            activeMonth = oct,
+                            createdAt = Instant.ofEpochMilli(10L),
+                        ),
+                        Task(
+                            id = "nov-spread-1",
+                            title = "Carried task one",
+                            status = TaskStatus.OPEN,
+                            loggedDate = LocalDate.of(2026, 10, 12),
+                            activeMonth = nov,
+                            carryoverCount = 1,
+                            originTaskId = "oct-origin-1",
+                            createdAt = Instant.ofEpochMilli(20L),
+                        ),
+                        Task(
+                            id = "nov-spread-2",
+                            title = "Carried task two",
+                            status = TaskStatus.OPEN,
+                            loggedDate = LocalDate.of(2026, 9, 10),
+                            activeMonth = nov,
+                            carryoverCount = 2,
+                            originTaskId = "oct-origin-2",
+                            createdAt = Instant.ofEpochMilli(30L),
+                        ),
+                    ),
+            )
+
+        composeTestRule.setContent {
+            SeshatTheme {
+                SeshatApp(
+                    viewModelFactory = harness.viewModelFactory,
+                    viewModel = harness.journalViewModel,
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // 1. Feed hides open count pill and Monthly Spread item count, while keeping per-task carryover badges
+        composeTestRule.onNodeWithTag("feed_open_count").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Carried over", substring = false).assertIsDisplayed()
+        composeTestRule.onNodeWithText("Carried over ·", substring = true).assertDoesNotExist()
+        composeTestRule.onNodeWithText("2 mo").assertIsDisplayed()
+
+        // 2. Monthly Reflection hides progress and tally counters while keeping per-task carryover history
+        composeTestRule.onNodeWithTag("rollover_banner").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("monthly_reflection_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("rollover_progress_text").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("rollover_tally_text").assertDoesNotExist()
+        composeTestRule.onNodeWithText("decided", substring = true).assertDoesNotExist()
+        composeTestRule.onNodeWithTag("rollover_history_badge_nov-spread-2").assertIsDisplayed()
+        composeTestRule
+            .onNodeWithTag("rollover_checklist")
+            .performScrollToKey("rollover_item_nov-spread-1")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("rollover_history_badge_nov-spread-1").assertIsDisplayed()
+
+        // 3. Past Months Archive list cards omit done/carried/dropped counts
+        composeTestRule.onNodeWithTag("rollover_back_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("header_overflow_menu_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("menu_past_months_archive").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("archive_month_card_2026-10").assertIsDisplayed()
+        composeTestRule.onNodeWithText("October 2026").assertIsDisplayed()
+        composeTestRule.onNodeWithText("done ·", substring = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun `re-tapping active tab smooth scrolls feed and reflection to top while preserving scroll across switches`() {
+        val nov = YearMonth.of(2026, 11)
+        val today = LocalDate.of(2026, 11, 20)
+        val spreadTasks =
+            (1..6).map { index ->
+                Task(
+                    id = "spread-$index",
+                    title = "Carried spread item $index",
+                    status = TaskStatus.OPEN,
+                    loggedDate = LocalDate.of(2026, 10, index),
+                    activeMonth = nov,
+                    carryoverCount = 1,
+                    originTaskId = "origin-$index",
+                    createdAt = Instant.ofEpochMilli(index.toLong()),
+                )
+            }
+        val dailyTasks =
+            (1..24).map { index ->
+                val day = 1 + ((index - 1) / 2)
+                Task(
+                    id = "daily-$index",
+                    title = "Daily task entry $index",
+                    status = TaskStatus.OPEN,
+                    loggedDate = LocalDate.of(2026, 11, day),
+                    activeMonth = nov,
+                    createdAt = Instant.ofEpochMilli(100L + index),
+                )
+            }
+        val harness =
+            TestHarness(
+                initialActiveMonth = nov,
+                today = today,
+                initialTasks = spreadTasks + dailyTasks,
+            )
+
+        composeTestRule.setContent {
+            SeshatTheme {
+                SeshatApp(
+                    viewModelFactory = harness.viewModelFactory,
+                    viewModel = harness.journalViewModel,
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Feed opens at the newest daily task (daily-24)
+        composeTestRule.onNodeWithTag("task_row_daily-24").assertIsDisplayed()
+
+        // Quiet no-op when re-tapping active Feed tab while already at the top
+        composeTestRule.onNodeWithTag("nav_tab_feed").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("task_row_daily-24").assertIsDisplayed()
+
+        // Scroll Feed down to the Monthly Spread at the bottom
+        composeTestRule
+            .onNodeWithTag("feed_list")
+            .performScrollToKey("feed_spread_spread-6")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("task_row_spread-6").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("task_row_daily-24").assertDoesNotExist()
+
+        // Switch to Daily Reflection and scroll down to the bottom (newest daily task)
+        composeTestRule.onNodeWithTag("nav_tab_reflection").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("reflection_monthly_spread_header").assertIsDisplayed()
+        composeTestRule
+            .onNodeWithTag("reflection_list")
+            .performScrollToKey("reflection_task_daily-24")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("task_row_daily-24").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("reflection_monthly_spread_header").assertDoesNotExist()
+
+        // Switch back to Feed -> preserves scrolled position instead of resetting
+        composeTestRule.onNodeWithTag("nav_tab_feed").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("task_row_spread-6").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("task_row_daily-24").assertDoesNotExist()
+
+        // Re-tap active Feed tab -> smooth-scrolls Feed back to the top
+        composeTestRule.onNodeWithTag("nav_tab_feed").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("task_row_daily-24").assertIsDisplayed()
+
+        // Switch back to Daily Reflection -> preserves its scrolled position
+        composeTestRule.onNodeWithTag("nav_tab_reflection").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("task_row_daily-24").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("reflection_monthly_spread_header").assertDoesNotExist()
+
+        // Re-tap active Daily Reflection tab -> smooth-scrolls Reflection back to the top
+        composeTestRule.onNodeWithTag("nav_tab_reflection").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("reflection_monthly_spread_header").assertIsDisplayed()
     }
 }

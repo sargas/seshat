@@ -162,7 +162,7 @@ class SeshatScreenshotFlowRobolectricTest {
         val sectionEmpty = "2. First-Run & Empty States"
 
         composeTestRule.onNodeWithTag("feed_empty_state").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("feed_open_count").assertTextContains("0 open")
+        composeTestRule.onNodeWithTag("feed_open_count").assertDoesNotExist()
         composeTestRule.onNodeWithTag("rollover_banner").assertDoesNotExist()
         composeTestRule.onNodeWithTag("daily_reflection_banner").assertDoesNotExist()
         composeTestRule.onNodeWithTag("offline_indicator_pill").assertDoesNotExist()
@@ -399,6 +399,8 @@ class SeshatScreenshotFlowRobolectricTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("monthly_reflection_screen").assertIsDisplayed()
         composeTestRule.onNodeWithTag("rollover_month_header").assertTextContains("November 2026")
+        composeTestRule.onNodeWithTag("rollover_progress_text").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("rollover_tally_text").assertDoesNotExist()
         composeTestRule.onNodeWithTag("rollover_commit_button").assertIsNotEnabled()
         snap(
             section = sectionFirstRollover,
@@ -492,7 +494,7 @@ class SeshatScreenshotFlowRobolectricTest {
             title = "Monthly Reflection — Edit & Carry Expanded",
             description =
                 "All 3 tasks decided with inline Edit & Carry title + upcoming target date ('by Nov 18, 2026') " +
-                    "preserved, live tallies, and enabled commit button.",
+                    "preserved and enabled commit button without distracting tally counts.",
         )
 
         // Simulate a previously offline device syncing a prior-month open task just before commit
@@ -682,7 +684,7 @@ class SeshatScreenshotFlowRobolectricTest {
             stepKey = "archive_list_multiple_months",
             title = "Past Months Archive — Multi-Month Index",
             description =
-                "Closed months (Jan 2027, Nov 2026, Oct 2026) with counts; " +
+                "Closed months (Jan 2027, Nov 2026, Oct 2026) listed calmly without task counts; " +
                     "skipped empty December is cleanly omitted.",
         )
 

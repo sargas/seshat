@@ -36,15 +36,10 @@ import net.neoturbine.seshat.presentation.rollover.RolloverSyncNotice
 
 /**
  * Sticky bottom commit footer for Monthly Reflection showing inline commit errors,
- * calm sync-refresh notices, live triage progress counts, and the commit CTA for the target calendar month.
+ * calm sync-refresh notices, and the commit CTA for the target calendar month.
  */
 @Composable
 fun RolloverCommitBar(
-    totalCount: Int,
-    decidedCount: Int,
-    carryOverCount: Int,
-    markDoneCount: Int,
-    crossOutCount: Int,
     canCommit: Boolean,
     isCommitting: Boolean,
     hasCommitError: Boolean,
@@ -157,38 +152,6 @@ fun RolloverCommitBar(
                                 )
                             }
                         }
-                    }
-                }
-
-                if (totalCount > 0) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text =
-                                stringResource(
-                                    R.string.rollover_progress_count,
-                                    decidedCount,
-                                    totalCount,
-                                ),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colorScheme.onSurface,
-                            modifier = Modifier.testTag("rollover_progress_text"),
-                        )
-                        Text(
-                            text =
-                                stringResource(
-                                    R.string.rollover_tally_summary,
-                                    carryOverCount,
-                                    markDoneCount,
-                                    crossOutCount,
-                                ),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colorScheme.onSurfaceVariant,
-                            modifier = Modifier.testTag("rollover_tally_text"),
-                        )
                     }
                 }
 

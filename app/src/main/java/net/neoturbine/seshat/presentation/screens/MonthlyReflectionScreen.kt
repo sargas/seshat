@@ -256,13 +256,7 @@ fun MonthlyReflectionScreen(
 
         // Sticky bottom commit bar
         if (!uiState.isLoading && uiState.error != RolloverError.LOAD_FAILED && uiState.isRolloverEligible) {
-            val summary = uiState.summary
             RolloverCommitBar(
-                totalCount = summary.totalCount,
-                decidedCount = summary.decidedCount,
-                carryOverCount = summary.carryOverCount,
-                markDoneCount = summary.markDoneCount,
-                crossOutCount = summary.crossOutCount,
                 canCommit = uiState.canCommit,
                 isCommitting = uiState.isCommitting,
                 hasCommitError = uiState.error == RolloverError.COMMIT_FAILED,

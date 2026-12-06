@@ -1,16 +1,11 @@
-<resources xmlns:tools="http://schemas.android.com/tools">
+<resources>
     <string name="app_name">Seshat</string>
 
     <!-- Navigation -->
     <string name="nav_feed">Feed</string>
     <string name="nav_reflection">Daily Reflection</string>
 
-    <!-- Header & Open Count -->
-    <string name="open_count_zero">0 open</string>
-    <plurals name="open_count">
-        <item quantity="one">%1$d open</item>
-        <item quantity="other">%1$d open</item>
-    </plurals>
+    <!-- Header -->
     <string name="reflection_subtitle">Oldest to newest</string>
 
     <!-- Quick Capture -->
@@ -103,8 +98,6 @@
     <string name="rollover_edit_helper">Original entry stays preserved in archive.</string>
     <string name="rollover_edit_error_blank">Enter a task title to carry forward</string>
     <string name="rollover_edit_target_date_label">Target date (optional)</string>
-    <string name="rollover_progress_count" tools:ignore="PluralsCandidate">%1$d of %2$d decided</string>
-    <string name="rollover_tally_summary" tools:ignore="PluralsCandidate">%1$d carry · %2$d done · %3$d cross out</string>
     <string name="rollover_commit_button">Complete %1$s Rollover</string>
     <string name="rollover_all_clear_title">All clear — ready for %1$s</string>
     <string name="rollover_all_clear_body">There are no open tasks to triage. Start your new month whenever you are ready.</string>
@@ -125,7 +118,6 @@
     <string name="archive_month_read_only_badge">Read-only</string>
     <string name="archive_month_empty_title">Quiet month</string>
     <string name="archive_month_empty_body">No entries were recorded for %1$s.</string>
-    <string name="archive_summary_counts" tools:ignore="PluralsCandidate">%1$d done · %2$d carried · %3$d dropped</string>
     <string name="archive_task_done_cd">Completed: %1$s</string>
     <string name="archive_task_crossed_out_cd">Crossed out: %1$s</string>
     <string name="archive_task_migrated_cd">Carried over: %1$s</string>

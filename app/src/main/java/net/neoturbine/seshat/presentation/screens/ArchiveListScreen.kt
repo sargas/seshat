@@ -144,27 +144,12 @@ private fun ArchivedMonthCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(
+            Text(
+                text = monthTitle,
+                style = MaterialTheme.typography.titleLarge,
+                color = colorScheme.onSurface,
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Text(
-                    text = monthTitle,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = colorScheme.onSurface,
-                )
-                Text(
-                    text =
-                        stringResource(
-                            R.string.archive_summary_counts,
-                            summary.doneCount,
-                            summary.migratedCount,
-                            summary.crossedOutCount,
-                        ),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colorScheme.onSurfaceVariant,
-                )
-            }
+            )
 
             Icon(
                 imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,

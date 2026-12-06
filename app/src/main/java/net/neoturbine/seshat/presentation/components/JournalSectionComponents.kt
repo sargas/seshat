@@ -84,7 +84,6 @@ internal fun LazyListScope.monthlySpreadSection(
         contentType = "monthly_spread_header",
     ) {
         MonthlySpreadHeader(
-            itemCount = tasks.size,
             modifier =
                 Modifier
                     .padding(horizontal = 4.dp)
@@ -153,10 +152,7 @@ fun DailyLogDateHeader(
 }
 
 @Composable
-fun MonthlySpreadHeader(
-    itemCount: Int,
-    modifier: Modifier = Modifier,
-) {
+fun MonthlySpreadHeader(modifier: Modifier = Modifier) {
     val colorScheme = MaterialTheme.colorScheme
 
     Column(
@@ -176,7 +172,7 @@ fun MonthlySpreadHeader(
                 color = colorScheme.primary,
             )
             Text(
-                text = "${stringResource(R.string.section_monthly_spread_subtitle)} · $itemCount",
+                text = stringResource(R.string.section_monthly_spread_subtitle),
                 style = MaterialTheme.typography.labelSmall,
                 color = colorScheme.onSurfaceVariant,
             )

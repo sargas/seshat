@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -21,6 +22,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -85,6 +87,9 @@ fun SeshatApp(
     navController: NavHostController = rememberNavController(),
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
+    val feedListState = rememberLazyListState()
+    val reflectionListState = rememberLazyListState()
+    val coroutineScope = rememberCoroutineScope()
     val resources = LocalResources.current
     val lifecycleOwner = LocalLifecycleOwner.current
 
@@ -245,7 +250,17 @@ fun SeshatApp(
                         } == true
                     NavigationBarItem(
                         selected = feedSelected,
-                        onClick = navigateToFeedTab,
+                        onClick = {
+                            if (feedSelected) {
+                                if (feedListState.canScrollBackward) {
+                                    coroutineScope.launch {
+                                        feedListState.animateScrollToItem(0)
+                                    }
+                                }
+                            } else {
+                                navigateToFeedTab()
+                            }
+                        },
                         icon = {
                             Icon(
                                 imageVector = ImageVector.vectorResource(R.drawable.ic_format_list_bulleted),
@@ -270,7 +285,17 @@ fun SeshatApp(
                         } == true
                     NavigationBarItem(
                         selected = reflectionSelected,
-                        onClick = navigateToDailyReflectionTab,
+                        onClick = {
+                            if (reflectionSelected) {
+                                if (reflectionListState.canScrollBackward) {
+                                    coroutineScope.launch {
+                                        reflectionListState.animateScrollToItem(0)
+                                    }
+                                }
+                            } else {
+                                navigateToDailyReflectionTab()
+                            }
+                        },
                         icon = {
                             Icon(
                                 imageVector =
@@ -329,6 +354,7 @@ fun SeshatApp(
                             onOpenDailyReflection = navigateToDailyReflectionTab,
                             onOpenArchive = navigateToArchive,
                             onOpenSettings = navigateToSettings,
+                            listState = feedListState,
                         )
                     }
                 }
@@ -344,6 +370,7 @@ fun SeshatApp(
                             onIntent = viewModel::onIntent,
                             onOpenArchive = navigateToArchive,
                             onOpenSettings = navigateToSettings,
+                            listState = reflectionListState,
                         )
                     }
                 }

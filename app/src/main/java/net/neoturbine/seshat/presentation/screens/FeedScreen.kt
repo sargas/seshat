@@ -14,12 +14,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -27,7 +26,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -56,16 +54,12 @@ fun FeedScreen(
     onOpenArchive: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    listState: LazyListState = rememberLazyListState(),
 ) {
     val locale = Locale.getDefault()
     val monthTitle =
         remember(uiState.activeYearMonth, locale) {
             formatMonthHeader(uiState.activeYearMonth)
-        }
-    val openCountLabel =
-        when (val count = uiState.feed.openTaskCount) {
-            0 -> stringResource(R.string.open_count_zero)
-            else -> pluralStringResource(R.plurals.open_count, count, count)
         }
     val colorScheme = MaterialTheme.colorScheme
 
@@ -76,7 +70,7 @@ fun FeedScreen(
                 .widthIn(max = 640.dp)
                 .testTag("feed_screen"),
     ) {
-        // Editorial top header with open counter and single overflow menu
+        // Editorial top header with single overflow menu
         Row(
             modifier =
                 Modifier
@@ -95,29 +89,10 @@ fun FeedScreen(
                         .testTag("feed_month_header"),
             )
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = colorScheme.surfaceContainerLow,
-                ) {
-                    Text(
-                        text = openCountLabel,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colorScheme.onSurfaceVariant,
-                        modifier =
-                            Modifier
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
-                                .testTag("feed_open_count"),
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(2.dp))
-
-                JournalHeaderOverflowMenu(
-                    onOpenArchive = onOpenArchive,
-                    onOpenSettings = onOpenSettings,
-                )
-            }
+            JournalHeaderOverflowMenu(
+                onOpenArchive = onOpenArchive,
+                onOpenSettings = onOpenSettings,
+            )
         }
 
         // Subtle offline-only indicator (never shown on routine online edits)
@@ -172,6 +147,7 @@ fun FeedScreen(
             )
         } else {
             LazyColumn(
+                state = listState,
                 modifier =
                     Modifier
                         .fillMaxSize()

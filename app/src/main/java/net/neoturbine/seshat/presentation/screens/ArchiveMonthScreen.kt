@@ -113,7 +113,6 @@ fun ArchiveMonthScreen(
                             contentType = "spread_header",
                         ) {
                             MonthlySpreadHeader(
-                                itemCount = detail.monthlySpread.size,
                                 modifier =
                                     Modifier
                                         .padding(horizontal = 4.dp)
