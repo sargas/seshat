@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <style name="Theme.Seshat" parent="android:Theme.DeviceDefault.NoActionBar" />
+    <style name="Theme.Seshat" parent="android:Theme.DeviceDefault.NoActionBar">
+        <item name="android:windowBackground">#FAF7F2</item>
+        <item name="android:windowSplashScreenBackground">#FAF7F2</item>
+    </style>
 </resources>

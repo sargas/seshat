@@ -19,14 +19,20 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.neoturbine.seshat.app.GoogleCredentialAuthController
 import net.neoturbine.seshat.app.SeshatApplication
 import net.neoturbine.seshat.app.SeshatContainer
+import net.neoturbine.seshat.domain.model.DisplayPreferences
 import net.neoturbine.seshat.domain.model.ThemePreference
 import net.neoturbine.seshat.presentation.SeshatApp
 import net.neoturbine.seshat.presentation.screens.AuthCheckingScreen
@@ -39,18 +45,35 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         val container = (application as SeshatApplication).container
-        var preferencesLoaded = false
-        installPreferencesPreDrawGate { preferencesLoaded }
+        var isPreferencesGateOpen = false
+        val hasTimedOut = mutableStateOf(false)
+        installPreferencesPreDrawGate { isPreferencesGateOpen }
+
+        // Ensure a stalled DataStore read never freezes the cold-start frame indefinitely.
+        lifecycleScope.launch {
+            delay(PRE_DRAW_TIMEOUT_MILLIS)
+            if (!isPreferencesGateOpen) {
+                hasTimedOut.value = true
+                isPreferencesGateOpen = true
+                findViewById<View>(android.R.id.content).invalidate()
+            }
+        }
 
         setContent {
             val displayPreferences by container.preferencesRepository
                 .observeDisplayPreferences()
                 .collectAsStateWithLifecycle(initialValue = null)
 
-            val loadedPreferences = displayPreferences ?: return@setContent
+            val loadedPreferences =
+                displayPreferences
+                    ?: if (hasTimedOut.value) {
+                        DisplayPreferences()
+                    } else {
+                        return@setContent
+                    }
             SideEffect {
-                if (!preferencesLoaded) {
-                    preferencesLoaded = true
+                if (!isPreferencesGateOpen) {
+                    isPreferencesGateOpen = true
                 }
             }
 
@@ -77,18 +100,28 @@ class MainActivity : ComponentActivity() {
     }
 
     // Hold the first frame on the native launch screen until DataStore emits the saved
-    // DisplayPreferences so explicit Dark or Light mode never flashes on cold start.
+    // DisplayPreferences (or the timeout fallback fires) so explicit Dark or Light mode
+    // never flashes on cold start.
     private fun installPreferencesPreDrawGate(isLoaded: () -> Boolean) {
         val contentView = findViewById<View>(android.R.id.content)
-        contentView.viewTreeObserver.addOnPreDrawListener(
+        val listener =
             object : ViewTreeObserver.OnPreDrawListener {
                 override fun onPreDraw(): Boolean =
                     if (isLoaded()) {
-                        contentView.viewTreeObserver.removeOnPreDrawListener(this)
+                        if (contentView.viewTreeObserver.isAlive) {
+                            contentView.viewTreeObserver.removeOnPreDrawListener(this)
+                        }
                         true
                     } else {
                         false
                     }
+            }
+        contentView.viewTreeObserver.addOnPreDrawListener(listener)
+        lifecycle.addObserver(
+            LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_DESTROY && contentView.viewTreeObserver.isAlive) {
+                    contentView.viewTreeObserver.removeOnPreDrawListener(listener)
+                }
             },
         )
     }
@@ -106,6 +139,10 @@ class MainActivity : ComponentActivity() {
             onDispose {}
         }
     }
+
+    private companion object {
+        const val PRE_DRAW_TIMEOUT_MILLIS = 500L
+    }
 }
 
 @Composable
@@ -120,12 +157,12 @@ private fun SeshatAuthenticatedRoot(
         )
 
     val coroutineScope = rememberCoroutineScope()
-    var hasAttemptedAutoSignIn by remember { mutableStateOf(signedInAccount != null) }
+    var hasAttemptedAutoSignIn by rememberSaveable { mutableStateOf(signedInAccount != null) }
     var isSigningIn by remember { mutableStateOf(false) }
     var authErrorMessage by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
-        if (signedInAccount == null) {
+        if (signedInAccount == null && !hasAttemptedAutoSignIn) {
             try {
                 GoogleCredentialAuthController.attemptAutoSignIn(activity)
             } finally {
