@@ -167,6 +167,12 @@ jobs:
         run: |
           rm -f "$RUNNER_TEMP/play-upload-key.jks" app/google-services.json
 
+      - name: Set up Ruby and Bundler for Fastlane
+        uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1
+        with:
+          ruby-version: '3.3'
+          bundler-cache: true
+
       - name: Authenticate to Google Cloud (Workload Identity Federation)
         id: auth
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
@@ -174,12 +180,6 @@ jobs:
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.GCP_PLAY_SERVICE_ACCOUNT }}
           create_credentials_file: true
-
-      - name: Set up Ruby and Bundler for Fastlane
-        uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1
-        with:
-          ruby-version: '3.3'
-          bundler-cache: true
 
       - name: Upload signed AAB to Google Play Internal Testing track
         env:
