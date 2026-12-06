@@ -223,7 +223,7 @@ tasks
 dependencies {
     constraints {
         // Inherited by testImplementation (Robolectric); Guava's Gradle Module Metadata handles
-        // Android vs. JVM variant selection automatically from this single -android pin.
+        // Android vs. JVM variant selection automatically from this single -android floor.
         implementation(libs.guava) {
             because("Fix CVE-2026-102554 in transitive Firebase Firestore and Robolectric Guava dependencies")
         }
@@ -231,6 +231,24 @@ dependencies {
             because(
                 "Fix CVE-2026-8763, CVE-2026-13506, CVE-2026-5598, CVE-2026-0636 in transitive Robolectric Bouncy Castle dependency",
             )
+        }
+        testImplementation(libs.jsoup) {
+            because("Fix CVE-2026-75140 in transitive Compose accessibility test jsoup dependency")
+        }
+        add("androidLintTool", libs.guava) {
+            because("Fix CVE-2026-102554 in transitive Android Lint Guava dependency")
+        }
+        add("androidLintTool", libs.bouncycastle.bcprov) {
+            because("Fix CVE-2026-8763 and CVE-2026-13506 in transitive Android Lint Bouncy Castle dependency")
+        }
+        add("androidLintTool", libs.bouncycastle.bcpkix) {
+            because("Keep Android Lint Bouncy Castle PKIX module version-aligned with bcprov")
+        }
+        add("androidLintTool", libs.bouncycastle.bcutil) {
+            because("Keep Android Lint Bouncy Castle util module version-aligned with bcprov")
+        }
+        add("androidLintTool", libs.commons.lang3) {
+            because("Fix CVE-2025-48924 in transitive Android Lint commons-lang3 dependency")
         }
     }
 

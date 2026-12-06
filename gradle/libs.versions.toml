@@ -28,10 +28,13 @@ ktlint = "1.8.0"
 detekt = "2.0.0-alpha.7"
 composeRulesDetekt = "0.6.10"
 kover = "0.9.11"
-# Single -android pin keeps Dependabot PRs clean and avoids SimilarGradleDependency lint;
+# Minimum-version security floors (Gradle `require` allows any higher version requested transitively).
+# Single -android coordinate keeps Dependabot PRs clean and avoids SimilarGradleDependency lint;
 # Guava's Gradle Module Metadata automatically selects the right Android/JVM variant per consumer.
-guava = "33.8.0-android"
-bouncycastle = "1.87"
+guava = { require = "33.8.0-android" }
+bouncycastle = { require = "1.87" }
+commonsLang3 = { require = "3.22.0" }
+jsoup = { require = "1.23.2" }
 profileinstaller = "1.4.1"
 mockito = "5.25.0"
 
@@ -75,6 +78,10 @@ kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-
 compose-rules-detekt = { group = "io.nlopez.compose.rules", name = "detekt", version.ref = "composeRulesDetekt" }
 guava = { group = "com.google.guava", name = "guava", version.ref = "guava" }
 bouncycastle-bcprov = { group = "org.bouncycastle", name = "bcprov-jdk18on", version.ref = "bouncycastle" }
+bouncycastle-bcpkix = { group = "org.bouncycastle", name = "bcpkix-jdk18on", version.ref = "bouncycastle" }
+bouncycastle-bcutil = { group = "org.bouncycastle", name = "bcutil-jdk18on", version.ref = "bouncycastle" }
+commons-lang3 = { group = "org.apache.commons", name = "commons-lang3", version.ref = "commonsLang3" }
+jsoup = { group = "org.jsoup", name = "jsoup", version.ref = "jsoup" }
 androidx-profileinstaller = { group = "androidx.profileinstaller", name = "profileinstaller", version.ref = "profileinstaller" }
 mockito-core = { group = "org.mockito", name = "mockito-core", version.ref = "mockito" }
 

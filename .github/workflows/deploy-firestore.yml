@@ -100,8 +100,6 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    env:
-      FIREBASE_TOOLS_VERSION: '15.38.0'
 
     steps:
       - name: Checkout target commit
@@ -132,16 +130,17 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.npm
-          key: ${{ runner.os }}-npm-firebase-deploy-${{ env.FIREBASE_TOOLS_VERSION }}
+          key: ${{ runner.os }}-npm-firebase-deploy-${{ hashFiles('.github/firebase-deploy/package-lock.json') }}
           restore-keys: |
             ${{ runner.os }}-npm-firebase-deploy-
 
-      - name: Install pinned Firebase CLI in runner temp
+      - name: Install lockfile-pinned Firebase CLI in runner temp
         run: |
           DEPS_DIR="$RUNNER_TEMP/firebase-deploy-deps"
           mkdir -p "$DEPS_DIR"
-          npm --prefix "$DEPS_DIR" install --ignore-scripts --no-audit --no-fund --prefer-offline \
-            "firebase-tools@${FIREBASE_TOOLS_VERSION}"
+          cp .github/firebase-deploy/package.json .github/firebase-deploy/package-lock.json "$DEPS_DIR/"
+          cd "$DEPS_DIR"
+          npm ci --ignore-scripts --no-audit --no-fund --prefer-offline
 
       - name: Authenticate to Google Cloud (Workload Identity Federation)
         id: auth

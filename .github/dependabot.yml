@@ -110,7 +110,7 @@ updates:
           - "androidx.test*"
           - "org.jetbrains.kotlinx.kover*"
 
-      # Transitive security-constraint pins (app/test runtime & buildscript).
+      # Transitive security-constraint floors (app/test runtime, lint tool & buildscript).
       security-constraints:
         patterns:
           - "com.google.guava:guava"
@@ -119,6 +119,7 @@ updates:
           - "org.jdom:jdom2"
           - "org.apache.commons:commons-lang3"
           - "org.freemarker:freemarker"
+          - "org.jsoup:jsoup"
 
   - package-ecosystem: "bundler"
     directory: "/"
