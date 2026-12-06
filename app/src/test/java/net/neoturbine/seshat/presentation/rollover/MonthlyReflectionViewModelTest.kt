@@ -45,6 +45,58 @@ class MonthlyReflectionViewModelTest {
     }
 
     @Test
+    fun `rollover completion clears stale items and buffers effect until collector resumes`() =
+        runTest(testDispatcher) {
+            val nov = YearMonth.of(2026, 11)
+            val dec = YearMonth.of(2026, 12)
+            val task =
+                Task(
+                    id = "t-bg-1",
+                    title = "Finish review",
+                    status = TaskStatus.OPEN,
+                    loggedDate = LocalDate.of(2026, 11, 20),
+                    activeMonth = nov,
+                    createdAt = Instant.ofEpochMilli(100L),
+                )
+            val repo = FakeTaskRepository(initialMonth = nov, initialTasks = listOf(task))
+            val clock = FakeClockProvider(LocalDate.of(2026, 12, 1))
+            val queueUseCase = BuildRolloverQueueUseCase()
+            val executeUseCase =
+                ExecuteMonthlyReflectionUseCase(
+                    taskRepository = repo,
+                    buildRolloverQueueUseCase = queueUseCase,
+                    clockProvider = clock,
+                    idGenerator = { "carried-bg-1" },
+                )
+            val vm =
+                MonthlyReflectionViewModel(
+                    taskRepository = repo,
+                    buildRolloverQueueUseCase = queueUseCase,
+                    executeMonthlyReflectionUseCase = executeUseCase,
+                    clockProvider = clock,
+                )
+            advanceUntilIdle()
+
+            // Commit without an active effects collector (simulating background/rotation mid-commit)
+            vm.onIntent(MonthlyReflectionIntent.SelectChoice("t-bg-1", RolloverChoice.MARK_DONE))
+            vm.onIntent(MonthlyReflectionIntent.CommitRollover)
+            advanceUntilIdle()
+
+            assertTrue(vm.uiState.value.items.isEmpty())
+            assertEquals(dec, vm.uiState.value.closingYearMonth)
+            assertFalse(vm.uiState.value.isCommitting)
+
+            // Once UI resumes collecting, buffered completion effect is delivered
+            val effects = mutableListOf<MonthlyReflectionEffect>()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                vm.effects.collect { effects += it }
+            }
+            advanceUntilIdle()
+
+            assertEquals(listOf(MonthlyReflectionEffect.RolloverCompleted(dec)), effects)
+        }
+
+    @Test
     fun `gates commit until all prior-month open items have valid decisions and excludes current-month captures`() =
         runTest(testDispatcher) {
             val nov = YearMonth.of(2026, 11)

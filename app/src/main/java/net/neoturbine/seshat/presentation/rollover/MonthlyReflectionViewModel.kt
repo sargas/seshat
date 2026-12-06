@@ -5,14 +5,14 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -48,8 +48,8 @@ class MonthlyReflectionViewModel(
         )
     val uiState: StateFlow<MonthlyReflectionUiState> = _uiState.asStateFlow()
 
-    private val _effects = MutableSharedFlow<MonthlyReflectionEffect>(extraBufferCapacity = 4)
-    val effects: SharedFlow<MonthlyReflectionEffect> = _effects.asSharedFlow()
+    private val _effects = Channel<MonthlyReflectionEffect>(Channel.BUFFERED)
+    val effects: Flow<MonthlyReflectionEffect> = _effects.receiveAsFlow()
 
     private val draftWriteMutex = Mutex()
     private var pendingTitleSaveJob: Job? = null
@@ -267,8 +267,16 @@ class MonthlyReflectionViewModel(
         when (result) {
             is RolloverExecutionResult.Completed -> {
                 clearDraftSafely(markCompleted = true)
-                _uiState.update { it.copy(isCommitting = false, error = null, syncNotice = null) }
-                _effects.emit(MonthlyReflectionEffect.RolloverCompleted(result.outcome.targetMonth))
+                _uiState.update { state ->
+                    state.copy(
+                        closingYearMonth = result.outcome.targetMonth,
+                        items = emptyList(),
+                        isCommitting = false,
+                        error = null,
+                        syncNotice = null,
+                    )
+                }
+                _effects.send(MonthlyReflectionEffect.RolloverCompleted(result.outcome.targetMonth))
             }
 
             is RolloverExecutionResult.QueueOutdated -> {

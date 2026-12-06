@@ -672,6 +672,28 @@ class JournalViewModelTest {
         }
 
     @Test
+    fun `one-shot effects are buffered and delivered when collector subscribes after emission`() =
+        runTest {
+            collectUiState()
+            advanceUntilIdle()
+
+            // Emit an effect while no UI collector is subscribed (e.g., during backgrounding/rotation)
+            viewModel.onIntent(JournalIntent.NotifyRolloverCompleted(YearMonth.of(2026, 12)))
+            advanceUntilIdle()
+
+            val collected = mutableListOf<JournalEffect>()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                viewModel.effects.collect { collected += it }
+            }
+            advanceUntilIdle()
+
+            assertEquals(
+                listOf(JournalEffect.ShowRolloverCompletedSnackbar(YearMonth.of(2026, 12))),
+                collected,
+            )
+        }
+
+    @Test
     fun `quick capture write failure restores draft text and emits storage error`() =
         runTest {
             val effects = mutableListOf<JournalEffect>()

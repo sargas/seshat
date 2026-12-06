@@ -4,13 +4,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
@@ -23,6 +22,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -62,8 +62,8 @@ class JournalViewModel(
     private val clockRefreshTick = MutableStateFlow(0L)
     private val retryTrigger = MutableStateFlow(0L)
 
-    private val _effects = MutableSharedFlow<JournalEffect>(extraBufferCapacity = 8)
-    val effects: SharedFlow<JournalEffect> = _effects.asSharedFlow()
+    private val _effects = Channel<JournalEffect>(Channel.BUFFERED)
+    val effects: Flow<JournalEffect> = _effects.receiveAsFlow()
 
     private val offlineFlow: Flow<Boolean> =
         connectivityRepository?.observeIsOffline() ?: flowOf(false)
@@ -277,7 +277,7 @@ class JournalViewModel(
 
             is JournalIntent.NotifyRolloverCompleted -> {
                 viewModelScope.launch {
-                    _effects.emit(JournalEffect.ShowRolloverCompletedSnackbar(intent.targetMonth))
+                    _effects.send(JournalEffect.ShowRolloverCompletedSnackbar(intent.targetMonth))
                 }
             }
         }
@@ -353,7 +353,7 @@ class JournalViewModel(
                             resolvedAt = nextResolvedAt,
                         ),
                 )
-                _effects.emit(
+                _effects.send(
                     JournalEffect.ShowUndoSnackbar(
                         kind = snackbarKind,
                         undoAction = UndoAction.RestoreTask(current),
@@ -396,7 +396,7 @@ class JournalViewModel(
                             resolvedAt = nextResolvedAt,
                         ),
                 )
-                _effects.emit(
+                _effects.send(
                     JournalEffect.ShowUndoSnackbar(
                         kind = snackbarKind,
                         undoAction = UndoAction.RestoreTask(current),
@@ -438,7 +438,7 @@ class JournalViewModel(
             runMutation {
                 val current = findTask(taskId) ?: return@runMutation
                 taskRepository.deleteTask(taskId)
-                _effects.emit(
+                _effects.send(
                     JournalEffect.ShowUndoSnackbar(
                         kind = SnackbarKind.TASK_DELETED,
                         undoAction = UndoAction.RestoreTask(current),
@@ -462,7 +462,7 @@ class JournalViewModel(
                     return@runMutation
                 }
                 taskRepository.setLastDailyReflectionDate(today)
-                _effects.emit(
+                _effects.send(
                     JournalEffect.DailyReflectionCompleted(
                         undoAction =
                             UndoAction.RestoreDailyReflection(
@@ -519,7 +519,7 @@ class JournalViewModel(
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            _effects.emit(JournalEffect.ShowStorageError)
+            _effects.send(JournalEffect.ShowStorageError)
             false
         }
 

@@ -50,9 +50,11 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import net.neoturbine.seshat.R
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.presentation.archive.ArchiveIntent
@@ -170,65 +172,67 @@ fun SeshatApp(
 
     LaunchedEffect(viewModel, lifecycleOwner) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            var activeSnackbarJob: Job? = null
-            viewModel.effects.collect { effect ->
-                activeSnackbarJob?.cancel()
-                activeSnackbarJob =
-                    launch {
-                        snackbarHostState.currentSnackbarData?.dismiss()
-                        when (effect) {
-                            is JournalEffect.ShowUndoSnackbar -> {
-                                val messageRes =
-                                    when (effect.kind) {
-                                        SnackbarKind.TASK_DONE -> R.string.snackbar_task_done
-                                        SnackbarKind.TASK_REOPENED -> R.string.snackbar_task_reopened
-                                        SnackbarKind.TASK_CROSSED_OUT -> R.string.snackbar_task_crossed_out
-                                        SnackbarKind.TASK_RESTORED -> R.string.snackbar_task_restored
-                                        SnackbarKind.TASK_DELETED -> R.string.snackbar_task_deleted
+            withContext(Dispatchers.Main.immediate) {
+                var activeSnackbarJob: Job? = null
+                viewModel.effects.collect { effect ->
+                    activeSnackbarJob?.cancel()
+                    activeSnackbarJob =
+                        launch {
+                            snackbarHostState.currentSnackbarData?.dismiss()
+                            when (effect) {
+                                is JournalEffect.ShowUndoSnackbar -> {
+                                    val messageRes =
+                                        when (effect.kind) {
+                                            SnackbarKind.TASK_DONE -> R.string.snackbar_task_done
+                                            SnackbarKind.TASK_REOPENED -> R.string.snackbar_task_reopened
+                                            SnackbarKind.TASK_CROSSED_OUT -> R.string.snackbar_task_crossed_out
+                                            SnackbarKind.TASK_RESTORED -> R.string.snackbar_task_restored
+                                            SnackbarKind.TASK_DELETED -> R.string.snackbar_task_deleted
+                                        }
+                                    val result =
+                                        snackbarHostState.showSnackbar(
+                                            message = resources.getString(messageRes),
+                                            actionLabel = resources.getString(R.string.action_undo),
+                                            duration = SnackbarDuration.Short,
+                                        )
+                                    if (result == SnackbarResult.ActionPerformed) {
+                                        viewModel.onIntent(JournalIntent.PerformUndo(effect.undoAction))
                                     }
-                                val result =
+                                }
+
+                                is JournalEffect.DailyReflectionCompleted -> {
+                                    navigateToFeedTab()
+                                    val result =
+                                        snackbarHostState.showSnackbar(
+                                            message = resources.getString(R.string.snackbar_daily_reflection_done),
+                                            actionLabel = resources.getString(R.string.action_undo),
+                                            duration = SnackbarDuration.Short,
+                                        )
+                                    if (result == SnackbarResult.ActionPerformed) {
+                                        viewModel.onIntent(JournalIntent.PerformUndo(effect.undoAction))
+                                    }
+                                }
+
+                                is JournalEffect.ShowRolloverCompletedSnackbar -> {
                                     snackbarHostState.showSnackbar(
-                                        message = resources.getString(messageRes),
-                                        actionLabel = resources.getString(R.string.action_undo),
+                                        message =
+                                            resources.getString(
+                                                R.string.snackbar_rollover_completed,
+                                                formatMonthHeader(effect.targetMonth),
+                                            ),
                                         duration = SnackbarDuration.Short,
                                     )
-                                if (result == SnackbarResult.ActionPerformed) {
-                                    viewModel.onIntent(JournalIntent.PerformUndo(effect.undoAction))
                                 }
-                            }
 
-                            is JournalEffect.DailyReflectionCompleted -> {
-                                navigateToFeedTab()
-                                val result =
+                                JournalEffect.ShowStorageError -> {
                                     snackbarHostState.showSnackbar(
-                                        message = resources.getString(R.string.snackbar_daily_reflection_done),
-                                        actionLabel = resources.getString(R.string.action_undo),
+                                        message = resources.getString(R.string.snackbar_storage_error),
                                         duration = SnackbarDuration.Short,
                                     )
-                                if (result == SnackbarResult.ActionPerformed) {
-                                    viewModel.onIntent(JournalIntent.PerformUndo(effect.undoAction))
                                 }
-                            }
-
-                            is JournalEffect.ShowRolloverCompletedSnackbar -> {
-                                snackbarHostState.showSnackbar(
-                                    message =
-                                        resources.getString(
-                                            R.string.snackbar_rollover_completed,
-                                            formatMonthHeader(effect.targetMonth),
-                                        ),
-                                    duration = SnackbarDuration.Short,
-                                )
-                            }
-
-                            JournalEffect.ShowStorageError -> {
-                                snackbarHostState.showSnackbar(
-                                    message = resources.getString(R.string.snackbar_storage_error),
-                                    duration = SnackbarDuration.Short,
-                                )
                             }
                         }
-                    }
+                }
             }
         }
     }
@@ -407,13 +411,15 @@ fun SeshatApp(
                     val rolloverLifecycleOwner = LocalLifecycleOwner.current
                     LaunchedEffect(rolloverViewModel, rolloverLifecycleOwner) {
                         rolloverLifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                            rolloverViewModel.effects.collect { effect ->
-                                when (effect) {
-                                    is MonthlyReflectionEffect.RolloverCompleted -> {
-                                        viewModel.onIntent(
-                                            JournalIntent.NotifyRolloverCompleted(effect.targetMonth),
-                                        )
-                                        navController.popBackStack<SeshatRoute.MonthlyReflection>(inclusive = true)
+                            withContext(Dispatchers.Main.immediate) {
+                                rolloverViewModel.effects.collect { effect ->
+                                    when (effect) {
+                                        is MonthlyReflectionEffect.RolloverCompleted -> {
+                                            viewModel.onIntent(
+                                                JournalIntent.NotifyRolloverCompleted(effect.targetMonth),
+                                            )
+                                            navController.popBackStack<SeshatRoute.MonthlyReflection>(inclusive = true)
+                                        }
                                     }
                                 }
                             }
