@@ -7,12 +7,7 @@ import net.neoturbine.seshat.domain.model.Task
 import java.time.LocalDate
 import java.time.YearMonth
 
-enum class RolloverChoice {
-    CARRY_OVER,
-    EDIT_AND_CARRY,
-    MARK_DONE,
-    CROSS_OUT,
-}
+typealias RolloverChoice = RolloverDraftChoice
 
 enum class RolloverError {
     LOAD_FAILED,
@@ -23,42 +18,26 @@ enum class RolloverSyncNotice {
     NEW_TASKS_SYNCED,
 }
 
-internal fun RolloverChoice.toDraftChoice(): RolloverDraftChoice =
-    when (this) {
-        RolloverChoice.CARRY_OVER -> RolloverDraftChoice.CARRY_OVER
-        RolloverChoice.EDIT_AND_CARRY -> RolloverDraftChoice.EDIT_AND_CARRY
-        RolloverChoice.MARK_DONE -> RolloverDraftChoice.MARK_DONE
-        RolloverChoice.CROSS_OUT -> RolloverDraftChoice.CROSS_OUT
-    }
-
-internal fun RolloverDraftChoice.toUiChoice(): RolloverChoice =
-    when (this) {
-        RolloverDraftChoice.CARRY_OVER -> RolloverChoice.CARRY_OVER
-        RolloverDraftChoice.EDIT_AND_CARRY -> RolloverChoice.EDIT_AND_CARRY
-        RolloverDraftChoice.MARK_DONE -> RolloverChoice.MARK_DONE
-        RolloverDraftChoice.CROSS_OUT -> RolloverChoice.CROSS_OUT
-    }
-
 @Immutable
 data class RolloverTriageItem(
     val task: Task,
-    val selectedChoice: RolloverChoice? = null,
+    val selectedChoice: RolloverDraftChoice? = null,
     val editedTitle: String = task.title,
     val editedTargetDate: LocalDate? = null,
 ) {
     val isEditBlankError: Boolean
-        get() = selectedChoice == RolloverChoice.EDIT_AND_CARRY && editedTitle.trim().isEmpty()
+        get() = selectedChoice == RolloverDraftChoice.EDIT_AND_CARRY && editedTitle.trim().isEmpty()
 
     val isValidDecision: Boolean
         get() =
             when (selectedChoice) {
                 null -> false
 
-                RolloverChoice.EDIT_AND_CARRY -> editedTitle.trim().isNotEmpty()
+                RolloverDraftChoice.EDIT_AND_CARRY -> editedTitle.trim().isNotEmpty()
 
-                RolloverChoice.CARRY_OVER,
-                RolloverChoice.MARK_DONE,
-                RolloverChoice.CROSS_OUT,
+                RolloverDraftChoice.CARRY_OVER,
+                RolloverDraftChoice.MARK_DONE,
+                RolloverDraftChoice.CROSS_OUT,
                 -> true
             }
 
@@ -68,22 +47,22 @@ data class RolloverTriageItem(
                 null
             }
 
-            RolloverChoice.CARRY_OVER -> {
+            RolloverDraftChoice.CARRY_OVER -> {
                 RolloverDecision.CarryOver
             }
 
-            RolloverChoice.EDIT_AND_CARRY -> {
+            RolloverDraftChoice.EDIT_AND_CARRY -> {
                 RolloverDecision.EditAndCarryOver(
                     newTitle = editedTitle.trim().take(Task.MAX_TITLE_LENGTH),
                     targetDate = editedTargetDate,
                 )
             }
 
-            RolloverChoice.MARK_DONE -> {
+            RolloverDraftChoice.MARK_DONE -> {
                 RolloverDecision.MarkDone
             }
 
-            RolloverChoice.CROSS_OUT -> {
+            RolloverDraftChoice.CROSS_OUT -> {
                 RolloverDecision.CrossOut
             }
         }
@@ -112,13 +91,13 @@ data class RolloverTriageSummary(
                     allValid = false
                 }
                 when (item.selectedChoice) {
-                    RolloverChoice.CARRY_OVER,
-                    RolloverChoice.EDIT_AND_CARRY,
+                    RolloverDraftChoice.CARRY_OVER,
+                    RolloverDraftChoice.EDIT_AND_CARRY,
                     -> carryOver++
 
-                    RolloverChoice.MARK_DONE -> markDone++
+                    RolloverDraftChoice.MARK_DONE -> markDone++
 
-                    RolloverChoice.CROSS_OUT -> crossOut++
+                    RolloverDraftChoice.CROSS_OUT -> crossOut++
 
                     null -> Unit
                 }
@@ -175,7 +154,7 @@ data class MonthlyReflectionUiState(
 sealed interface MonthlyReflectionIntent {
     data class SelectChoice(
         val taskId: String,
-        val choice: RolloverChoice,
+        val choice: RolloverDraftChoice,
     ) : MonthlyReflectionIntent
 
     data class UpdateEditedTitle(

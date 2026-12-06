@@ -27,5 +27,9 @@ class DataExtractionRulesTest {
             "Backup rules must not include Firestore's SQLite database domain",
             xml.contains("""<include domain="database""""),
         )
+        assertFalse(
+            "Uncommitted rollover drafts must remain excluded from Android backup",
+            xml.contains("seshat_rollover_drafts.json"),
+        )
     }
 }

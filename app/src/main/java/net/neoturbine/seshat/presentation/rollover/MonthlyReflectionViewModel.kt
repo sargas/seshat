@@ -19,6 +19,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import net.neoturbine.seshat.domain.model.RolloverDraft
+import net.neoturbine.seshat.domain.model.RolloverDraftChoice
 import net.neoturbine.seshat.domain.model.RolloverDraftEntry
 import net.neoturbine.seshat.domain.model.RolloverExecutionResult
 import net.neoturbine.seshat.domain.model.Task
@@ -167,7 +168,7 @@ class MonthlyReflectionViewModel(
 
     private fun selectChoice(
         taskId: String,
-        choice: RolloverChoice,
+        choice: RolloverDraftChoice,
     ) {
         updateItemAndState(taskId) { item ->
             item.copy(selectedChoice = choice)
@@ -182,7 +183,7 @@ class MonthlyReflectionViewModel(
         val clamped = text.take(Task.MAX_TITLE_LENGTH)
         updateItemAndState(taskId) { item ->
             item.copy(
-                selectedChoice = RolloverChoice.EDIT_AND_CARRY,
+                selectedChoice = RolloverDraftChoice.EDIT_AND_CARRY,
                 editedTitle = clamped,
             )
         }
@@ -195,7 +196,7 @@ class MonthlyReflectionViewModel(
     ) {
         updateItemAndState(taskId) { item ->
             item.copy(
-                selectedChoice = RolloverChoice.EDIT_AND_CARRY,
+                selectedChoice = RolloverDraftChoice.EDIT_AND_CARRY,
                 editedTargetDate = targetDate,
             )
         }
@@ -423,18 +424,17 @@ class MonthlyReflectionViewModel(
                     editedTargetDate = defaultTargetDate,
                 )
             } else {
-                val uiChoice = savedEntry.choice.toUiChoice()
                 RolloverTriageItem(
                     task = task,
-                    selectedChoice = uiChoice,
+                    selectedChoice = savedEntry.choice,
                     editedTitle =
-                        if (uiChoice == RolloverChoice.EDIT_AND_CARRY) {
+                        if (savedEntry.choice == RolloverDraftChoice.EDIT_AND_CARRY) {
                             (savedEntry.editedTitle ?: task.title).take(Task.MAX_TITLE_LENGTH)
                         } else {
                             task.title
                         },
                     editedTargetDate =
-                        if (uiChoice == RolloverChoice.EDIT_AND_CARRY) {
+                        if (savedEntry.choice == RolloverDraftChoice.EDIT_AND_CARRY) {
                             savedEntry.editedTargetDate
                         } else {
                             defaultTargetDate
@@ -449,14 +449,14 @@ class MonthlyReflectionViewModel(
                 items.forEach { item ->
                     val choice = item.selectedChoice ?: return@forEach
                     val entry =
-                        if (choice == RolloverChoice.EDIT_AND_CARRY) {
+                        if (choice == RolloverDraftChoice.EDIT_AND_CARRY) {
                             RolloverDraftEntry(
-                                choice = choice.toDraftChoice(),
+                                choice = choice,
                                 editedTitle = item.editedTitle.take(Task.MAX_TITLE_LENGTH),
                                 editedTargetDate = item.editedTargetDate,
                             )
                         } else {
-                            RolloverDraftEntry(choice = choice.toDraftChoice())
+                            RolloverDraftEntry(choice = choice)
                         }
                     put(item.task.id, entry)
                 }

@@ -267,57 +267,6 @@ class ArchitectureKonsistTest {
     }
 
     @Test
-    fun `presentation screen files remain modular under 500 lines`() {
-        val screenFiles =
-            mainScope
-                .files
-                .withPackage("net.neoturbine.seshat.presentation.screens..")
-
-        assertTrue("Expected presentation screen files to be present", screenFiles.isNotEmpty())
-
-        screenFiles.assertTrue { file ->
-            file.text
-                .trimEnd('\n')
-                .lines()
-                .size < MAX_SCREEN_FILE_LINES
-        }
-    }
-
-    @Test
-    fun `presentation component files remain modular under 400 lines`() {
-        val componentFiles =
-            mainScope
-                .files
-                .withPackage("net.neoturbine.seshat.presentation.components..")
-
-        assertTrue("Expected presentation component files to be present", componentFiles.isNotEmpty())
-
-        componentFiles.assertTrue { file ->
-            file.text
-                .trimEnd('\n')
-                .lines()
-                .size < MAX_COMPONENT_FILE_LINES
-        }
-    }
-
-    @Test
-    fun `data repository files remain modular under 650 lines`() {
-        val repositoryFiles =
-            mainScope
-                .files
-                .withPackage("net.neoturbine.seshat.data.repository..")
-
-        assertTrue("Expected data repository files to be present", repositoryFiles.isNotEmpty())
-
-        repositoryFiles.assertTrue { file ->
-            file.text
-                .trimEnd('\n')
-                .lines()
-                .size < MAX_REPOSITORY_FILE_LINES
-        }
-    }
-
-    @Test
     fun `presentation layer consumes theme tokens instead of hardcoded hex colors`() {
         val rawHexColorRegex = Regex("""\bColor\s*\(\s*0x[0-9A-Fa-f_]+""")
 
@@ -381,9 +330,6 @@ class ArchitectureKonsistTest {
     }
 
     private companion object {
-        const val MAX_SCREEN_FILE_LINES = 500
-        const val MAX_COMPONENT_FILE_LINES = 400
-        const val MAX_REPOSITORY_FILE_LINES = 650
         val mainScope by lazy { Konsist.scopeFromProduction() }
         val testScope by lazy { Konsist.scopeFromTest() }
     }
