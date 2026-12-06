@@ -38,6 +38,7 @@ import net.neoturbine.seshat.presentation.components.TaskEditorBottomSheet
 import net.neoturbine.seshat.presentation.journal.JournalIntent
 import net.neoturbine.seshat.presentation.journal.JournalViewModel
 import net.neoturbine.seshat.presentation.navigation.isTopLevelTab
+import net.neoturbine.seshat.presentation.settings.AccountDeletionUiState
 
 @Composable
 fun SeshatApp(
@@ -50,6 +51,9 @@ fun SeshatApp(
             factory = viewModelFactory,
         ),
     onSignOut: () -> Unit = {},
+    accountDeletionState: AccountDeletionUiState = AccountDeletionUiState(),
+    onDeleteAccount: () -> Unit = {},
+    onDismissDeleteAccountError: () -> Unit = {},
     navController: NavHostController = rememberNavController(),
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
@@ -105,6 +109,9 @@ fun SeshatApp(
                 content = navigationContent,
                 navigationActions = navigationActions,
                 onSignOut = onSignOut,
+                accountDeletionState = accountDeletionState,
+                onDeleteAccount = onDeleteAccount,
+                onDismissDeleteAccountError = onDismissDeleteAccountError,
             )
         }
     }

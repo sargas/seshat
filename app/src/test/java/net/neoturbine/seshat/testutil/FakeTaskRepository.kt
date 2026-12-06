@@ -37,6 +37,8 @@ class FakeTaskRepository(
     var failNextActiveMonthStream: Boolean = false
     var failNextClosedMonthsStream: Boolean = false
     var failNextMonthDetailStream: Boolean = false
+    var failNextDeleteAllUserData: Boolean = false
+    var deleteAllUserDataCalls: Int = 0
     var rolloverCalls: Int = 0
     var metaSubscriptionCount: Int = 0
     var activeMonthDetailSubscriptions: Int = 0
@@ -190,4 +192,14 @@ class FakeTaskRepository(
             emitAll(store.map { map -> map.values.filter { it.activeMonth == yearMonth } })
         }.onStart { activeMonthDetailSubscriptions++ }
             .onCompletion { activeMonthDetailSubscriptions-- }
+
+    override suspend fun deleteAllUserData() {
+        if (failNextDeleteAllUserData) {
+            failNextDeleteAllUserData = false
+            error("Simulated account data wipe error")
+        }
+        deleteAllUserDataCalls++
+        store.value = emptyMap()
+        lastDailyReflectionDate.value = null
+    }
 }

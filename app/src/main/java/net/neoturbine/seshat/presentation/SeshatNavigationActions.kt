@@ -64,6 +64,7 @@ import net.neoturbine.seshat.presentation.screens.DailyReflectionScreen
 import net.neoturbine.seshat.presentation.screens.FeedScreen
 import net.neoturbine.seshat.presentation.screens.MonthlyReflectionScreen
 import net.neoturbine.seshat.presentation.screens.SettingsScreen
+import net.neoturbine.seshat.presentation.settings.AccountDeletionUiState
 import net.neoturbine.seshat.presentation.settings.SettingsViewModel
 import java.time.YearMonth
 
@@ -318,6 +319,9 @@ internal fun SeshatNavigationGraph(
     content: JournalNavigationContent,
     navigationActions: SeshatNavigationActions,
     onSignOut: () -> Unit,
+    accountDeletionState: AccountDeletionUiState = AccountDeletionUiState(),
+    onDeleteAccount: () -> Unit = {},
+    onDismissDeleteAccountError: () -> Unit = {},
 ) {
     NavHost(
         navController = navController,
@@ -350,7 +354,15 @@ internal fun SeshatNavigationGraph(
             ArchiveMonthDestination(entry, viewModelFactory, navController, navigationActions)
         }
         composable<SeshatRoute.Settings> { entry ->
-            SettingsDestination(entry, viewModelFactory, onSignOut, navigationActions)
+            SettingsDestination(
+                entry = entry,
+                viewModelFactory = viewModelFactory,
+                onSignOut = onSignOut,
+                accountDeletionState = accountDeletionState,
+                onDeleteAccount = onDeleteAccount,
+                onDismissDeleteAccountError = onDismissDeleteAccountError,
+                navigationActions = navigationActions,
+            )
         }
     }
 }
@@ -490,6 +502,9 @@ private fun SettingsDestination(
     entry: NavBackStackEntry,
     viewModelFactory: ViewModelProvider.Factory,
     onSignOut: () -> Unit,
+    accountDeletionState: AccountDeletionUiState,
+    onDeleteAccount: () -> Unit,
+    onDismissDeleteAccountError: () -> Unit,
     navigationActions: SeshatNavigationActions,
     settingsViewModel: SettingsViewModel = viewModel(viewModelStoreOwner = entry, factory = viewModelFactory),
 ) {
@@ -500,6 +515,9 @@ private fun SettingsDestination(
             onIntent = settingsViewModel::onIntent,
             onNavigateBack = navigationActions.navigateBack,
             onSignOut = onSignOut,
+            accountDeletionState = accountDeletionState,
+            onDeleteAccount = onDeleteAccount,
+            onDismissDeleteAccountError = onDismissDeleteAccountError,
         )
     }
 }

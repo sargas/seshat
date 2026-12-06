@@ -53,6 +53,8 @@ import net.neoturbine.seshat.presentation.components.AccountSyncCard
 import net.neoturbine.seshat.presentation.components.EditorialTopBar
 import net.neoturbine.seshat.presentation.components.LiveInkPreviewCard
 import net.neoturbine.seshat.presentation.components.SeshatTriadMark
+import net.neoturbine.seshat.presentation.settings.AccountDeletionError
+import net.neoturbine.seshat.presentation.settings.AccountDeletionUiState
 import net.neoturbine.seshat.presentation.settings.SettingsIntent
 import net.neoturbine.seshat.presentation.settings.SettingsUiState
 
@@ -66,11 +68,15 @@ fun SettingsScreen(
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
     onSignOut: () -> Unit = {},
+    accountDeletionState: AccountDeletionUiState = AccountDeletionUiState(),
+    onDeleteAccount: () -> Unit = {},
+    onDismissDeleteAccountError: () -> Unit = {},
     onOpenPrivacyPolicy: (() -> Unit)? = null,
 ) {
     val displayPrefs = uiState.displayPreferences
     val isLargeFont = LocalDensity.current.fontScale >= LARGE_FONT_SCALE_THRESHOLD
     var showSignOutConfirm by rememberSaveable { mutableStateOf(false) }
+    var showDeleteAccountConfirm by rememberSaveable { mutableStateOf(false) }
 
     Column(
         modifier =
@@ -104,7 +110,12 @@ fun SettingsScreen(
                 )
             }
             item(key = "section_durability") {
-                AccountSettingsSection(uiState = uiState, onSignOutRequest = { showSignOutConfirm = true })
+                AccountSettingsSection(
+                    uiState = uiState,
+                    isDeletingAccount = accountDeletionState.isDeleting,
+                    onSignOutRequest = { showSignOutConfirm = true },
+                    onDeleteAccountRequest = { showDeleteAccountConfirm = true },
+                )
             }
             item(key = "section_about") {
                 AboutSettingsSection(onOpenPrivacyPolicy = onOpenPrivacyPolicy)
@@ -113,6 +124,21 @@ fun SettingsScreen(
     }
 
     if (showSignOutConfirm) SignOutConfirmationDialog(onDismiss = { showSignOutConfirm = false }, onConfirm = onSignOut)
+    if (showDeleteAccountConfirm) {
+        DeleteAccountConfirmationDialog(
+            onDismiss = { showDeleteAccountConfirm = false },
+            onConfirm = {
+                showDeleteAccountConfirm = false
+                onDeleteAccount()
+            },
+        )
+    }
+    accountDeletionState.error?.let { deletionError ->
+        DeleteAccountErrorDialog(
+            error = deletionError,
+            onDismiss = onDismissDeleteAccountError,
+        )
+    }
 }
 
 @Composable
@@ -196,7 +222,9 @@ private fun DynamicColorSetting(
 @Composable
 private fun AccountSettingsSection(
     uiState: SettingsUiState,
+    isDeletingAccount: Boolean,
     onSignOutRequest: () -> Unit,
+    onDeleteAccountRequest: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SettingsSectionHeading(title = stringResource(R.string.settings_section_durability))
@@ -204,6 +232,8 @@ private fun AccountSettingsSection(
             userAccount = uiState.userAccount,
             isOffline = uiState.isOffline,
             onSignOutClick = onSignOutRequest,
+            onDeleteAccountClick = onDeleteAccountRequest,
+            isDeletingAccount = isDeletingAccount,
         )
     }
 }
@@ -312,6 +342,98 @@ private fun SignOutConfirmationDialog(
             }
         },
         modifier = Modifier.testTag("settings_sign_out_dialog"),
+    )
+}
+
+@Composable
+private fun DeleteAccountConfirmationDialog(
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = stringResource(R.string.settings_delete_account_dialog_title),
+                style = MaterialTheme.typography.titleLarge,
+            )
+        },
+        text = {
+            Text(
+                text = stringResource(R.string.settings_delete_account_dialog_body),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colorScheme.onSurfaceVariant,
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onConfirm,
+                modifier =
+                    Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("settings_delete_account_confirm_button"),
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_delete_account_confirm),
+                    color = colorScheme.error,
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier =
+                    Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("settings_delete_account_cancel_button"),
+            ) {
+                Text(text = stringResource(R.string.action_cancel))
+            }
+        },
+        modifier = Modifier.testTag("settings_delete_account_dialog"),
+    )
+}
+
+@Composable
+private fun DeleteAccountErrorDialog(
+    error: AccountDeletionError,
+    onDismiss: () -> Unit,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val messageRes =
+        when (error) {
+            AccountDeletionError.OFFLINE -> R.string.settings_delete_account_error_offline
+            AccountDeletionError.WRONG_ACCOUNT -> R.string.settings_delete_account_error_wrong_account
+            AccountDeletionError.GENERIC -> R.string.settings_delete_account_error_generic
+        }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = stringResource(R.string.settings_delete_account_error_title),
+                style = MaterialTheme.typography.titleLarge,
+            )
+        },
+        text = {
+            Text(
+                text = stringResource(messageRes),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colorScheme.onSurfaceVariant,
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier =
+                    Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("settings_delete_account_error_dismiss_button"),
+            ) {
+                Text(text = stringResource(R.string.action_dismiss))
+            }
+        },
+        modifier = Modifier.testTag("settings_delete_account_error_dialog"),
     )
 }
 

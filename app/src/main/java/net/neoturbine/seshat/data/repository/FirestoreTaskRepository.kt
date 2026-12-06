@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeout
 import net.neoturbine.seshat.R
 import net.neoturbine.seshat.data.remote.DEFAULT_MAX_ROLLOVER_BATCH_OPS
 import net.neoturbine.seshat.data.remote.DocumentLookupResult
@@ -65,6 +66,7 @@ class FirestoreTaskRepository(
     private val scopedUserId: String? = null,
     private val auth: FirebaseAuth = Firebase.auth,
     private val onFatalWriteError: (Throwable) -> Unit = ::crashOnMainLooper,
+    private val deleteUserDataStepTimeoutMillis: Long = DELETE_USER_DATA_STEP_TIMEOUT_MILLIS,
 ) : TaskRepository {
     constructor(
         context: Context,
@@ -469,6 +471,47 @@ class FirestoreTaskRepository(
             )
         }
 
+    override suspend fun deleteAllUserData() =
+        runFirestoreWrite(
+            operationType = OperationType.DELETE,
+            initialPath = fallbackMetaPath(),
+        ) { setPath ->
+            check(!connectivityRepository.isCurrentlyOffline()) {
+                "Account deletion requires an active internet connection."
+            }
+            val uid = requireUserId()
+            val metaRef = metaDocRef(uid)
+            setPath(metaRef.path)
+            val metaSnapshot =
+                withTimeout(deleteUserDataStepTimeoutMillis) {
+                    metaRef.get(Source.SERVER).await()
+                }
+            if (metaSnapshot.exists()) {
+                withTimeout(deleteUserDataStepTimeoutMillis) {
+                    metaRef.delete().await()
+                }
+            }
+            metaDocKnownToExist = false
+
+            val tasksCol = tasksCollection(uid)
+            val tasksPath = "$COLLECTION_USERS/$uid/$COLLECTION_TASKS"
+            setPath(tasksPath)
+            while (true) {
+                val page =
+                    withTimeout(deleteUserDataStepTimeoutMillis) {
+                        tasksCol.limit(DELETE_USER_DATA_BATCH_SIZE).get(Source.SERVER).await()
+                    }
+                if (page.isEmpty) break
+                val batch = db.batch()
+                page.documents.forEach { doc ->
+                    batch.delete(doc.reference)
+                }
+                withTimeout(deleteUserDataStepTimeoutMillis) {
+                    batch.commit().await()
+                }
+            }
+        }
+
     private suspend fun <T> runFirestoreRead(
         operationType: OperationType,
         path: String,
@@ -628,6 +671,8 @@ class FirestoreTaskRepository(
         const val COLLECTION_JOURNAL_META = "journal_meta"
         const val COLLECTION_TASKS = "tasks"
         const val DOC_META_STATE = "state"
+        const val DELETE_USER_DATA_BATCH_SIZE = 450L
+        const val DELETE_USER_DATA_STEP_TIMEOUT_MILLIS = 30_000L
 
         const val FIELD_ACTIVE_MONTH = "activeMonth"
         const val FIELD_STATUS = "status"

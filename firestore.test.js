@@ -171,11 +171,19 @@ test("Cross-user isolation: Alice cannot read, list, create, update, or delete B
       .doc(TASK_ID_1)
       .delete()
   );
+  await assertFails(
+    aliceDb
+      .collection("users")
+      .doc(BOB_UID)
+      .collection("journal_meta")
+      .doc("state")
+      .delete()
+  );
 });
 
 // --- JOURNAL META RULES ---
 
-test("Owner can create and update journal_meta/state including lastDailyReflectionDate, but cannot delete or write invalid data", async () => {
+test("Owner can create, update, and delete journal_meta/state, but cannot write invalid data or delete missing/other docs", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const metaRef = aliceDb
     .collection("users")
@@ -304,7 +312,18 @@ test("Owner can create and update journal_meta/state including lastDailyReflecti
       .set(validMetaPayload())
   );
 
-  // Reject delete
+  // Reject delete of non-'state' meta document ID
+  await assertFails(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("journal_meta")
+      .doc("other")
+      .delete()
+  );
+
+  // Allow owner to delete existing journal_meta/state (used for account deletion), then reject deleting when missing
+  await assertSucceeds(metaRef.delete());
   await assertFails(metaRef.delete());
 });
 
@@ -447,6 +466,14 @@ test("Owner can perform Action 1 (edit details) and Action 2 (status transitions
     .collection("tasks");
   const taskRef = tasksCol.doc(TASK_ID_1);
 
+  await assertSucceeds(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("journal_meta")
+      .doc("state")
+      .set(validMetaPayload())
+  );
   await assertSucceeds(taskRef.set(validTaskPayload()));
 
   // Action 1: Edit title & targetDate
@@ -525,7 +552,7 @@ test("Owner can perform Action 1 (edit details) and Action 2 (status transitions
     })
   );
 
-  // Terminal state lock: MIGRATED tasks can never be modified or deleted
+  // Terminal state lock: MIGRATED tasks can never be modified or deleted while journal_meta/state exists
   await assertFails(
     taskRef.update({
       status: "OPEN",
@@ -541,12 +568,19 @@ test("Owner can perform Action 1 (edit details) and Action 2 (status transitions
   await assertFails(taskRef.delete());
 });
 
-test("Owner can delete non-migrated tasks, cannot delete MIGRATED or missing tasks, and can run all Kotlin repository queries", async () => {
+test("Owner can delete non-migrated tasks, cannot delete active MIGRATED or missing tasks, and can run all Kotlin repository queries", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const metaRef = aliceDb
+    .collection("users")
+    .doc(ALICE_UID)
+    .collection("journal_meta")
+    .doc("state");
   const tasksCol = aliceDb
     .collection("users")
     .doc(ALICE_UID)
     .collection("tasks");
+
+  await assertSucceeds(metaRef.set(validMetaPayload()));
 
   await assertSucceeds(
     tasksCol.doc(TASK_ID_1).set(validTaskPayload({ activeMonth: "2026-10" }))
@@ -1042,5 +1076,65 @@ test("Monthly rollover batch rejects atomically with zero partial writes when an
   await assertFails(terminalLockBatch.commit());
   assert.equal((await tasksCol.doc("nov-open").get()).data().status, "MIGRATED");
   assert.equal((await metaRef.get()).data().activeYearMonth, "2026-11");
+});
+
+// --- ACCOUNT DELETION (STATE-GATED MIGRATED UNLOCK) ---
+
+test("Account deletion: deleting journal_meta/state unlocks owner deletion of MIGRATED tasks while keeping updates and cross-user deletes blocked", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
+  const metaRef = aliceDb
+    .collection("users")
+    .doc(ALICE_UID)
+    .collection("journal_meta")
+    .doc("state");
+  const tasksCol = aliceDb
+    .collection("users")
+    .doc(ALICE_UID)
+    .collection("tasks");
+
+  await assertSucceeds(metaRef.set(validMetaPayload({ activeYearMonth: "2026-12" })));
+  await assertSucceeds(tasksCol.doc(TASK_ID_1).set(validTaskPayload({ activeMonth: "2026-11" })));
+  await assertSucceeds(tasksCol.doc(TASK_ID_2).set(validTaskPayload({ activeMonth: "2026-12" })));
+  await assertSucceeds(
+    tasksCol.doc(TASK_ID_1).update({
+      status: "MIGRATED",
+      resolvedAtEpochMillis: Date.now() - 500,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // While journal_meta/state exists, MIGRATED task cannot be deleted
+  await assertFails(tasksCol.doc(TASK_ID_1).delete());
+
+  // Step 1 of account deletion: owner deletes journal_meta/state
+  await assertSucceeds(metaRef.delete());
+
+  // Even after journal_meta/state is deleted, MIGRATED tasks remain immutable on update
+  await assertFails(
+    tasksCol.doc(TASK_ID_1).update({
+      title: "Still immutable",
+      updatedAt: new Date(Date.now() - 200),
+    })
+  );
+
+  // And another user still cannot delete Alice's MIGRATED task
+  await assertFails(
+    bobDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("tasks")
+      .doc(TASK_ID_1)
+      .delete()
+  );
+
+  // Step 2 of account deletion: owner batch-deletes all remaining tasks including MIGRATED
+  const wipeBatch = aliceDb.batch();
+  wipeBatch.delete(tasksCol.doc(TASK_ID_1));
+  wipeBatch.delete(tasksCol.doc(TASK_ID_2));
+  await assertSucceeds(wipeBatch.commit());
+
+  assert.equal((await metaRef.get()).exists, false);
+  assert.equal((await tasksCol.get()).empty, true);
 });
 });

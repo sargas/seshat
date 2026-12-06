@@ -20,14 +20,19 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Co
 import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseException
+import com.google.firebase.auth.FirebaseAuthException
+import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import net.neoturbine.seshat.BuildConfig
 import net.neoturbine.seshat.R
 import net.neoturbine.seshat.data.repository.SilentSignInSuppressionStore
+import net.neoturbine.seshat.domain.port.TaskRepository
 
 /**
  * Handles Google Sign-In via Jetpack Credential Manager exclusively (one credential option
@@ -142,17 +147,142 @@ object GoogleCredentialAuthController {
         context: Context,
         suppressionStore: SilentSignInSuppressionStore,
     ) {
+        val appContext = context.applicationContext
         withContext(NonCancellable) {
-            try {
-                val credentialManager = CredentialManager.create(context)
-                credentialManager.clearCredentialState(ClearCredentialStateRequest())
-                suppressionStore.setSilentSignInSuppressed(false)
-            } catch (e: ClearCredentialException) {
-                logWarn("Failed to clear credential state", e)
-                suppressionStore.setSilentSignInSuppressed(true)
-            } finally {
-                Firebase.auth.signOut()
+            clearCredentialStateSafe(appContext, suppressionStore)
+            Firebase.auth.signOut()
+        }
+    }
+
+    /**
+     * Re-authenticates the signed-in user with Google via Credential Manager, deletes all user
+     * Firestore documents (metadata + all tasks including archived `MIGRATED` entries), deletes
+     * the Firebase Auth user, and clears Credential Manager state.
+     *
+     * Re-authentication runs *before* any Firestore mutations so cancelling or selecting a
+     * mismatched Google account never leaves a partially wiped journal.
+     */
+    suspend fun deleteAccount(
+        activity: Activity,
+        taskRepository: TaskRepository,
+        isOffline: () -> Boolean,
+        suppressionStore: SilentSignInSuppressionStore,
+        onAccountDeleted: () -> Unit = {},
+    ): AccountDeletionOutcome {
+        if (isOffline()) return AccountDeletionOutcome.OFFLINE
+        val currentUser = Firebase.auth.currentUser ?: return AccountDeletionOutcome.FAILED
+        val appContext = activity.applicationContext
+
+        val reauthOutcome = reauthenticateInteractively(activity, currentUser)
+        if (reauthOutcome != AccountDeletionOutcome.SUCCESS) {
+            return reauthOutcome
+        }
+
+        if (isOffline()) return AccountDeletionOutcome.OFFLINE
+        return executeServerAccountWipe(
+            context = appContext,
+            currentUser = currentUser,
+            taskRepository = taskRepository,
+            isOffline = isOffline,
+            suppressionStore = suppressionStore,
+            onAccountDeleted = onAccountDeleted,
+        )
+    }
+
+    private suspend fun reauthenticateInteractively(
+        activity: Activity,
+        currentUser: FirebaseUser,
+    ): AccountDeletionOutcome {
+        val clientId = resolveWebClientId(activity) ?: return AccountDeletionOutcome.FAILED
+        val credentialManager = CredentialManager.create(activity)
+        val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
+        val request =
+            GetCredentialRequest
+                .Builder()
+                .addCredentialOption(signInOption)
+                .build()
+
+        return try {
+            val cred = credentialManager.getCredential(activity, request).credential
+            if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+                val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
+                currentUser.reauthenticate(GoogleAuthProvider.getCredential(token, null)).await()
+                AccountDeletionOutcome.SUCCESS
+            } else {
+                AccountDeletionOutcome.FAILED
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: GetCredentialCancellationException) {
+            logWarn("Google re-authentication cancelled or dismissed", e)
+            AccountDeletionOutcome.CANCELLED
+        } catch (e: FirebaseAuthException) {
+            mapReauthFirebaseError(e)
+        } catch (e: NoCredentialException) {
+            logWarn("No Google credentials available for re-authentication", e)
+            AccountDeletionOutcome.FAILED
+        } catch (e: GetCredentialException) {
+            logError("Credential Manager re-authentication failed", e)
+            AccountDeletionOutcome.FAILED
+        } catch (e: GoogleIdTokenParsingException) {
+            logError("Google ID token parsing failed during re-authentication", e)
+            AccountDeletionOutcome.FAILED
+        } catch (e: FirebaseException) {
+            logError("Firebase re-authentication failed", e)
+            AccountDeletionOutcome.FAILED
+        }
+    }
+
+    private fun mapReauthFirebaseError(error: FirebaseAuthException): AccountDeletionOutcome {
+        if (error.errorCode == ERROR_USER_MISMATCH) {
+            logWarn("Re-authentication rejected mismatched Google account", error)
+            return AccountDeletionOutcome.WRONG_ACCOUNT
+        }
+        logError("Firebase Auth re-authentication failed", error)
+        return AccountDeletionOutcome.FAILED
+    }
+
+    private suspend fun executeServerAccountWipe(
+        context: Context,
+        currentUser: FirebaseUser,
+        taskRepository: TaskRepository,
+        isOffline: () -> Boolean,
+        suppressionStore: SilentSignInSuppressionStore,
+        onAccountDeleted: () -> Unit,
+    ): AccountDeletionOutcome =
+        withContext(NonCancellable) {
+            val appContext = context.applicationContext
+            try {
+                taskRepository.deleteAllUserData()
+                currentUser.delete().await()
+                onAccountDeleted()
+                clearCredentialStateSafe(appContext, suppressionStore)
+                AccountDeletionOutcome.SUCCESS
+            } catch (e: TimeoutCancellationException) {
+                logError("Account deletion timed out", e)
+                if (isOffline()) AccountDeletionOutcome.OFFLINE else AccountDeletionOutcome.FAILED
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: FirebaseException) {
+                logError("Account deletion failed", e)
+                if (isOffline()) AccountDeletionOutcome.OFFLINE else AccountDeletionOutcome.FAILED
+            } catch (e: IllegalStateException) {
+                logError("Account deletion rejected by state precondition", e)
+                if (isOffline()) AccountDeletionOutcome.OFFLINE else AccountDeletionOutcome.FAILED
+            }
+        }
+
+    private suspend fun clearCredentialStateSafe(
+        context: Context,
+        suppressionStore: SilentSignInSuppressionStore,
+    ) {
+        try {
+            val credentialManager = CredentialManager.create(context)
+            credentialManager.clearCredentialState(ClearCredentialStateRequest())
+            suppressionStore.setSilentSignInSuppressed(false)
+        } catch (e: ClearCredentialException) {
+            logWarn("Failed to clear credential state", e)
+            suppressionStore.setSilentSignInSuppressed(true)
         }
     }
 
@@ -197,4 +327,13 @@ object GoogleCredentialAuthController {
     }
 
     private const val DEFAULT_WEB_CLIENT_ID_RES_NAME = "default_web_client_id"
+    private const val ERROR_USER_MISMATCH = "ERROR_USER_MISMATCH"
+}
+
+enum class AccountDeletionOutcome {
+    SUCCESS,
+    CANCELLED,
+    OFFLINE,
+    WRONG_ACCOUNT,
+    FAILED,
 }

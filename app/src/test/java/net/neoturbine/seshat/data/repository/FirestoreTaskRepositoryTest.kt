@@ -1,5 +1,6 @@
 package net.neoturbine.seshat.data.repository
 
+import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
@@ -16,6 +17,7 @@ import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.WriteBatch
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.take
@@ -29,6 +31,7 @@ import net.neoturbine.seshat.testutil.FakeClockProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -389,14 +392,127 @@ class FirestoreTaskRepositoryTest {
             Mockito.verify(registration).remove()
         }
 
-    private fun repository(scopedUserId: String? = uid): FirestoreTaskRepository =
+    @Test
+    fun `deleteAllUserData deletes journal meta first and wipes all task pages when online`() =
+        runTest {
+            val onlineConnectivity =
+                object : ConnectivityRepository {
+                    override fun observeIsOffline(): Flow<Boolean> = flowOf(false)
+
+                    override fun isCurrentlyOffline(): Boolean = false
+                }
+            val metaSnapshot = Mockito.mock(DocumentSnapshot::class.java)
+            Mockito.`when`(metaSnapshot.exists()).thenReturn(true)
+            Mockito.`when`(metaDocument.get(Source.SERVER)).thenReturn(Tasks.forResult(metaSnapshot))
+            Mockito.`when`(metaDocument.delete()).thenReturn(successfulWrite())
+
+            val limitedQuery = Mockito.mock(Query::class.java)
+            Mockito.`when`(tasksCollection.limit(450L)).thenReturn(limitedQuery)
+
+            val taskDoc1 = Mockito.mock(DocumentSnapshot::class.java)
+            val taskDoc2 = Mockito.mock(DocumentSnapshot::class.java)
+            val ref1 = Mockito.mock(DocumentReference::class.java)
+            val ref2 = Mockito.mock(DocumentReference::class.java)
+            Mockito.`when`(taskDoc1.reference).thenReturn(ref1)
+            Mockito.`when`(taskDoc2.reference).thenReturn(ref2)
+
+            val firstPage = Mockito.mock(QuerySnapshot::class.java)
+            Mockito.`when`(firstPage.isEmpty).thenReturn(false)
+            Mockito.`when`(firstPage.documents).thenReturn(listOf(taskDoc1, taskDoc2))
+
+            val emptyPage = Mockito.mock(QuerySnapshot::class.java)
+            Mockito.`when`(emptyPage.isEmpty).thenReturn(true)
+
+            Mockito
+                .`when`(limitedQuery.get(Source.SERVER))
+                .thenReturn(Tasks.forResult(firstPage), Tasks.forResult(emptyPage))
+
+            val batch = Mockito.mock(WriteBatch::class.java)
+            Mockito.`when`(db.batch()).thenReturn(batch)
+            Mockito.`when`(batch.commit()).thenReturn(successfulWrite())
+
+            repository(connectivityRepository = onlineConnectivity).deleteAllUserData()
+
+            val inOrder = Mockito.inOrder(metaDocument, batch)
+            inOrder.verify(metaDocument).delete()
+            inOrder.verify(batch).delete(ref1)
+            inOrder.verify(batch).delete(ref2)
+            inOrder.verify(batch).commit()
+        }
+
+    @Test
+    fun `deleteAllUserData skips missing journal meta and rejects when offline`() =
+        runTest {
+            val offlineError =
+                runCatching {
+                    repository().deleteAllUserData()
+                }.exceptionOrNull()
+            assertEquals(IllegalStateException::class.java, offlineError?.javaClass)
+
+            val onlineConnectivity =
+                object : ConnectivityRepository {
+                    override fun observeIsOffline(): Flow<Boolean> = flowOf(false)
+
+                    override fun isCurrentlyOffline(): Boolean = false
+                }
+            val metaSnapshot = Mockito.mock(DocumentSnapshot::class.java)
+            Mockito.`when`(metaSnapshot.exists()).thenReturn(false)
+            Mockito.`when`(metaDocument.get(Source.SERVER)).thenReturn(Tasks.forResult(metaSnapshot))
+
+            val limitedQuery = Mockito.mock(Query::class.java)
+            val emptyPage = Mockito.mock(QuerySnapshot::class.java)
+            Mockito.`when`(emptyPage.isEmpty).thenReturn(true)
+            Mockito.`when`(tasksCollection.limit(450L)).thenReturn(limitedQuery)
+            Mockito.`when`(limitedQuery.get(Source.SERVER)).thenReturn(Tasks.forResult(emptyPage))
+
+            repository(connectivityRepository = onlineConnectivity).deleteAllUserData()
+
+            Mockito.verify(metaDocument, Mockito.never()).delete()
+            Mockito.verify(db, Mockito.never()).batch()
+        }
+
+    @Test
+    fun `deleteAllUserData times out when a server write hangs`() =
+        runTest {
+            val onlineConnectivity =
+                object : ConnectivityRepository {
+                    override fun observeIsOffline(): Flow<Boolean> = flowOf(false)
+
+                    override fun isCurrentlyOffline(): Boolean = false
+                }
+            val metaSnapshot = Mockito.mock(DocumentSnapshot::class.java)
+            Mockito.`when`(metaSnapshot.exists()).thenReturn(true)
+            Mockito.`when`(metaDocument.get(Source.SERVER)).thenReturn(Tasks.forResult(metaSnapshot))
+            val hangingDelete = TaskCompletionSource<Void>()
+            Mockito.`when`(metaDocument.delete()).thenReturn(hangingDelete.task)
+
+            val error =
+                runCatching {
+                    repository(
+                        connectivityRepository = onlineConnectivity,
+                        deleteUserDataStepTimeoutMillis = 1_000L,
+                    ).deleteAllUserData()
+                }.exceptionOrNull()
+
+            assertTrue(
+                "Expected TimeoutCancellationException when server delete hangs, got: $error",
+                error is TimeoutCancellationException,
+            )
+        }
+
+    private fun repository(
+        scopedUserId: String? = uid,
+        connectivityRepository: ConnectivityRepository = offlineConnectivity,
+        deleteUserDataStepTimeoutMillis: Long = 30_000L,
+    ): FirestoreTaskRepository =
         FirestoreTaskRepository(
             db = db,
             clockProvider = FakeClockProvider(today = LocalDate.of(2026, 11, 30)),
-            connectivityRepository = offlineConnectivity,
+            connectivityRepository = connectivityRepository,
             scopedUserId = scopedUserId,
             auth = auth,
             onFatalWriteError = {},
+            deleteUserDataStepTimeoutMillis = deleteUserDataStepTimeoutMillis,
         )
 
     private fun successfulWrite() = Tasks.forResult<Void>(null)

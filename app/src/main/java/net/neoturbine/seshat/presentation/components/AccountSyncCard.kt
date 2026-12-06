@@ -12,12 +12,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -42,6 +44,8 @@ fun AccountSyncCard(
     isOffline: Boolean,
     onSignOutClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onDeleteAccountClick: () -> Unit = {},
+    isDeletingAccount: Boolean = false,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val displayName =
@@ -75,7 +79,25 @@ fun AccountSyncCard(
 
             if (userAccount != null) {
                 HorizontalDivider(color = colorScheme.outlineVariant, thickness = 1.dp)
-                SignOutButton(onClick = onSignOutClick)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SignOutButton(
+                        enabled = !isDeletingAccount,
+                        onClick = onSignOutClick,
+                    )
+                    DeleteAccountButton(
+                        isOffline = isOffline,
+                        isDeletingAccount = isDeletingAccount,
+                        onClick = onDeleteAccountClick,
+                    )
+                    if (isOffline) {
+                        Text(
+                            text = stringResource(R.string.settings_delete_account_offline_note),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("settings_delete_account_offline_note"),
+                        )
+                    }
+                }
             }
         }
     }
@@ -172,10 +194,14 @@ private fun SyncStatusPill(isOffline: Boolean) {
 }
 
 @Composable
-private fun SignOutButton(onClick: () -> Unit) {
+private fun SignOutButton(
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
     val colorScheme = MaterialTheme.colorScheme
     OutlinedButton(
         onClick = onClick,
+        enabled = enabled,
         shape = RoundedCornerShape(10.dp),
         border = BorderStroke(1.dp, colorScheme.outline),
         modifier =
@@ -187,14 +213,62 @@ private fun SignOutButton(onClick: () -> Unit) {
         Icon(
             imageVector = ImageVector.vectorResource(R.drawable.ic_logout),
             contentDescription = null,
-            tint = colorScheme.onSurface,
+            tint = if (enabled) colorScheme.onSurface else colorScheme.onSurfaceVariant,
             modifier = Modifier.size(18.dp),
         )
         Spacer(modifier = Modifier.width(8.dp))
         Text(
             text = stringResource(R.string.settings_sign_out_action),
             style = MaterialTheme.typography.labelLarge,
-            color = colorScheme.onSurface,
+            color = if (enabled) colorScheme.onSurface else colorScheme.onSurfaceVariant,
         )
+    }
+}
+
+@Composable
+private fun DeleteAccountButton(
+    isOffline: Boolean,
+    isDeletingAccount: Boolean,
+    onClick: () -> Unit,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val enabled = !isOffline && !isDeletingAccount
+    val contentColor = if (enabled || isDeletingAccount) colorScheme.error else colorScheme.onSurfaceVariant
+    TextButton(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(10.dp),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .minimumInteractiveComponentSize()
+                .testTag("settings_delete_account_button"),
+    ) {
+        if (isDeletingAccount) {
+            CircularProgressIndicator(
+                strokeWidth = 2.dp,
+                color = colorScheme.error,
+                modifier = Modifier.size(16.dp).testTag("settings_delete_account_progress"),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = stringResource(R.string.settings_delete_account_in_progress),
+                style = MaterialTheme.typography.labelLarge,
+                color = contentColor,
+            )
+        } else {
+            Icon(
+                imageVector = ImageVector.vectorResource(R.drawable.ic_delete_outline),
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = stringResource(R.string.settings_delete_account_action),
+                style = MaterialTheme.typography.labelLarge,
+                color = contentColor,
+            )
+        }
     }
 }

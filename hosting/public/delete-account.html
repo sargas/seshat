@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Delete Account &amp; Data — Seshat</title>
+  <meta name="description" content="Permanently delete your Seshat Android app account and all associated cloud bullet-journal data.">
+  <style>
+    :root {
+      --bg: #FAF6F0;
+      --surface: #F4EFE6;
+      --ink: #241F1A;
+      --muted: #625A50;
+      --border: #DDD5C8;
+      --accent: #7A4B2A;
+      --accent-ink: #FAF6F0;
+      --danger: #9B2C2C;
+      --danger-bg: #FDF2F2;
+      --danger-border: #E8B4B4;
+      --danger-ink: #FFFFFF;
+      --success: #245B3A;
+      --success-bg: #EFF8F2;
+      --success-border: #B7DEC5;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #171512;
+        --surface: #211E1A;
+        --ink: #EDE6DC;
+        --muted: #B0A699;
+        --border: #35302A;
+        --accent: #D7A078;
+        --accent-ink: #171512;
+        --danger: #F08A8A;
+        --danger-bg: #2B1B1B;
+        --danger-border: #633333;
+        --danger-ink: #171512;
+        --success: #8FD4A9;
+        --success-bg: #19281F;
+        --success-border: #2F5B40;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+    main {
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 3rem 1.5rem 4rem;
+    }
+    .back {
+      display: inline-block;
+      margin-bottom: 1.5rem;
+      font-size: 0.9rem;
+      color: var(--accent);
+      text-decoration: none;
+    }
+    .back:hover { text-decoration: underline; }
+    h1 {
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 2rem;
+      font-weight: 600;
+      margin: 0 0 0.5rem;
+      letter-spacing: -0.01em;
+    }
+    .meta {
+      color: var(--muted);
+      font-size: 0.9rem;
+      margin: 0 0 1.75rem;
+    }
+    h2 {
+      font-size: 1.15rem;
+      font-weight: 600;
+      margin: 2rem 0 0.6rem;
+    }
+    p, li {
+      color: var(--ink);
+      font-size: 0.98rem;
+    }
+    ul {
+      padding-left: 1.35rem;
+      margin: 0.5rem 0 1rem;
+    }
+    li { margin-bottom: 0.45rem; }
+    a { color: var(--accent); }
+    .panel {
+      margin: 1.5rem 0;
+      padding: 1.5rem;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+    }
+    .panel h2 {
+      margin-top: 0;
+    }
+    .muted {
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+    .identity {
+      padding: 0.75rem 1rem;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      margin: 0.75rem 0 1rem;
+      font-size: 0.95rem;
+    }
+    .confirm-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 0.65rem;
+      margin: 1rem 0 1.25rem;
+      cursor: pointer;
+      font-size: 0.95rem;
+    }
+    .confirm-row input[type="checkbox"] {
+      width: 1.15rem;
+      height: 1.15rem;
+      margin-top: 0.2rem;
+      accent-color: var(--danger);
+      flex-shrink: 0;
+    }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      align-items: center;
+    }
+    button {
+      font-family: inherit;
+      font-size: 0.95rem;
+      font-weight: 600;
+      min-height: 44px;
+      padding: 0.65rem 1.25rem;
+      border-radius: 8px;
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: opacity 0.15s ease;
+    }
+    button:focus-visible,
+    a:focus-visible,
+    input:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+    button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+    .btn-primary {
+      background: var(--accent);
+      color: var(--accent-ink);
+    }
+    .btn-danger {
+      background: var(--danger);
+      color: var(--danger-ink);
+    }
+    .btn-secondary {
+      background: transparent;
+      color: var(--ink);
+      border-color: var(--border);
+    }
+    .banner {
+      margin-top: 1rem;
+      padding: 0.9rem 1rem;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      font-size: 0.94rem;
+    }
+    .banner-status {
+      background: var(--bg);
+      color: var(--ink);
+    }
+    .banner-error {
+      background: var(--danger-bg);
+      border-color: var(--danger-border);
+      color: var(--danger);
+    }
+    .banner-success {
+      background: var(--success-bg);
+      border-color: var(--success-border);
+      color: var(--success);
+    }
+    [hidden] { display: none !important; }
+    footer {
+      margin-top: 3rem;
+      padding-top: 1.25rem;
+      border-top: 1px solid var(--border);
+      font-size: 0.875rem;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <a class="back" href="/">&larr; Seshat</a>
+    <h1>Delete Your Account &amp; Data</h1>
+    <p class="meta">
+      Applies to: <strong>Seshat</strong> (Android app, package <code>net.neoturbine.seshat</code>)<br>
+      Developer: Joseph Booker &middot; <a href="/privacy">Privacy Policy</a>
+    </p>
+
+    <section class="panel" aria-labelledby="self-service-heading">
+      <h2 id="self-service-heading">Self-Service Account Deletion</h2>
+      <p class="muted">
+        Sign in with the Google account you use in Seshat to permanently erase your cloud bullet
+        journal and delete your Seshat account immediately. Your session on this page is held only
+        in temporary browser memory and is never saved to local storage or cookies.
+      </p>
+
+      <div id="state-loading" class="banner banner-status" role="status" aria-live="polite">
+        Loading account deletion service&hellip;
+      </div>
+
+      <div id="state-signed-out" hidden>
+        <div class="actions">
+          <button id="btn-sign-in" type="button" class="btn-primary">
+            Sign in with Google
+          </button>
+        </div>
+      </div>
+
+      <div id="state-signed-in" hidden>
+        <div class="identity">
+          Signed in as: <strong id="signed-in-email"></strong>
+        </div>
+
+        <label class="confirm-row" for="confirm-checkbox">
+          <input id="confirm-checkbox" type="checkbox">
+          <span>
+            I understand that this will permanently delete my Seshat account and all cloud
+            bullet-journal tasks and past-month archives, and that this cannot be undone.
+          </span>
+        </label>
+
+        <div class="actions">
+          <button id="btn-delete" type="button" class="btn-danger" disabled>
+            Permanently delete my account
+          </button>
+          <button id="btn-cancel" type="button" class="btn-secondary">
+            Cancel and sign out
+          </button>
+        </div>
+      </div>
+
+      <div id="status-banner" class="banner banner-status" role="status" aria-live="polite" hidden></div>
+      <div id="error-banner" class="banner banner-error" role="alert" hidden></div>
+      <div id="success-banner" class="banner banner-success" role="status" aria-live="polite" hidden>
+        <strong>Account permanently deleted.</strong> Your Seshat Firebase Authentication account
+        and all associated Cloud Firestore journal entries and metadata have been erased. Your
+        Google account itself is unaffected.
+      </div>
+    </section>
+
+    <h2>What Gets Deleted</h2>
+    <ul>
+      <li>
+        <strong>All journal tasks &amp; past-month archives:</strong> Every task document stored
+        under your account in Google Cloud Firestore, including completed, crossed-out, and
+        migrated archive entries.
+      </li>
+      <li>
+        <strong>Journal sync metadata:</strong> Your active rolling month and daily reflection
+        state document.
+      </li>
+      <li>
+        <strong>Seshat authentication record:</strong> Your Firebase Authentication user record
+        (user ID, email address, and display name). Deleting this does <strong>not</strong> delete
+        or modify your underlying Google account.
+      </li>
+    </ul>
+
+    <h2>Data Retention &amp; Local Device Data</h2>
+    <ul>
+      <li>
+        <strong>Cloud retention:</strong> Zero days. All cloud records are deleted immediately when
+        you complete deletion above (or in the Seshat Android app under
+        <strong>Settings &rarr; Delete account</strong>). No backups or logs of your journal text
+        are retained by Seshat.
+      </li>
+      <li>
+        <strong>On-device offline cache:</strong> If you delete your account from the web while
+        still signed in on an Android device, locally cached offline copies of your journal stay on
+        that device until the app signs out, or until you uninstall Seshat or clear app storage.
+      </li>
+      <li>
+        <strong>On-device preferences:</strong> Local appearance preferences (theme choice and
+        Dynamic color) live only on your Android device and can be removed by uninstalling Seshat
+        or clearing app storage.
+      </li>
+    </ul>
+
+    <h2>Unable to Sign In?</h2>
+    <p>
+      If you cannot sign in using the button above, email
+      <a href="mailto:joe@neoturbine.net?subject=Seshat%20Account%20and%20Data%20Deletion%20Request">joe@neoturbine.net</a>
+      from the Google account email address associated with your Seshat journal. After verifying
+      account ownership, we will manually delete your Firebase Authentication account and all
+      Cloud Firestore data within 14 days.
+    </p>
+
+    <footer>
+      &copy; 2026 Joseph Booker &middot; Seshat &middot; <a href="/privacy">Privacy Policy</a>
+    </footer>
+  </main>
+
+  <script type="module" src="/delete-account.js"></script>
+</body>
+</html>

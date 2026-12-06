@@ -56,6 +56,8 @@ import net.neoturbine.seshat.presentation.screens.AuthScreen
 import net.neoturbine.seshat.presentation.screens.DailyReflectionScreen
 import net.neoturbine.seshat.presentation.screens.FeedScreen
 import net.neoturbine.seshat.presentation.screens.SettingsScreen
+import net.neoturbine.seshat.presentation.settings.AccountDeletionError
+import net.neoturbine.seshat.presentation.settings.AccountDeletionUiState
 import net.neoturbine.seshat.presentation.settings.SettingsUiState
 import net.neoturbine.seshat.presentation.settings.SettingsViewModel
 import net.neoturbine.seshat.testutil.FakeClockProvider
@@ -560,6 +562,32 @@ class SeshatUiRobolectricTest {
         composeTestRule.onNodeWithTag("auth_privacy_policy_button").performClick()
         composeTestRule.waitForIdle()
         assertTrue(privacyPolicyOpened)
+    }
+
+    @Test
+    fun `auth screen displays account deleted status banner and dismisses it on click`() {
+        var statusMessage by mutableStateOf<String?>(
+            "Your Seshat account and cloud journal have been permanently deleted.",
+        )
+        composeTestRule.setContent {
+            SeshatTheme {
+                AuthScreen(
+                    isLoading = false,
+                    errorMessage = null,
+                    statusMessage = statusMessage,
+                    onContinueWithGoogle = {},
+                    onDismissError = {},
+                    onDismissStatus = { statusMessage = null },
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("auth_status_banner").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("auth_status_dismiss_button").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("auth_status_banner").assertDoesNotExist()
     }
 
     @Test
@@ -1164,6 +1192,66 @@ class SeshatUiRobolectricTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("settings_sign_out_dialog").assertIsDisplayed()
+    }
+
+    @Test
+    fun `settings delete account dialog confirms deletion, disables when offline, and surfaces errors`() {
+        var deleteConfirmed = false
+        var errorDismissed = false
+        var isOffline by mutableStateOf(true)
+        var deletionState by mutableStateOf(AccountDeletionUiState())
+        val sampleAccount =
+            UserAccount(
+                uid = "test-uid-1",
+                displayName = "Example User",
+                email = "example@example.com",
+            )
+
+        composeTestRule.setContent {
+            SeshatTheme {
+                SettingsScreen(
+                    uiState = SettingsUiState(userAccount = sampleAccount, isOffline = isOffline),
+                    onIntent = {},
+                    onNavigateBack = {},
+                    accountDeletionState = deletionState,
+                    onDeleteAccount = { deleteConfirmed = true },
+                    onDismissDeleteAccountError = { errorDismissed = true },
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("settings_list").performScrollToKey("section_about")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_delete_account_button").assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("settings_delete_account_offline_note").assertIsDisplayed()
+
+        // Go online -> button enables and opens confirmation dialog
+        isOffline = false
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_delete_account_button").assertIsEnabled().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_delete_account_dialog").assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("settings_delete_account_confirm_button").performClick()
+        composeTestRule.waitForIdle()
+        assertTrue(deleteConfirmed)
+
+        // Show in-progress state -> sign-out and delete buttons disabled, progress indicator visible
+        deletionState = AccountDeletionUiState(isDeleting = true)
+        composeTestRule.waitForIdle()
+        composeTestRule
+            .onNodeWithTag("settings_delete_account_progress", useUnmergedTree = true)
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_sign_out_button").assertIsNotEnabled()
+
+        // Show error dialog and dismiss
+        deletionState = AccountDeletionUiState(error = AccountDeletionError.WRONG_ACCOUNT)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_delete_account_error_dialog").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_delete_account_error_dismiss_button").performClick()
+        composeTestRule.waitForIdle()
+        assertTrue(errorDismissed)
     }
 
     @Test

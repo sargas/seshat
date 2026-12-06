@@ -14,7 +14,9 @@ data class ActiveUserSession<Scope>(
     val viewModelStoreOwner: ViewModelStoreOwner,
 )
 
-internal class UserSessionManager<Scope> {
+internal class UserSessionManager<Scope>(
+    private val onScopeCleared: (Scope) -> Unit = {},
+) {
     private val lock = Any()
     private var active: ActiveUserSession<Scope>? = null
 
@@ -27,7 +29,10 @@ internal class UserSessionManager<Scope> {
             if (existing != null && existing.userId == userId) {
                 return existing
             }
-            existing?.viewModelStoreOwner?.viewModelStore?.clear()
+            existing?.let {
+                it.viewModelStoreOwner.viewModelStore.clear()
+                onScopeCleared(it.scope)
+            }
             val store = ViewModelStore()
             val owner =
                 object : ViewModelStoreOwner {
@@ -45,7 +50,10 @@ internal class UserSessionManager<Scope> {
 
     fun clear() {
         synchronized(lock) {
-            active?.viewModelStoreOwner?.viewModelStore?.clear()
+            active?.let {
+                it.viewModelStoreOwner.viewModelStore.clear()
+                onScopeCleared(it.scope)
+            }
             active = null
         }
     }

@@ -7,7 +7,10 @@ import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.isActive
+import net.neoturbine.seshat.presentation.settings.AccountDeletionUiState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -53,5 +56,31 @@ class SeshatContainerTest {
         val reloggedAlice = container.activeSession("alice_uid_123")
         assertNotSame(aliceSession, reloggedAlice)
         assertEquals("alice_uid_123", reloggedAlice.userId)
+    }
+
+    @Test
+    fun `session retains account deletion state across reuse and cancels scope on clear`() {
+        val container = SeshatContainer(ApplicationProvider.getApplicationContext<Context>())
+        val session = container.activeSession("alice_uid_123")
+        val scope = session.scope
+
+        assertTrue(scope.signOutGuard.tryStart())
+        assertFalse(scope.signOutGuard.tryStart())
+        scope.updateAccountDeletionState(AccountDeletionUiState(isDeleting = true))
+        assertTrue(scope.sessionCoroutineScope.isActive)
+
+        val reused = container.activeSession("alice_uid_123")
+        assertTrue(reused.scope.accountDeletionState.value.isDeleting)
+        assertFalse(reused.scope.signOutGuard.tryStart())
+
+        container.markAccountDeleted()
+        assertTrue(container.accountDeletedConfirmation.value)
+
+        container.clearActiveSession()
+        assertFalse(scope.sessionCoroutineScope.isActive)
+        assertTrue(container.accountDeletedConfirmation.value)
+
+        container.dismissAccountDeletedConfirmation()
+        assertFalse(container.accountDeletedConfirmation.value)
     }
 }

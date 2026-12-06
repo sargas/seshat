@@ -8,7 +8,13 @@ import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import net.neoturbine.seshat.R
@@ -34,6 +40,7 @@ import net.neoturbine.seshat.domain.usecase.ExecuteMonthlyReflectionUseCase
 import net.neoturbine.seshat.presentation.archive.ArchiveViewModel
 import net.neoturbine.seshat.presentation.journal.JournalViewModel
 import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionViewModel
+import net.neoturbine.seshat.presentation.settings.AccountDeletionUiState
 import net.neoturbine.seshat.presentation.settings.SettingsViewModel
 
 /**
@@ -102,7 +109,21 @@ class SeshatContainer(
     val buildRolloverQueueUseCase: BuildRolloverQueueUseCase = BuildRolloverQueueUseCase()
     val buildArchiveUseCase: BuildArchiveUseCase = BuildArchiveUseCase()
 
-    private val sessionManager = UserSessionManager<UserSessionScope>()
+    private val _accountDeletedConfirmation = MutableStateFlow(false)
+    val accountDeletedConfirmation: StateFlow<Boolean> = _accountDeletedConfirmation.asStateFlow()
+
+    fun markAccountDeleted() {
+        _accountDeletedConfirmation.value = true
+    }
+
+    fun dismissAccountDeletedConfirmation() {
+        _accountDeletedConfirmation.value = false
+    }
+
+    private val sessionManager =
+        UserSessionManager<UserSessionScope>(
+            onScopeCleared = { it.clear() },
+        )
 
     fun activeSession(userId: String): ActiveUserSession<UserSessionScope> =
         sessionManager.getOrCreate(userId, ::UserSessionScope)
@@ -132,6 +153,29 @@ class SeshatContainer(
     inner class UserSessionScope(
         val userId: String,
     ) {
+        private val sessionJob = SupervisorJob()
+
+        internal val sessionCoroutineScope: CoroutineScope by lazy {
+            CoroutineScope(sessionJob + Dispatchers.Main.immediate)
+        }
+
+        internal val signOutGuard: SignOutReentrancyGuard = SignOutReentrancyGuard()
+
+        private val _accountDeletionState = MutableStateFlow(AccountDeletionUiState())
+        val accountDeletionState: StateFlow<AccountDeletionUiState> = _accountDeletionState.asStateFlow()
+
+        internal fun updateAccountDeletionState(state: AccountDeletionUiState) {
+            _accountDeletionState.value = state
+        }
+
+        internal fun dismissAccountDeletionError() {
+            _accountDeletionState.value = _accountDeletionState.value.copy(error = null)
+        }
+
+        internal fun clear() {
+            sessionJob.cancel()
+        }
+
         val taskRepository: TaskRepository by lazy {
             FirestoreTaskRepository(
                 db = getOrCreateFirestore(),

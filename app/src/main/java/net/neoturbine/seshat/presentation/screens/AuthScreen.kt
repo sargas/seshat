@@ -133,6 +133,8 @@ fun AuthScreen(
     onContinueWithGoogle: () -> Unit,
     onDismissError: () -> Unit,
     modifier: Modifier = Modifier,
+    statusMessage: String? = null,
+    onDismissStatus: () -> Unit = {},
     onOpenPrivacyPolicy: (() -> Unit)? = null,
 ) {
     val colorScheme = MaterialTheme.colorScheme
@@ -175,6 +177,7 @@ fun AuthScreen(
             AuthMasthead()
 
             HorizontalDivider(color = colorScheme.outlineVariant, thickness = 1.dp)
+            AuthStatusBanner(statusMessage = statusMessage, isLargeFont = isLargeFont, onDismiss = onDismissStatus)
             AuthErrorBanner(errorMessage = errorMessage, isLargeFont = isLargeFont, onDismiss = onDismissError)
             GoogleSignInButton(isLoading = isLoading, onClick = onContinueWithGoogle)
             AuthPrivacyActions(privacyPolicyUrl = privacyPolicyUrl, onOpenPrivacyPolicy = onOpenPrivacyPolicy)
@@ -226,6 +229,75 @@ private fun AuthMasthead() {
             text = stringResource(R.string.auth_body),
             style = MaterialTheme.typography.bodyLarge,
             color = colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun AuthStatusBanner(
+    statusMessage: String?,
+    isLargeFont: Boolean,
+    onDismiss: () -> Unit,
+) {
+    AnimatedVisibility(
+        visible = statusMessage != null,
+        enter = expandVertically() + fadeIn(),
+        exit = shrinkVertically() + fadeOut(),
+    ) {
+        val colorScheme = MaterialTheme.colorScheme
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = colorScheme.surfaceContainerLow,
+            border = BorderStroke(1.dp, colorScheme.outlineVariant),
+            modifier =
+                Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }.testTag(
+                    "auth_status_banner",
+                ),
+        ) {
+            if (isLargeFont) {
+                LargeFontAuthStatus(statusMessage.orEmpty(), onDismiss)
+            } else {
+                CompactAuthStatus(statusMessage.orEmpty(), onDismiss)
+            }
+        }
+    }
+}
+
+@Composable
+private fun LargeFontAuthStatus(
+    statusMessage: String,
+    onDismiss: () -> Unit,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Column(
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        AuthErrorText(statusMessage, colorScheme.onSurface)
+        AuthDismissButton(
+            onDismiss = onDismiss,
+            contentColor = colorScheme.onSurface,
+            modifier = Modifier.align(Alignment.End).testTag("auth_status_dismiss_button"),
+        )
+    }
+}
+
+@Composable
+private fun CompactAuthStatus(
+    statusMessage: String,
+    onDismiss: () -> Unit,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        AuthErrorText(statusMessage, colorScheme.onSurface, Modifier.weight(1f))
+        AuthDismissButton(
+            onDismiss = onDismiss,
+            contentColor = colorScheme.onSurface,
+            modifier = Modifier.testTag("auth_status_dismiss_button"),
         )
     }
 }

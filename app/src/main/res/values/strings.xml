@@ -170,6 +170,16 @@
     <string name="settings_sign_out_dialog_title">Sign out of Seshat?</string>
     <string name="settings_sign_out_dialog_body">Your journal entries stay safely stored in your Google-linked cloud space and will sync back whenever you sign in again.</string>
     <string name="settings_sign_out_confirm">Sign out</string>
+    <string name="settings_delete_account_action">Delete account</string>
+    <string name="settings_delete_account_in_progress">Deleting account…</string>
+    <string name="settings_delete_account_offline_note">Connect to the internet to permanently delete your account and cloud journal.</string>
+    <string name="settings_delete_account_dialog_title">Delete your Seshat account?</string>
+    <string name="settings_delete_account_dialog_body">This permanently erases all of your bullet-journal tasks, past-month archives, sync metadata, and Seshat account record. This cannot be undone and does not affect your Google account.\n\nGoogle will ask you to verify your identity before deletion begins.</string>
+    <string name="settings_delete_account_confirm">Delete permanently</string>
+    <string name="settings_delete_account_error_title">Could not delete account</string>
+    <string name="settings_delete_account_error_offline">You are offline. Reconnect to the internet and try again.</string>
+    <string name="settings_delete_account_error_wrong_account">Please choose the same Google account you are currently signed into.</string>
+    <string name="settings_delete_account_error_generic">Something went wrong while deleting your account. Please try again, or visit seshat-neoturbine.web.app/delete-account.</string>
     <string name="settings_about_version">Seshat v%1$s</string>
     <string name="settings_about_note">A calm rolling monthly bullet journal synced with your Google account.</string>
 
@@ -190,4 +200,5 @@
     <string name="auth_privacy_note">Stored privately under your Google account with full offline support.</string>
     <string name="auth_error_generic">Could not sign in with Google. Please try again.</string>
     <string name="auth_error_missing_config">Google Sign-In configuration is missing for this build.</string>
+    <string name="auth_account_deleted_confirmation">Your Seshat account and cloud journal have been permanently deleted.</string>
 </resources>

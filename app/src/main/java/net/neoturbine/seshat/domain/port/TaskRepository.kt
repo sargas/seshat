@@ -69,4 +69,11 @@ interface TaskRepository {
     fun observeClosedMonthsTasks(beforeMonth: YearMonth): Flow<List<Task>>
 
     fun observeAllTasksForMonth(yearMonth: YearMonth): Flow<List<Task>>
+
+    /**
+     * Permanently deletes all cloud journal data (`journal_meta/state` and all tasks, including
+     * archived `MIGRATED` snapshots) for the currently signed-in user. Requires online connectivity
+     * and server acknowledgment before returning.
+     */
+    suspend fun deleteAllUserData()
 }

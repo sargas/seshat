@@ -624,6 +624,11 @@ class SeshatAccessibilityRobolectricTest {
         composeTestRule.onNodeWithTag("settings_list").performScrollToKey("section_durability")
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("settings_sign_out_button").assertIsDisplayed().assertTouchTargetAtLeast48dp()
+        composeTestRule
+            .onNodeWithTag(
+                "settings_delete_account_button",
+            ).assertIsDisplayed()
+            .assertTouchTargetAtLeast48dp()
 
         composeTestRule.onRoot().tryPerformAccessibilityChecks()
     }

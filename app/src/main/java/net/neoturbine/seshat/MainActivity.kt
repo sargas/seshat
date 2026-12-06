@@ -22,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.HasDefaultViewModelProviderFactory
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -33,15 +34,17 @@ import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import net.neoturbine.seshat.app.AccountDeletionOutcome
 import net.neoturbine.seshat.app.GoogleCredentialAuthController
 import net.neoturbine.seshat.app.SeshatApplication
 import net.neoturbine.seshat.app.SeshatContainer
-import net.neoturbine.seshat.app.SignOutReentrancyGuard
 import net.neoturbine.seshat.domain.model.DisplayPreferences
 import net.neoturbine.seshat.domain.model.ThemePreference
 import net.neoturbine.seshat.presentation.SeshatApp
 import net.neoturbine.seshat.presentation.screens.AuthCheckingScreen
 import net.neoturbine.seshat.presentation.screens.AuthScreen
+import net.neoturbine.seshat.presentation.settings.AccountDeletionError
+import net.neoturbine.seshat.presentation.settings.AccountDeletionUiState
 import net.neoturbine.seshat.ui.theme.SeshatTheme
 
 class MainActivity : ComponentActivity() {
@@ -212,16 +215,25 @@ private fun SeshatUnauthenticatedRoot(
     container: SeshatContainer,
 ) {
     val coroutineScope = rememberCoroutineScope()
+    val showAccountDeletedBanner by container.accountDeletedConfirmation.collectAsStateWithLifecycle()
+    val statusMessage =
+        if (showAccountDeletedBanner) {
+            stringResource(R.string.auth_account_deleted_confirmation)
+        } else {
+            null
+        }
     var isSigningIn by remember { mutableStateOf(false) }
     var authErrorMessage by remember { mutableStateOf<String?>(null) }
 
     AuthScreen(
         isLoading = isSigningIn,
         errorMessage = authErrorMessage,
+        statusMessage = statusMessage,
         onContinueWithGoogle = {
             if (!isSigningIn) {
                 isSigningIn = true
                 authErrorMessage = null
+                container.dismissAccountDeletedConfirmation()
                 coroutineScope.launch {
                     GoogleCredentialAuthController.signInInteractively(
                         activity = activity,
@@ -242,6 +254,7 @@ private fun SeshatUnauthenticatedRoot(
             }
         },
         onDismissError = { authErrorMessage = null },
+        onDismissStatus = container::dismissAccountDeletedConfirmation,
     )
 }
 
@@ -255,11 +268,7 @@ private fun SeshatSignedInRoot(
     key(userId) {
         val activeSession = remember(userId) { container.activeSession(userId) }
         val userScope = activeSession.scope
-        val coroutineScope = rememberCoroutineScope()
-        val signOutGuard =
-            remember(userId) {
-                SignOutReentrancyGuard()
-            }
+        val accountDeletionState by userScope.accountDeletionState.collectAsStateWithLifecycle()
         val sessionViewModelStoreOwner =
             remember(activeSession, activity) {
                 object :
@@ -280,22 +289,90 @@ private fun SeshatSignedInRoot(
                 viewModelFactory = userScope.viewModelFactory,
                 journalViewModelKey = userScope.userId,
                 onSignOut = {
-                    if (signOutGuard.tryStart()) {
-                        coroutineScope.launch {
-                            try {
-                                GoogleCredentialAuthController.signOut(
-                                    context = activity,
-                                    suppressionStore = container.silentSignInSuppressionStore,
-                                )
-                            } finally {
-                                if (container.authSessionRepository.currentAccount() != null) {
-                                    signOutGuard.reset()
-                                }
-                            }
-                        }
-                    }
+                    launchSignOut(
+                        activity = activity,
+                        container = container,
+                        userScope = userScope,
+                    )
                 },
+                accountDeletionState = accountDeletionState,
+                onDeleteAccount = {
+                    launchAccountDeletion(
+                        activity = activity,
+                        container = container,
+                        userScope = userScope,
+                    )
+                },
+                onDismissDeleteAccountError = userScope::dismissAccountDeletionError,
             )
         }
     }
 }
+
+private fun launchSignOut(
+    activity: Activity,
+    container: SeshatContainer,
+    userScope: SeshatContainer.UserSessionScope,
+) {
+    if (!userScope.signOutGuard.tryStart()) return
+    val appContext = activity.applicationContext
+    userScope.sessionCoroutineScope.launch {
+        try {
+            GoogleCredentialAuthController.signOut(
+                context = appContext,
+                suppressionStore = container.silentSignInSuppressionStore,
+            )
+        } finally {
+            if (container.authSessionRepository.currentAccount() != null) {
+                userScope.signOutGuard.reset()
+            }
+        }
+    }
+}
+
+private fun launchAccountDeletion(
+    activity: Activity,
+    container: SeshatContainer,
+    userScope: SeshatContainer.UserSessionScope,
+) {
+    if (!userScope.signOutGuard.tryStart()) return
+    userScope.updateAccountDeletionState(AccountDeletionUiState(isDeleting = true))
+    userScope.sessionCoroutineScope.launch {
+        val outcome =
+            try {
+                GoogleCredentialAuthController.deleteAccount(
+                    activity = activity,
+                    taskRepository = userScope.taskRepository,
+                    isOffline = container.connectivityRepository::isCurrentlyOffline,
+                    suppressionStore = container.silentSignInSuppressionStore,
+                    onAccountDeleted = container::markAccountDeleted,
+                )
+            } finally {
+                if (container.authSessionRepository.currentAccount() != null) {
+                    userScope.signOutGuard.reset()
+                }
+            }
+        userScope.updateAccountDeletionState(outcome.toUiState())
+    }
+}
+
+private fun AccountDeletionOutcome.toUiState(): AccountDeletionUiState =
+    when (this) {
+        AccountDeletionOutcome.SUCCESS,
+        AccountDeletionOutcome.CANCELLED,
+        -> {
+            AccountDeletionUiState()
+        }
+
+        AccountDeletionOutcome.OFFLINE -> {
+            AccountDeletionUiState(error = AccountDeletionError.OFFLINE)
+        }
+
+        AccountDeletionOutcome.WRONG_ACCOUNT -> {
+            AccountDeletionUiState(error = AccountDeletionError.WRONG_ACCOUNT)
+        }
+
+        AccountDeletionOutcome.FAILED -> {
+            AccountDeletionUiState(error = AccountDeletionError.GENERIC)
+        }
+    }

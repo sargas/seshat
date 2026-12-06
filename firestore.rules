@@ -140,7 +140,11 @@ service cloud.firestore {
                        incoming().activeYearMonth >= existing().activeYearMonth &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['activeYearMonth', 'lastDailyReflectionDate', 'updatedAt']);
 
-      allow delete: if false;
+      allow delete: if isSignedIn() &&
+                       isOwner(userId) &&
+                       isValidId(metaId) &&
+                       metaId == 'state' &&
+                       resource != null;
     }
 
     // --- USER-SCOPED BULLET-JOURNAL TASKS ---
@@ -175,7 +179,10 @@ service cloud.firestore {
                        isOwner(userId) &&
                        isValidId(taskId) &&
                        resource != null &&
-                       existing().status != 'MIGRATED';
+                       (
+                         existing().status != 'MIGRATED' ||
+                         !exists(/databases/$(database)/documents/users/$(userId)/journal_meta/state)
+                       );
     }
   }
 }
