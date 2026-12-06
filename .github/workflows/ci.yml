@@ -50,7 +50,7 @@ jobs:
         id: gradle_build
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleDebug :app:check :app:koverHtmlReportDebug :app:koverXmlReportDebug --stacktrace
+          ./gradlew :app:assembleDebug :app:check :app:koverHtmlReportDebug :app:koverXmlReportDebug -PincludeScreenshots --stacktrace
 
       - name: Publish Android unit & Robolectric test results to GitHub Checks
         if: ${{ !cancelled() && hashFiles('app/build/test-results/testDebugUnitTest/TEST-*.xml') != '' }}
@@ -88,6 +88,7 @@ jobs:
         if: ${{ success() && hashFiles('app/build/reports/ui-screenshots/manifest.json') == '' }}
         run: |
           ./gradlew :app:testDebugUnitTest \
+            -PincludeScreenshots \
             --tests "net.neoturbine.seshat.presentation.screenshots.SeshatScreenshotFlowRobolectricTest" \
             --rerun \
             --stacktrace

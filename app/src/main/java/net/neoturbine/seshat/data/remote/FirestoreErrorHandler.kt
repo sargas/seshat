@@ -4,8 +4,10 @@ import android.util.Log
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
-import org.json.JSONArray
-import org.json.JSONObject
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 private val USER_PATH_SEGMENT_REGEX = Regex("""\busers/([^/\s]+)""")
 private const val UNAUTHENTICATED_SEGMENT = "unauthenticated"
@@ -20,6 +22,19 @@ fun handleFirestoreError(
     exception: Throwable,
     operationType: OperationType,
     path: String?,
+): String =
+    handleFirestoreErrorInternal(
+        exception = exception,
+        operationType = operationType,
+        path = path,
+    )
+
+internal fun handleFirestoreErrorInternal(
+    exception: Throwable,
+    operationType: OperationType,
+    path: String?,
+    errorCodeOverride: String? = null,
+    logger: (String, String) -> Unit = { tag, msg -> Log.e(tag, msg) },
 ): String {
     val causes = generateSequence(exception) { it.cause }
     val rootError =
@@ -48,8 +63,9 @@ fun handleFirestoreError(
             isSignedIn = currentUser != null,
             emailVerified = currentUser?.isEmailVerified,
             providerIds = providerIds,
+            errorCodeOverride = errorCodeOverride,
         )
-    Log.e("FirestoreError", "Firestore Error: $jsonString")
+    logger("FirestoreError", "Firestore Error: $jsonString")
     return jsonString
 }
 
@@ -60,25 +76,34 @@ internal fun buildFirestoreErrorJson(
     isSignedIn: Boolean,
     emailVerified: Boolean?,
     providerIds: List<String>,
+    errorCodeOverride: String? = null,
 ): String {
     val authInfoJson =
-        JSONObject().apply {
+        buildJsonObject {
             put("isSignedIn", isSignedIn)
             if (emailVerified != null) {
                 put("emailVerified", emailVerified)
             }
-            put("providerIds", JSONArray(providerIds))
+            put(
+                "providerIds",
+                buildJsonArray {
+                    providerIds.forEach { add(it) }
+                },
+            )
         }
 
     val errorInfoJson =
-        JSONObject().apply {
+        buildJsonObject {
             put("error", rootError.message ?: rootError.toString())
-            val errorCode = (rootError as? FirebaseFirestoreException)?.code?.name
+            val errorCode = errorCodeOverride ?: (rootError as? FirebaseFirestoreException)?.code?.name
             if (errorCode != null) {
                 put("errorCode", errorCode)
             }
             put("operationType", operationType.value)
-            put("path", redactFirestorePath(path))
+            val redactedPath = redactFirestorePath(path)
+            if (redactedPath != null) {
+                put("path", redactedPath)
+            }
             put("authInfo", authInfoJson)
         }
 

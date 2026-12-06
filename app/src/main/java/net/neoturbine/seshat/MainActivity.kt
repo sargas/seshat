@@ -176,7 +176,7 @@ private fun SeshatAuthenticatedRoot(
     }
 
     val account = signedInAccount
-    LaunchedEffect(account?.uid) {
+    SideEffect {
         if (account == null) {
             container.clearActiveSession()
         }

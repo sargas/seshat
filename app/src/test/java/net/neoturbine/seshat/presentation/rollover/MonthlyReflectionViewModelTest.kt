@@ -82,7 +82,10 @@ class MonthlyReflectionViewModelTest {
             vm.onIntent(MonthlyReflectionIntent.CommitRollover)
             advanceUntilIdle()
 
-            assertTrue(vm.uiState.value.items.isEmpty())
+            assertTrue(
+                vm.uiState.value.items
+                    .isEmpty(),
+            )
             assertEquals(dec, vm.uiState.value.closingYearMonth)
             assertFalse(vm.uiState.value.isCommitting)
 

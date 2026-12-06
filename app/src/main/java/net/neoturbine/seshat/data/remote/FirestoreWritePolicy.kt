@@ -3,6 +3,7 @@ package net.neoturbine.seshat.data.remote
 import android.os.Handler
 import android.os.Looper
 import com.google.android.gms.tasks.Task
+import com.google.firebase.FirebaseException
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -127,18 +128,28 @@ internal suspend fun commitFirestoreWrite(
                 task.await()
                 true
             } ?: false
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            if (isSameSignedInUser() && isFatalFirestoreWriteFailure(e)) {
-                handleFirestoreError(e, operationType, path)
-                onFatalWriteError(e)
-            }
-            throw e
+        } catch (e: FirebaseException) {
+            rethrowWriteFailure(e, operationType, path, isSameSignedInUser, onFatalWriteError)
+        } catch (e: IllegalStateException) {
+            rethrowWriteFailure(e, operationType, path, isSameSignedInUser, onFatalWriteError)
         }
     if (!acked) {
         attachWriteFailureListener(task, operationType, path, isSameSignedInUser, onFatalWriteError)
     }
+}
+
+private fun rethrowWriteFailure(
+    error: Throwable,
+    operationType: OperationType,
+    path: String,
+    isSameSignedInUser: () -> Boolean,
+    onFatalWriteError: (Throwable) -> Unit,
+): Nothing {
+    if (isSameSignedInUser() && isFatalFirestoreWriteFailure(error)) {
+        handleFirestoreError(error, operationType, path)
+        onFatalWriteError(error)
+    }
+    throw error
 }
 
 private fun attachWriteFailureListener(

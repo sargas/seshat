@@ -91,7 +91,7 @@ android {
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
-            val excludeScreenshots = providers.gradleProperty("excludeScreenshots").isPresent
+            val includeScreenshots = providers.gradleProperty("includeScreenshots").isPresent
             all {
                 it.maxParallelForks =
                     (Runtime.getRuntime().availableProcessors() / 2).coerceIn(1, 4)
@@ -101,10 +101,10 @@ android {
                     } else {
                         layout.buildDirectory.dir("reports/ui-screenshots-${it.name}")
                     }
-                if (excludeScreenshots) {
-                    it.exclude("**/SeshatScreenshotFlowRobolectricTest*")
-                } else {
+                if (includeScreenshots) {
                     it.outputs.dir(screenshotsDir).withPropertyName("uiScreenshotsDir")
+                } else {
+                    it.exclude("**/SeshatScreenshotFlowRobolectricTest*")
                 }
                 it.systemProperty(
                     "robolectric.dependency.repo.url",

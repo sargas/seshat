@@ -334,7 +334,7 @@ class FirestoreTaskRepository(
                 }
 
                 DocumentLookupResult.CacheMissUnavailable -> {
-                    throw IllegalStateException(
+                    error(
                         "Cannot upsert task ${task.id} while offline without a cached document snapshot",
                     )
                 }
@@ -523,7 +523,7 @@ class FirestoreTaskRepository(
         val isOffline = connectivityRepository.isCurrentlyOffline()
         val lookupResult =
             try {
-                when (val lookup = lookupDocumentSnapshot(metaRef)) {
+                when (lookupDocumentSnapshot(metaRef)) {
                     is DocumentLookupResult.Found -> DocumentLookupResult.Found(true)
                     DocumentLookupResult.ConfirmedMissing -> DocumentLookupResult.ConfirmedMissing
                     DocumentLookupResult.CacheMissUnavailable -> DocumentLookupResult.CacheMissUnavailable
