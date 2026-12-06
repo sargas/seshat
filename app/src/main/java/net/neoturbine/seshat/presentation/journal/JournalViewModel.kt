@@ -292,17 +292,19 @@ class JournalViewModel(
         viewModelScope.launch {
             val succeeded =
                 runMutation {
-                    // Always stamp both loggedDate and activeMonth from the submission clock.
-                    // Main views render `activeMonth >= activeYearMonth`, so pre-rollover captures on
-                    // the 1st of a new month appear immediately on screen and stay out of prior-month triage.
+                    // Stamp loggedDate from the submission clock and clamp activeMonth to at least
+                    // activeYearMonth so westward travel / multi-device captures never vanish into
+                    // a closed Archive month, while pre-rollover captures on the 1st of a new month
+                    // still receive the new month and stay out of prior-month triage.
                     val today = clockProvider.today()
+                    val activeMonth = maxOf(YearMonth.from(today), uiState.value.activeYearMonth)
                     val newTask =
                         Task(
                             id = idGenerator(),
                             title = trimmed,
                             status = TaskStatus.OPEN,
                             loggedDate = today,
-                            activeMonth = YearMonth.from(today),
+                            activeMonth = activeMonth,
                             targetDate = null,
                             carryoverCount = 0,
                             originTaskId = null,

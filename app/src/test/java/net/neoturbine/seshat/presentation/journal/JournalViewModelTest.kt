@@ -108,6 +108,33 @@ class JournalViewModelTest {
         }
 
     @Test
+    fun `quick capture clamps activeMonth to activeYearMonth when device clock is behind active month`() =
+        runTest {
+            val aheadRepo = FakeTaskRepository(YearMonth.of(2026, 12))
+            val aheadVm =
+                JournalViewModel(
+                    taskRepository = aheadRepo,
+                    buildMonthFeedUseCase = BuildMonthFeedUseCase(),
+                    clockProvider = fakeClock,
+                    idGenerator = { "westward-1" },
+                    dispatcherProvider = TestDispatcherProvider(testDispatcher),
+                )
+            backgroundScope.launch { aheadVm.uiState.collect {} }
+            advanceUntilIdle()
+
+            // Device clock is still Nov 27 while activeYearMonth has already rolled over to Dec 2026
+            aheadVm.onIntent(JournalIntent.CaptureTextChanged("Book airport shuttle"))
+            aheadVm.onIntent(JournalIntent.SubmitCapture)
+            advanceUntilIdle()
+
+            val created = aheadRepo.getTaskById("westward-1")
+            assertNotNull(created)
+            assertEquals(LocalDate.of(2026, 11, 27), created?.loggedDate)
+            assertEquals(YearMonth.of(2026, 12), created?.activeMonth)
+            assertEquals(1, aheadVm.uiState.value.feed.openTaskCount)
+        }
+
+    @Test
     fun `quick capture on Dec 1 before Nov rollover stamps Dec activeMonth and shows immediately in Feed`() =
         runTest {
             collectUiState()
