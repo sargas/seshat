@@ -56,8 +56,6 @@ class MainActivity : ComponentActivity() {
             delay(PRE_DRAW_TIMEOUT_MILLIS)
             if (!isPreferencesGateOpen) {
                 hasTimedOut.value = true
-                isPreferencesGateOpen = true
-                findViewById<View>(android.R.id.content).invalidate()
             }
         }
 

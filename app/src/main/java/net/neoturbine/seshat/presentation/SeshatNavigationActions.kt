@@ -458,7 +458,7 @@ private fun ArchiveMonthDestination(
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         ArchiveMonthScreen(
             yearMonth = parsedMonth,
-            detail = archiveState.selectedMonthDetail,
+            detail = archiveState.selectedMonthDetail?.takeIf { it.yearMonth == parsedMonth },
             isLoading = archiveState.isLoadingDetail,
             hasLoadError = archiveState.hasDetailLoadError,
             onRetry = { archiveViewModel.onIntent(ArchiveIntent.RetryLoad) },

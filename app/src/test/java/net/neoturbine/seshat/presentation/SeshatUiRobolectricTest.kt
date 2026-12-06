@@ -29,6 +29,8 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import net.neoturbine.seshat.domain.model.ArchivedMonthDetail
+import net.neoturbine.seshat.domain.model.DailyLogSection
 import net.neoturbine.seshat.domain.model.DisplayPreferences
 import net.neoturbine.seshat.domain.model.MonthFeed
 import net.neoturbine.seshat.domain.model.Task
@@ -48,6 +50,7 @@ import net.neoturbine.seshat.presentation.journal.JournalUiState
 import net.neoturbine.seshat.presentation.journal.JournalViewModel
 import net.neoturbine.seshat.presentation.navigation.SeshatRoute
 import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionViewModel
+import net.neoturbine.seshat.presentation.screens.ArchiveMonthScreen
 import net.neoturbine.seshat.presentation.screens.AuthCheckingScreen
 import net.neoturbine.seshat.presentation.screens.AuthScreen
 import net.neoturbine.seshat.presentation.screens.DailyReflectionScreen
@@ -1304,5 +1307,49 @@ class SeshatUiRobolectricTest {
             .onNodeWithTag("task_row_a11y-1")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Open"))
         composeTestRule.onNodeWithContentDescription("Carried over 1 month").assertIsDisplayed()
+    }
+
+    @Test
+    fun `archive month screen hides stale detail from previous month while loading new month`() {
+        val october = YearMonth.of(2026, 10)
+        val november = YearMonth.of(2026, 11)
+        val staleOctoberDetail =
+            ArchivedMonthDetail(
+                yearMonth = october,
+                monthlySpread = emptyList(),
+                dailyLogs =
+                    listOf(
+                        DailyLogSection(
+                            date = LocalDate.of(2026, 10, 12),
+                            tasks =
+                                listOf(
+                                    Task(
+                                        id = "oct-task-1",
+                                        title = "Stale October task",
+                                        status = TaskStatus.DONE,
+                                        loggedDate = LocalDate.of(2026, 10, 12),
+                                        activeMonth = october,
+                                        createdAt = Instant.ofEpochMilli(10L),
+                                    ),
+                                ),
+                        ),
+                    ),
+            )
+
+        composeTestRule.setContent {
+            SeshatTheme {
+                ArchiveMonthScreen(
+                    yearMonth = november,
+                    detail = staleOctoberDetail,
+                    isLoading = false,
+                    onNavigateBack = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("archive_detail_month_header").assertTextContains("November 2026")
+        composeTestRule.onNodeWithText("Stale October task").assertDoesNotExist()
+        composeTestRule.onNodeWithContentDescription("Loading November 2026").assertIsDisplayed()
     }
 }
