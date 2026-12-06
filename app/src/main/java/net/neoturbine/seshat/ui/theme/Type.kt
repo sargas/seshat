@@ -1,31 +1,49 @@
 package net.neoturbine.seshat.ui.theme
 
+import androidx.annotation.FontRes
 import androidx.compose.material3.Typography
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import net.neoturbine.seshat.R
 
+@OptIn(ExperimentalTextApi::class)
+private fun variableWeightFont(
+    @FontRes resId: Int,
+    weight: FontWeight,
+): Font =
+    Font(
+        resId = resId,
+        weight = weight,
+        variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight)),
+    )
+
 val NewsreaderFontFamily =
     FontFamily(
-        Font(R.font.newsreader, FontWeight.Normal),
-        Font(R.font.newsreader, FontWeight.Medium),
-        Font(R.font.newsreader, FontWeight.SemiBold),
+        variableWeightFont(R.font.newsreader, FontWeight.Normal),
+        variableWeightFont(R.font.newsreader, FontWeight.Medium),
+        variableWeightFont(R.font.newsreader, FontWeight.SemiBold),
+        variableWeightFont(R.font.newsreader, FontWeight.Bold),
     )
 
 val PlusJakartaSansFontFamily =
     FontFamily(
-        Font(R.font.plus_jakarta_sans, FontWeight.Normal),
-        Font(R.font.plus_jakarta_sans, FontWeight.Medium),
-        Font(R.font.plus_jakarta_sans, FontWeight.SemiBold),
+        variableWeightFont(R.font.plus_jakarta_sans, FontWeight.Normal),
+        variableWeightFont(R.font.plus_jakarta_sans, FontWeight.Medium),
+        variableWeightFont(R.font.plus_jakarta_sans, FontWeight.SemiBold),
+        variableWeightFont(R.font.plus_jakarta_sans, FontWeight.Bold),
     )
 
 val JetBrainsMonoFontFamily =
     FontFamily(
-        Font(R.font.jetbrains_mono, FontWeight.Normal),
-        Font(R.font.jetbrains_mono, FontWeight.Medium),
+        variableWeightFont(R.font.jetbrains_mono, FontWeight.Normal),
+        variableWeightFont(R.font.jetbrains_mono, FontWeight.Medium),
+        variableWeightFont(R.font.jetbrains_mono, FontWeight.SemiBold),
+        variableWeightFont(R.font.jetbrains_mono, FontWeight.Bold),
     )
 
 val SeshatTypography =
