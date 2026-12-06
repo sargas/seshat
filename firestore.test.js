@@ -4,6 +4,7 @@ const {
   assertSucceeds,
 } = require("@firebase/rules-unit-testing");
 const { describe, test, before, after, beforeEach } = require("node:test");
+const assert = require("node:assert/strict");
 const fs = require("node:fs");
 
 let testEnv;
@@ -42,6 +43,10 @@ function validMetaPayload(overrides = {}) {
     updatedAt: now,
     ...overrides,
   };
+}
+
+function fieldValue(db) {
+  return db.app.firebase.firestore.FieldValue;
 }
 
 describe("Firestore Security Rules", () => {
@@ -598,5 +603,444 @@ test("Owner can delete non-migrated tasks, cannot delete MIGRATED or missing tas
     })
   );
   await assertFails(tasksCol.doc(TASK_ID_1).delete());
+});
+
+// --- FIELDVALUE.DELETE() VIA PARTIAL .UPDATE(...) ---
+
+test("Owner can clear optional fields with FieldValue.delete() via .update() and cannot delete required fields", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const FieldValue = fieldValue(aliceDb);
+  const metaRef = aliceDb
+    .collection("users")
+    .doc(ALICE_UID)
+    .collection("journal_meta")
+    .doc("state");
+  const taskRef = aliceDb
+    .collection("users")
+    .doc(ALICE_UID)
+    .collection("tasks")
+    .doc(TASK_ID_1);
+
+  await assertSucceeds(
+    metaRef.set(
+      validMetaPayload({
+        lastDailyReflectionDate: "2026-11-29",
+      })
+    )
+  );
+  await assertSucceeds(
+    taskRef.set(
+      validTaskPayload({
+        status: "DONE",
+        targetDate: "2026-12-05",
+        resolvedAtEpochMillis: Date.now() - 1000,
+      })
+    )
+  );
+
+  // Action 1: Delete optional targetDate via FieldValue.delete()
+  await assertSucceeds(
+    taskRef.update({
+      title: "Goal without deadline",
+      sortOrder: 2,
+      targetDate: FieldValue.delete(),
+      updatedAt: FieldValue.serverTimestamp(),
+    })
+  );
+  const afterClearTarget = (await taskRef.get()).data();
+  assert.equal(afterClearTarget.title, "Goal without deadline");
+  assert.equal("targetDate" in afterClearTarget, false);
+
+  // Action 2: Reopen DONE task and delete resolvedAtEpochMillis via FieldValue.delete()
+  await assertSucceeds(
+    taskRef.update({
+      status: "OPEN",
+      resolvedAtEpochMillis: FieldValue.delete(),
+      updatedAt: FieldValue.serverTimestamp(),
+    })
+  );
+  const afterReopen = (await taskRef.get()).data();
+  assert.equal(afterReopen.status, "OPEN");
+  assert.equal("resolvedAtEpochMillis" in afterReopen, false);
+
+  // journal_meta/state: Clear optional lastDailyReflectionDate via FieldValue.delete()
+  await assertSucceeds(
+    metaRef.update({
+      lastDailyReflectionDate: FieldValue.delete(),
+      updatedAt: FieldValue.serverTimestamp(),
+    })
+  );
+  const afterClearReflection = (await metaRef.get()).data();
+  assert.equal("lastDailyReflectionDate" in afterClearReflection, false);
+
+  // Reject FieldValue.delete() on required or immutable task/meta fields
+  await assertFails(
+    taskRef.update({
+      title: FieldValue.delete(),
+      updatedAt: FieldValue.serverTimestamp(),
+    })
+  );
+  await assertFails(
+    taskRef.update({
+      status: FieldValue.delete(),
+      updatedAt: FieldValue.serverTimestamp(),
+    })
+  );
+  await assertFails(
+    taskRef.update({
+      createdAt: FieldValue.delete(),
+      updatedAt: FieldValue.serverTimestamp(),
+    })
+  );
+  await assertSucceeds(
+    taskRef.update({
+      targetDate: "2026-12-15",
+      updatedAt: FieldValue.serverTimestamp(),
+    })
+  );
+  await assertFails(
+    taskRef.update({
+      targetDate: FieldValue.delete(),
+      status: "DONE",
+      updatedAt: FieldValue.serverTimestamp(),
+    })
+  );
+  await assertFails(
+    metaRef.update({
+      activeYearMonth: FieldValue.delete(),
+      updatedAt: FieldValue.serverTimestamp(),
+    })
+  );
+  await assertFails(
+    metaRef.update({
+      createdAt: FieldValue.delete(),
+      updatedAt: FieldValue.serverTimestamp(),
+    })
+  );
+});
+
+// --- NUMERIC, STRING, DATE & ID BOUNDARY LIMITS ---
+
+test("Task and ID boundary limits are strictly enforced on create, read, and update", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const FieldValue = fieldValue(aliceDb);
+  const tasksCol = aliceDb
+    .collection("users")
+    .doc(ALICE_UID)
+    .collection("tasks");
+
+  // Minimum valid boundaries (1-char ID, 1-char title, 0 counters/timestamps)
+  await assertSucceeds(
+    tasksCol.doc("a").set(
+      validTaskPayload({
+        title: "x",
+        carryoverCount: 0,
+        sortOrder: 0,
+        clientCreatedAtEpochMillis: 0,
+        resolvedAtEpochMillis: 0,
+      })
+    )
+  );
+
+  // Maximum valid boundaries (128-char ID, 500-char title, carryoverCount 1000, sortOrder 1_000_000)
+  const maxValidId = "a_-" + "b".repeat(125);
+  const maxValidOriginId = "o_-" + "c".repeat(125);
+  await assertSucceeds(
+    tasksCol.doc(maxValidId).set(
+      validTaskPayload({
+        title: "t".repeat(500),
+        carryoverCount: 1000,
+        originTaskId: maxValidOriginId,
+        sortOrder: 1000000,
+      })
+    )
+  );
+
+  // Action 1 update at max boundaries succeeds, while exceeding fails
+  await assertSucceeds(
+    tasksCol.doc("a").update({
+      title: "m".repeat(500),
+      sortOrder: 1000000,
+      updatedAt: FieldValue.serverTimestamp(),
+    })
+  );
+  await assertFails(
+    tasksCol.doc("a").update({
+      title: "m".repeat(501),
+      updatedAt: FieldValue.serverTimestamp(),
+    })
+  );
+  await assertFails(
+    tasksCol.doc("a").update({
+      sortOrder: -1,
+      updatedAt: FieldValue.serverTimestamp(),
+    })
+  );
+  await assertFails(
+    tasksCol.doc("a").update({
+      sortOrder: 1000001,
+      updatedAt: FieldValue.serverTimestamp(),
+    })
+  );
+
+  // Numeric out-of-bounds and non-integer values rejected on create & Action 2 update
+  await assertFails(
+    tasksCol.doc("bad-carryover-neg").set(validTaskPayload({ carryoverCount: -1 }))
+  );
+  await assertFails(
+    tasksCol.doc("bad-carryover-high").set(
+      validTaskPayload({
+        carryoverCount: 1001,
+        originTaskId: TASK_ID_1,
+      })
+    )
+  );
+  await assertFails(
+    tasksCol.doc("bad-carryover-float").set(
+      validTaskPayload({
+        carryoverCount: 1.5,
+        originTaskId: TASK_ID_1,
+      })
+    )
+  );
+  await assertFails(
+    tasksCol.doc("bad-sort-neg").set(validTaskPayload({ sortOrder: -1 }))
+  );
+  await assertFails(
+    tasksCol.doc("bad-sort-high").set(validTaskPayload({ sortOrder: 1000001 }))
+  );
+  await assertFails(
+    tasksCol.doc("bad-sort-float").set(validTaskPayload({ sortOrder: 1.5 }))
+  );
+  await assertFails(
+    tasksCol
+      .doc("bad-created-millis-neg")
+      .set(validTaskPayload({ clientCreatedAtEpochMillis: -1 }))
+  );
+  await assertFails(
+    tasksCol
+      .doc("bad-resolved-millis-neg")
+      .set(validTaskPayload({ resolvedAtEpochMillis: -1 }))
+  );
+  await assertFails(
+    tasksCol.doc("a").update({
+      status: "DONE",
+      resolvedAtEpochMillis: -1,
+      updatedAt: FieldValue.serverTimestamp(),
+    })
+  );
+
+  // ID length (> 128) and character-set violations rejected on taskId and originTaskId
+  const tooLongId = "d".repeat(129);
+  await assertFails(tasksCol.doc(tooLongId).set(validTaskPayload()));
+  await assertFails(tasksCol.doc(tooLongId).get());
+  await assertFails(tasksCol.doc("task.with.dot").set(validTaskPayload()));
+  await assertFails(tasksCol.doc("task with space").set(validTaskPayload()));
+  await assertFails(tasksCol.doc("task$invalid").set(validTaskPayload()));
+  await assertFails(tasksCol.doc("task.with.dot").get());
+
+  await assertFails(
+    tasksCol.doc("bad-origin-len").set(
+      validTaskPayload({
+        carryoverCount: 1,
+        originTaskId: tooLongId,
+      })
+    )
+  );
+  await assertFails(
+    tasksCol.doc("bad-origin-chars").set(
+      validTaskPayload({
+        carryoverCount: 1,
+        originTaskId: "origin.with.dot",
+      })
+    )
+  );
+
+  // Invalid date/month formats rejected
+  await assertFails(
+    tasksCol.doc("bad-logged-date").set(validTaskPayload({ loggedDate: "2026-00-10" }))
+  );
+  await assertFails(
+    tasksCol.doc("bad-active-month").set(validTaskPayload({ activeMonth: "2026-00" }))
+  );
+  await assertFails(
+    tasksCol.doc("bad-target-date").set(validTaskPayload({ targetDate: "2026-13-01" }))
+  );
+  await assertFails(
+    tasksCol.doc("null-target-date").set(validTaskPayload({ targetDate: null }))
+  );
+});
+
+// --- ATOMIC BATCH ROLLOVER WRITES ---
+
+test("Monthly rollover batch writes succeed atomically for both existing and first-time journal_meta/state", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const FieldValue = fieldValue(aliceDb);
+  const userDoc = aliceDb.collection("users").doc(ALICE_UID);
+  const tasksCol = userDoc.collection("tasks");
+  const metaRef = userDoc.collection("journal_meta").doc("state");
+
+  // Scenario A: Existing journal_meta/state + multiple prior-month tasks triaged in one batch
+  await assertSucceeds(metaRef.set(validMetaPayload({ activeYearMonth: "2026-11" })));
+  await assertSucceeds(tasksCol.doc("nov-migrate").set(validTaskPayload({ activeMonth: "2026-11" })));
+  await assertSucceeds(tasksCol.doc("nov-cross").set(validTaskPayload({ activeMonth: "2026-11" })));
+  await assertSucceeds(tasksCol.doc("nov-done").set(validTaskPayload({ activeMonth: "2026-11" })));
+
+  const resolvedAtMillis = Date.now() - 500;
+  const rolloverBatch = aliceDb.batch();
+  rolloverBatch.update(tasksCol.doc("nov-migrate"), {
+    status: "MIGRATED",
+    resolvedAtEpochMillis: resolvedAtMillis,
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+  rolloverBatch.update(tasksCol.doc("nov-cross"), {
+    status: "CROSSED_OUT",
+    resolvedAtEpochMillis: resolvedAtMillis,
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+  rolloverBatch.update(tasksCol.doc("nov-done"), {
+    status: "DONE",
+    resolvedAtEpochMillis: resolvedAtMillis,
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+  rolloverBatch.set(
+    tasksCol.doc("dec-carried"),
+    validTaskPayload({
+      title: "Draft monthly goals",
+      activeMonth: "2026-12",
+      carryoverCount: 1,
+      originTaskId: "nov-migrate",
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    })
+  );
+  rolloverBatch.update(metaRef, {
+    activeYearMonth: "2026-12",
+    lastDailyReflectionDate: "2026-12-01",
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+
+  await assertSucceeds(rolloverBatch.commit());
+
+  assert.equal((await tasksCol.doc("nov-migrate").get()).data().status, "MIGRATED");
+  assert.equal((await tasksCol.doc("nov-cross").get()).data().status, "CROSSED_OUT");
+  assert.equal((await tasksCol.doc("nov-done").get()).data().status, "DONE");
+  const carriedData = (await tasksCol.doc("dec-carried").get()).data();
+  assert.equal(carriedData.activeMonth, "2026-12");
+  assert.equal(carriedData.carryoverCount, 1);
+  assert.equal(carriedData.originTaskId, "nov-migrate");
+  const metaData = (await metaRef.get()).data();
+  assert.equal(metaData.activeYearMonth, "2026-12");
+  assert.equal(metaData.lastDailyReflectionDate, "2026-12-01");
+
+  // Scenario B: First-time rollover batch creating journal_meta/state when absent
+  await testEnv.clearFirestore();
+  await assertSucceeds(tasksCol.doc("oct-open").set(validTaskPayload({ activeMonth: "2026-10" })));
+
+  const firstMetaBatch = aliceDb.batch();
+  firstMetaBatch.update(tasksCol.doc("oct-open"), {
+    status: "MIGRATED",
+    resolvedAtEpochMillis: resolvedAtMillis,
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+  firstMetaBatch.set(
+    tasksCol.doc("nov-carried"),
+    validTaskPayload({
+      activeMonth: "2026-11",
+      carryoverCount: 1,
+      originTaskId: "oct-open",
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    })
+  );
+  firstMetaBatch.set(metaRef, {
+    activeYearMonth: "2026-11",
+    lastDailyReflectionDate: "2026-11-01",
+    createdAt: FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+
+  await assertSucceeds(firstMetaBatch.commit());
+  assert.equal((await metaRef.get()).data().activeYearMonth, "2026-11");
+  assert.equal((await tasksCol.doc("oct-open").get()).data().status, "MIGRATED");
+  assert.equal((await tasksCol.doc("nov-carried").get()).data().originTaskId, "oct-open");
+});
+
+test("Monthly rollover batch rejects atomically with zero partial writes when any operation violates rules", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const FieldValue = fieldValue(aliceDb);
+  const userDoc = aliceDb.collection("users").doc(ALICE_UID);
+  const tasksCol = userDoc.collection("tasks");
+  const metaRef = userDoc.collection("journal_meta").doc("state");
+
+  await assertSucceeds(metaRef.set(validMetaPayload({ activeYearMonth: "2026-11" })));
+  await assertSucceeds(tasksCol.doc("nov-open").set(validTaskPayload({ activeMonth: "2026-11" })));
+
+  // Failure 1: Backward activeYearMonth aborts sibling task migration and target creation
+  const backwardBatch = aliceDb.batch();
+  backwardBatch.update(tasksCol.doc("nov-open"), {
+    status: "MIGRATED",
+    resolvedAtEpochMillis: Date.now() - 500,
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+  backwardBatch.set(
+    tasksCol.doc("should-not-exist"),
+    validTaskPayload({
+      activeMonth: "2026-12",
+      carryoverCount: 1,
+      originTaskId: "nov-open",
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    })
+  );
+  backwardBatch.update(metaRef, {
+    activeYearMonth: "2026-10",
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+  await assertFails(backwardBatch.commit());
+  assert.equal((await tasksCol.doc("nov-open").get()).data().status, "OPEN");
+  assert.equal((await tasksCol.doc("should-not-exist").get()).exists, false);
+  assert.equal((await metaRef.get()).data().activeYearMonth, "2026-11");
+
+  // Failure 2: Self-referential originTaskId aborts valid sibling meta advance
+  const badOriginBatch = aliceDb.batch();
+  badOriginBatch.set(
+    tasksCol.doc("self-ref-target"),
+    validTaskPayload({
+      activeMonth: "2026-12",
+      carryoverCount: 1,
+      originTaskId: "self-ref-target",
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    })
+  );
+  badOriginBatch.update(metaRef, {
+    activeYearMonth: "2026-12",
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+  await assertFails(badOriginBatch.commit());
+  assert.equal((await metaRef.get()).data().activeYearMonth, "2026-11");
+
+  // Failure 3: Attempting to close an already-MIGRATED task aborts sibling meta advance
+  await assertSucceeds(
+    tasksCol.doc("nov-open").update({
+      status: "MIGRATED",
+      resolvedAtEpochMillis: Date.now() - 400,
+      updatedAt: FieldValue.serverTimestamp(),
+    })
+  );
+  const terminalLockBatch = aliceDb.batch();
+  terminalLockBatch.update(tasksCol.doc("nov-open"), {
+    status: "CROSSED_OUT",
+    resolvedAtEpochMillis: Date.now() - 300,
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+  terminalLockBatch.update(metaRef, {
+    activeYearMonth: "2026-12",
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+  await assertFails(terminalLockBatch.commit());
+  assert.equal((await tasksCol.doc("nov-open").get()).data().status, "MIGRATED");
+  assert.equal((await metaRef.get()).data().activeYearMonth, "2026-11");
 });
 });

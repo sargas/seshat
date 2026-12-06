@@ -1,21 +1,37 @@
 package net.neoturbine.seshat.data.repository
 
 import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.runTest
 import net.neoturbine.seshat.domain.model.DisplayPreferences
 import net.neoturbine.seshat.domain.model.ThemePreference
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
+import java.io.IOException
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class DataStorePreferencesRepositoryRobolectricTest {
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
     @Test
     fun `DataStorePreferencesRepository recovers cleanly from corrupted preferences file`() =
         runTest {
@@ -28,4 +44,107 @@ class DataStorePreferencesRepositoryRobolectricTest {
             val prefs = prefsRepo.observeDisplayPreferences().first()
             assertEquals(DisplayPreferences(ThemePreference.SYSTEM, dynamicColor = false), prefs)
         }
+
+    @Test
+    fun `emits default preferences and persists theme and dynamicColor updates independently`() =
+        runTest {
+            val dataStore =
+                PreferenceDataStoreFactory.create(
+                    scope = backgroundScope,
+                    produceFile = { File(tempFolder.newFolder(), "display_prefs.preferences_pb") },
+                )
+            val repo = DataStorePreferencesRepository(dataStore)
+
+            assertEquals(
+                DisplayPreferences(ThemePreference.SYSTEM, dynamicColor = false),
+                repo.observeDisplayPreferences().first(),
+            )
+
+            repo.setThemePreference(ThemePreference.DARK)
+            assertEquals(
+                DisplayPreferences(ThemePreference.DARK, dynamicColor = false),
+                repo.observeDisplayPreferences().first(),
+            )
+
+            repo.setDynamicColor(true)
+            assertEquals(
+                DisplayPreferences(ThemePreference.DARK, dynamicColor = true),
+                repo.observeDisplayPreferences().first(),
+            )
+
+            repo.setThemePreference(ThemePreference.LIGHT)
+            assertEquals(
+                DisplayPreferences(ThemePreference.LIGHT, dynamicColor = true),
+                repo.observeDisplayPreferences().first(),
+            )
+
+            repo.setDynamicColor(false)
+            repo.setThemePreference(ThemePreference.SYSTEM)
+            assertEquals(
+                DisplayPreferences(ThemePreference.SYSTEM, dynamicColor = false),
+                repo.observeDisplayPreferences().first(),
+            )
+        }
+
+    @Test
+    fun `falls back to SYSTEM theme when stored theme preference string is unrecognized`() =
+        runTest {
+            val dataStore =
+                PreferenceDataStoreFactory.create(
+                    scope = backgroundScope,
+                    produceFile = { File(tempFolder.newFolder(), "unknown_enum.preferences_pb") },
+                )
+            dataStore.edit { preferences ->
+                preferences[stringPreferencesKey("theme_preference")] = "LEGACY_SEPIA_THEME"
+                preferences[booleanPreferencesKey("dynamic_color")] = true
+            }
+
+            val repo = DataStorePreferencesRepository(dataStore)
+            assertEquals(
+                DisplayPreferences(ThemePreference.SYSTEM, dynamicColor = true),
+                repo.observeDisplayPreferences().first(),
+            )
+        }
+
+    @Test
+    fun `recovers from IOException on read stream by emitting default preferences`() =
+        runTest {
+            val failingDataStore =
+                object : DataStore<Preferences> {
+                    override val data: Flow<Preferences> =
+                        flow {
+                            throw IOException("Simulated disk read error")
+                        }
+
+                    override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences =
+                        transform(emptyPreferences())
+                }
+
+            val repo = DataStorePreferencesRepository(failingDataStore)
+            assertEquals(
+                DisplayPreferences(ThemePreference.SYSTEM, dynamicColor = false),
+                repo.observeDisplayPreferences().first(),
+            )
+        }
+
+    @Test
+    fun `rethrows non-IOException failures from read stream`() {
+        val failingDataStore =
+            object : DataStore<Preferences> {
+                override val data: Flow<Preferences> =
+                    flow {
+                        throw IllegalStateException("Unexpected serialization failure")
+                    }
+
+                override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences =
+                    transform(emptyPreferences())
+            }
+
+        val repo = DataStorePreferencesRepository(failingDataStore)
+        assertThrows(IllegalStateException::class.java) {
+            runTest {
+                repo.observeDisplayPreferences().first()
+            }
+        }
+    }
 }
