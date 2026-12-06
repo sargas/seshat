@@ -223,7 +223,8 @@ class FirestoreTaskRepository(
                                 DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
                             ).mapNotNull { it.toDomainOrNull() }
                             .filter { it.status != TaskStatus.MIGRATED }
-                    }.catch { error ->
+                    }.distinctUntilChanged()
+                    .catch { error ->
                         handleFlowError(error, OperationType.LIST, path, uid)
                         throw error
                     },
@@ -436,7 +437,8 @@ class FirestoreTaskRepository(
                                 FirestoreTaskDto::class.java,
                                 DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
                             ).mapNotNull { it.toDomainOrNull() }
-                    }.catch { error ->
+                    }.distinctUntilChanged()
+                    .catch { error ->
                         handleFlowError(error, OperationType.LIST, path, uid)
                         throw error
                     },
@@ -459,7 +461,8 @@ class FirestoreTaskRepository(
                                 FirestoreTaskDto::class.java,
                                 DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
                             ).mapNotNull { it.toDomainOrNull() }
-                    }.catch { error ->
+                    }.distinctUntilChanged()
+                    .catch { error ->
                         handleFlowError(error, OperationType.LIST, path, uid)
                         throw error
                     },

@@ -6,14 +6,19 @@ import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.EventListener
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.WriteBatch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
 import net.neoturbine.seshat.data.remote.FirestoreTaskDto
 import net.neoturbine.seshat.domain.model.Task
@@ -293,6 +298,79 @@ class FirestoreTaskRepositoryTest {
             assertEquals("2026-12-01", taskUpdates[1]["lastDailyReflectionDate"])
             assertEquals(FieldValue.serverTimestamp(), taskUpdates[1]["updatedAt"])
             Mockito.verify(batch).commit()
+        }
+
+    @Test
+    fun `observeActiveMonthTasks deduplicates identical consecutive snapshot emissions`() =
+        runTest {
+            val query = Mockito.mock(Query::class.java)
+            val registration = Mockito.mock(ListenerRegistration::class.java)
+            val firstSnapshot = Mockito.mock(QuerySnapshot::class.java)
+            val duplicateSnapshot = Mockito.mock(QuerySnapshot::class.java)
+            val updatedSnapshot = Mockito.mock(QuerySnapshot::class.java)
+
+            val initialDto =
+                FirestoreTaskDto(
+                    id = task.id,
+                    title = task.title,
+                    status = TaskStatus.OPEN.name,
+                    loggedDate = task.loggedDate.toString(),
+                    activeMonth = task.activeMonth.toString(),
+                    sortOrder = task.sortOrder.toLong(),
+                    clientCreatedAtEpochMillis = task.createdAt.toEpochMilli(),
+                )
+            val updatedDto = initialDto.copy(status = TaskStatus.DONE.name)
+
+            Mockito
+                .`when`(tasksCollection.whereGreaterThanOrEqualTo("activeMonth", "2026-11"))
+                .thenReturn(query)
+            Mockito
+                .`when`(
+                    firstSnapshot.toObjects(
+                        FirestoreTaskDto::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+                    ),
+                ).thenReturn(listOf(initialDto))
+            Mockito
+                .`when`(
+                    duplicateSnapshot.toObjects(
+                        FirestoreTaskDto::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+                    ),
+                ).thenReturn(listOf(initialDto))
+            Mockito
+                .`when`(
+                    updatedSnapshot.toObjects(
+                        FirestoreTaskDto::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+                    ),
+                ).thenReturn(listOf(updatedDto))
+
+            Mockito
+                .`when`(
+                    query.addSnapshotListener(
+                        Mockito.any(java.util.concurrent.Executor::class.java),
+                        Mockito.any(MetadataChanges::class.java),
+                        Mockito.any<EventListener<QuerySnapshot>>(),
+                    ),
+                ).thenAnswer { invocation ->
+                    val listener = invocation.getArgument<EventListener<QuerySnapshot>>(2)
+                    listener.onEvent(firstSnapshot, null)
+                    listener.onEvent(duplicateSnapshot, null)
+                    listener.onEvent(updatedSnapshot, null)
+                    registration
+                }
+
+            val emissions = repository().observeActiveMonthTasks(YearMonth.of(2026, 11)).take(2).toList()
+
+            assertEquals(
+                listOf(
+                    listOf(task),
+                    listOf(task.copy(status = TaskStatus.DONE)),
+                ),
+                emissions,
+            )
+            Mockito.verify(registration).remove()
         }
 
     private fun repository(scopedUserId: String? = uid): FirestoreTaskRepository =
