@@ -1,14 +1,15 @@
 # GitHub Dependabot configuration for Seshat.
 #
 # Policy:
-# - Scheduled weekly on Mondays at 17:00 America/Chicago (5:00 PM Central Time) so
-#   maintenance PRs arrive outside workday hours.
+# - Scheduled on Mondays, Thursdays, and Saturdays at 17:00 America/Chicago
+#   (5:00 PM Central Time) via cron so maintenance PRs arrive outside workday
+#   hours.
 # - Applies a release cooldown (3 days for github-actions; 3 days default, 7 days
 #   major for gradle) for supply-chain safety; GitHub still opens security
 #   vulnerability updates immediately.
 # - Groups tightly coupled Gradle toolchains so CI verifies compatible sets
 #   together, while isolating Android Gradle Plugin (AGP) updates (major AGP
-#   updates ignored for manual review) and keeping Gradle Wrapper upgrades manual
+#   updates ignored for manual review) and Gradle Wrapper updates
 #   (gradle-wrapper.properties pins distributionSha256Sum validated by CI).
 # - Note: ktlint is pinned as a bare version key in gradle/libs.versions.toml
 #   consumed by the Spotless DSL rather than a Maven coordinate, so ktlint
@@ -22,9 +23,8 @@ updates:
       - "/"
       - "/.github/actions/setup-android-ci"
     schedule:
-      interval: "weekly"
-      day: "monday"
-      time: "17:00"
+      interval: "cron"
+      cronjob: "0 17 * * 1,4,6"
       timezone: "America/Chicago"
     open-pull-requests-limit: 5
     cooldown:
@@ -47,9 +47,8 @@ updates:
   - package-ecosystem: "gradle"
     directory: "/"
     schedule:
-      interval: "weekly"
-      day: "monday"
-      time: "17:00"
+      interval: "cron"
+      cronjob: "0 17 * * 1,4,6"
       timezone: "America/Chicago"
     open-pull-requests-limit: 10
     cooldown:

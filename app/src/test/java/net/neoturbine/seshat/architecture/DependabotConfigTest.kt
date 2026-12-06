@@ -21,15 +21,14 @@ class DependabotConfigTest {
     }
 
     @Test
-    fun `dependabot configures github actions and gradle with weekly central schedule cooldown and commits`() {
+    fun `dependabot configures github actions and gradle with central cron schedule cooldown and commits`() {
         assertEquals(2, dependabotConfig.version)
         assertEquals(setOf("github-actions", "gradle"), dependabotConfig.updates.keys)
 
         val actions = dependabotConfig.updates.getValue("github-actions")
         assertEquals(listOf("/", "/.github/actions/setup-android-ci"), actions.directories)
-        assertEquals("weekly", actions.scheduleInterval)
-        assertEquals("monday", actions.scheduleDay)
-        assertEquals("17:00", actions.scheduleTime)
+        assertEquals("cron", actions.scheduleInterval)
+        assertEquals("0 17 * * 1,4,6", actions.scheduleCronjob)
         assertEquals("America/Chicago", actions.scheduleTimezone)
         assertEquals("3", actions.cooldownDefaultDays)
         assertEquals("chore(ci)", actions.commitPrefix)
@@ -41,9 +40,8 @@ class DependabotConfigTest {
 
         val gradle = dependabotConfig.updates.getValue("gradle")
         assertEquals(listOf("/"), gradle.directories)
-        assertEquals("weekly", gradle.scheduleInterval)
-        assertEquals("monday", gradle.scheduleDay)
-        assertEquals("17:00", gradle.scheduleTime)
+        assertEquals("cron", gradle.scheduleInterval)
+        assertEquals("0 17 * * 1,4,6", gradle.scheduleCronjob)
         assertEquals("America/Chicago", gradle.scheduleTimezone)
         assertEquals("3", gradle.cooldownDefaultDays)
         assertEquals("7", gradle.cooldownMajorDays)
@@ -290,8 +288,7 @@ class DependabotConfigTest {
                 val (key, value) = splitKeyValue(content)
                 when (key) {
                     "interval" -> current.scheduleInterval = unquote(value)
-                    "day" -> current.scheduleDay = unquote(value)
-                    "time" -> current.scheduleTime = unquote(value)
+                    "cronjob" -> current.scheduleCronjob = unquote(value)
                     "timezone" -> current.scheduleTimezone = unquote(value)
                 }
             }
@@ -397,8 +394,7 @@ class DependabotConfigTest {
         val ecosystem: String,
         val directories: List<String>,
         val scheduleInterval: String,
-        val scheduleDay: String,
-        val scheduleTime: String,
+        val scheduleCronjob: String,
         val scheduleTimezone: String,
         val cooldownDefaultDays: String,
         val cooldownMajorDays: String,
@@ -425,8 +421,7 @@ class DependabotConfigTest {
     ) {
         val directories = mutableListOf<String>()
         var scheduleInterval: String = ""
-        var scheduleDay: String = ""
-        var scheduleTime: String = ""
+        var scheduleCronjob: String = ""
         var scheduleTimezone: String = ""
         var cooldownDefaultDays: String = ""
         var cooldownMajorDays: String = ""
@@ -440,8 +435,7 @@ class DependabotConfigTest {
                 ecosystem = ecosystem,
                 directories = directories.toList(),
                 scheduleInterval = scheduleInterval,
-                scheduleDay = scheduleDay,
-                scheduleTime = scheduleTime,
+                scheduleCronjob = scheduleCronjob,
                 scheduleTimezone = scheduleTimezone,
                 cooldownDefaultDays = cooldownDefaultDays,
                 cooldownMajorDays = cooldownMajorDays,
