@@ -139,4 +139,29 @@ class FirestoreErrorHandlerTest {
         assertEquals("delete", parsedCancellation.getValue("operationType").jsonPrimitive.content)
         assertEquals("users/unauthenticated/tasks/task-1", parsedCancellation.getValue("path").jsonPrimitive.content)
     }
+
+    @Test
+    fun `buildFirestoreErrorJson redacts user UID embedded in exception message`() {
+        val exception =
+            IllegalStateException(
+                "PERMISSION_DENIED: Missing permissions for users/alice_uid_123/tasks/task-99",
+            )
+
+        val rawJson =
+            buildFirestoreErrorJson(
+                rootError = exception,
+                operationType = OperationType.WRITE,
+                path = "users/alice_uid_123/tasks/task-99",
+                isSignedIn = true,
+                emailVerified = true,
+                providerIds = listOf("firebase"),
+            )
+
+        assertFalse("JSON must not leak uid in error message", rawJson.contains("alice_uid_123"))
+        val parsed = Json.parseToJsonElement(rawJson).jsonObject
+        assertEquals(
+            "PERMISSION_DENIED: Missing permissions for users/<redacted>/tasks/task-99",
+            parsed.getValue("error").jsonPrimitive.content,
+        )
+    }
 }

@@ -94,7 +94,8 @@ internal fun buildFirestoreErrorJson(
 
     val errorInfoJson =
         buildJsonObject {
-            put("error", rootError.message ?: rootError.toString())
+            val rawError = rootError.message ?: rootError.toString()
+            put("error", redactFirestorePath(rawError) ?: rawError)
             val errorCode = errorCodeOverride ?: (rootError as? FirebaseFirestoreException)?.code?.name
             if (errorCode != null) {
                 put("errorCode", errorCode)

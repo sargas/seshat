@@ -25,6 +25,7 @@ import com.google.firebase.auth.auth
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import net.neoturbine.seshat.BuildConfig
 import net.neoturbine.seshat.R
 
 /**
@@ -109,20 +110,20 @@ object GoogleCredentialAuthController {
                 onError(activity.getString(R.string.auth_error_generic))
             }
         } catch (e: GetCredentialCancellationException) {
-            Log.w(TAG, "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
+            logWarn("Google Sign-In flow cancelled or dismissed", e)
             onCancelled()
         } catch (e: NoCredentialException) {
-            Log.w(TAG, "No Google credentials available on device: ${e.message}", e)
+            logWarn("No Google credentials available on device", e)
             onError(activity.getString(R.string.auth_error_generic))
         } catch (e: GetCredentialException) {
-            Log.e(TAG, "Credential Manager sign-in failed", e)
-            onError(e.localizedMessage ?: activity.getString(R.string.auth_error_generic))
+            logError("Credential Manager sign-in failed", e)
+            onError(activity.getString(R.string.auth_error_generic))
         } catch (e: GoogleIdTokenParsingException) {
-            Log.e(TAG, "Google ID token parsing failed", e)
+            logError("Google ID token parsing failed", e)
             onError(activity.getString(R.string.auth_error_generic))
         } catch (e: FirebaseException) {
-            Log.e(TAG, "Firebase sign-in with Google credential failed", e)
-            onError(e.localizedMessage ?: activity.getString(R.string.auth_error_generic))
+            logError("Firebase sign-in with Google credential failed", e)
+            onError(activity.getString(R.string.auth_error_generic))
         }
     }
 
@@ -136,10 +137,32 @@ object GoogleCredentialAuthController {
             try {
                 credentialManager.clearCredentialState(ClearCredentialStateRequest())
             } catch (e: ClearCredentialException) {
-                Log.w(TAG, "Failed to clear credential state: ${e.message}")
+                logWarn("Failed to clear credential state", e)
             } finally {
                 Firebase.auth.signOut()
             }
+        }
+    }
+
+    private fun logWarn(
+        message: String,
+        error: Throwable,
+    ) {
+        if (BuildConfig.DEBUG) {
+            Log.w(TAG, "$message: ${error.message}", error)
+        } else {
+            Log.w(TAG, "$message (${error::class.java.simpleName})")
+        }
+    }
+
+    private fun logError(
+        message: String,
+        error: Throwable,
+    ) {
+        if (BuildConfig.DEBUG) {
+            Log.e(TAG, "$message: ${error.message}", error)
+        } else {
+            Log.e(TAG, "$message (${error::class.java.simpleName})")
         }
     }
 
