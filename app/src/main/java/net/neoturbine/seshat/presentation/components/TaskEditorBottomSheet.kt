@@ -37,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
@@ -47,7 +48,6 @@ import net.neoturbine.seshat.domain.model.TaskStatus
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
-import java.util.Locale
 
 private val NullableLocalDateSaver: Saver<LocalDate?, String> =
     Saver(
@@ -73,7 +73,7 @@ fun TaskEditorBottomSheet(
 
     val canSave = titleDraft.trim().isNotEmpty()
     val colorScheme = MaterialTheme.colorScheme
-    val locale = Locale.getDefault()
+    val locale = LocalLocale.current.platformLocale
     val loggedDateLabel =
         remember(task.loggedDate, locale) {
             task.loggedDate.format(FullDayDateFormatter.withLocale(locale))

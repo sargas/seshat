@@ -4,11 +4,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
 import net.neoturbine.seshat.R
 import java.time.YearMonth
-import java.util.Locale
 
 /**
  * Calm, guilt-free rollover invitation banner displayed when a new calendar month begins.
@@ -21,7 +21,7 @@ fun RolloverBanner(
     modifier: Modifier = Modifier,
     hasDraftInProgress: Boolean = false,
 ) {
-    val locale = Locale.getDefault()
+    val locale = LocalLocale.current.platformLocale
     val monthName = remember(targetMonth, locale) { formatMonthName(targetMonth) }
     val actionLabel =
         if (hasDraftInProgress) {

@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -30,7 +31,6 @@ import net.neoturbine.seshat.presentation.components.MonthlySpreadHeader
 import net.neoturbine.seshat.presentation.components.formatMonthHeader
 import java.time.LocalDate
 import java.time.YearMonth
-import java.util.Locale
 
 @Composable
 fun ArchiveMonthScreen(
@@ -41,7 +41,7 @@ fun ArchiveMonthScreen(
     modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val locale = Locale.getDefault()
+    val locale = LocalLocale.current.platformLocale
     val monthTitle = remember(yearMonth, locale) { formatMonthHeader(yearMonth) }
 
     Column(

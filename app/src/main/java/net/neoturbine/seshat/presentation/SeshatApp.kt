@@ -20,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -439,7 +440,7 @@ fun SeshatApp(
 
                     // Safe invalid-route guard: pop malformed month parameters instead of showing a blank screen.
                     if (parsedMonth == null) {
-                        LaunchedEffect(backStackEntry.id) {
+                        SideEffect(backStackEntry.id) {
                             if (!navController.popBackStack()) {
                                 navController.navigate(SeshatRoute.Feed) {
                                     popUpTo(0) { inclusive = true }
@@ -462,7 +463,7 @@ fun SeshatApp(
                         )
                     val archiveState by archiveViewModel.uiState.collectAsStateWithLifecycle()
 
-                    LaunchedEffect(parsedMonth) {
+                    SideEffect(parsedMonth) {
                         archiveViewModel.onIntent(ArchiveIntent.SelectMonth(parsedMonth))
                     }
 

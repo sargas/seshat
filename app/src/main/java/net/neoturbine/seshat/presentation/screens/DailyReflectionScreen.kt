@@ -19,6 +19,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -32,7 +33,6 @@ import net.neoturbine.seshat.presentation.components.formatMonthHeader
 import net.neoturbine.seshat.presentation.components.monthlySpreadSection
 import net.neoturbine.seshat.presentation.journal.JournalIntent
 import net.neoturbine.seshat.presentation.journal.JournalUiState
-import java.util.Locale
 
 @Composable
 fun DailyReflectionScreen(
@@ -43,7 +43,7 @@ fun DailyReflectionScreen(
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
 ) {
-    val locale = Locale.getDefault()
+    val locale = LocalLocale.current.platformLocale
     val monthTitle =
         remember(uiState.activeYearMonth, locale) {
             formatMonthHeader(uiState.activeYearMonth)

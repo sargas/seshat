@@ -32,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -43,7 +44,6 @@ import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.presentation.rollover.RolloverChoice
 import net.neoturbine.seshat.presentation.rollover.RolloverTriageItem
 import java.time.LocalDate
-import java.util.Locale
 
 /**
  * Stateless Monthly Reflection triage card displaying a prior-month open task, its context pills,
@@ -62,7 +62,7 @@ fun RolloverTriageCard(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val task = item.task
-    val locale = Locale.getDefault()
+    val locale = LocalLocale.current.platformLocale
     val loggedLabel =
         remember(task.loggedDate, locale) {
             task.loggedDate.format(ShortMonthDayFormatter.withLocale(locale))

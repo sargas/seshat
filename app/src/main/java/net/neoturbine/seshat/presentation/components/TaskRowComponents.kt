@@ -21,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
@@ -32,7 +33,6 @@ import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.ui.theme.JetBrainsMonoFontFamily
 import net.neoturbine.seshat.ui.theme.SeshatThemeTokens
 import java.time.LocalDate
-import java.util.Locale
 
 @Composable
 internal fun TaskBulletGlyph(
@@ -94,7 +94,7 @@ internal fun TargetDatePill(
             else -> colorScheme.outlineVariant
         }
 
-    val locale = Locale.getDefault()
+    val locale = LocalLocale.current.platformLocale
     val formatted =
         remember(targetDate, locale) {
             targetDate.format(ShortMonthDayFormatter.withLocale(locale))
@@ -159,7 +159,7 @@ internal fun TargetDateSelectorRow(
     modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val locale = Locale.getDefault()
+    val locale = LocalLocale.current.platformLocale
     val formattedDate =
         remember(targetDate, locale) {
             targetDate?.format(MediumDateFormatter.withLocale(locale))

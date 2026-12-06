@@ -14,7 +14,12 @@ plugins {
 
 android {
     namespace = "net.neoturbine.seshat"
-    compileSdk { version = release(37) }
+    compileSdk {
+        version =
+            release(37) {
+                minorApiLevel = 1
+            }
+    }
 
     val resolvedVersionCode =
         providers
@@ -122,8 +127,6 @@ android {
         checkReleaseBuilds = true
         checkDependencies = false
         checkTestSources = false
-        htmlReport = true
-        sarifReport = true
         disable +=
             setOf(
                 "GradleDependency",

@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
@@ -25,7 +26,6 @@ import net.neoturbine.seshat.R
 import net.neoturbine.seshat.domain.model.DailyLogSection
 import net.neoturbine.seshat.domain.model.Task
 import java.time.LocalDate
-import java.util.Locale
 
 internal fun LazyListScope.dailyLogSections(
     sections: List<DailyLogSection>,
@@ -114,7 +114,7 @@ fun DailyLogDateHeader(
     today: LocalDate,
     modifier: Modifier = Modifier,
 ) {
-    val locale = Locale.getDefault()
+    val locale = LocalLocale.current.platformLocale
     val formattedDay =
         remember(date, locale) {
             date.format(DayHeaderFormatter.withLocale(locale))
