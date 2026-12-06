@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -44,6 +45,8 @@ import net.neoturbine.seshat.presentation.navigation.SeshatRoute
 import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionViewModel
 import net.neoturbine.seshat.presentation.screens.AuthCheckingScreen
 import net.neoturbine.seshat.presentation.screens.AuthScreen
+import net.neoturbine.seshat.presentation.screens.SettingsScreen
+import net.neoturbine.seshat.presentation.settings.SettingsUiState
 import net.neoturbine.seshat.presentation.settings.SettingsViewModel
 import net.neoturbine.seshat.testutil.FakeClockProvider
 import net.neoturbine.seshat.testutil.FakeRolloverDraftRepository
@@ -1115,5 +1118,41 @@ class SeshatUiRobolectricTest {
 
         composeTestRule.onNodeWithTag("archive_list_screen").assertIsDisplayed()
         assertEquals(0, harness.taskRepo.activeMonthDetailSubscriptions)
+    }
+
+    @Test
+    fun `settings sign out confirmation dialog survives state restoration`() {
+        val restorationTester = StateRestorationTester(composeTestRule)
+        val uiState =
+            SettingsUiState(
+                userAccount =
+                    UserAccount(
+                        uid = "test-uid-1",
+                        displayName = "Example User",
+                        email = "example@example.com",
+                    ),
+            )
+
+        restorationTester.setContent {
+            SeshatTheme {
+                SettingsScreen(
+                    uiState = uiState,
+                    onIntent = {},
+                    onNavigateBack = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("settings_list").performScrollToKey("section_durability")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_sign_out_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_sign_out_dialog").assertIsDisplayed()
+
+        restorationTester.emulateSavedInstanceStateRestore()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("settings_sign_out_dialog").assertIsDisplayed()
     }
 }
