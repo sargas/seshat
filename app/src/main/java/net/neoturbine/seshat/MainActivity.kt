@@ -11,6 +11,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -25,6 +26,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -174,6 +176,12 @@ private fun SeshatAuthenticatedRoot(
     }
 
     val account = signedInAccount
+    LaunchedEffect(account?.uid) {
+        if (account == null) {
+            container.clearActiveSession()
+        }
+    }
+
     when {
         account == null && !hasAttemptedAutoSignIn -> {
             AuthCheckingScreen()
@@ -210,26 +218,34 @@ private fun SeshatAuthenticatedRoot(
         }
 
         else -> {
-            // Gate all Firestore listeners and ViewModels inside key(uid) so signing out
-            // or switching Google accounts disposes old streams cleanly.
+            // Gate all Firestore listeners and ViewModels inside a session-scoped
+            // ViewModelStoreOwner so signing out or switching Google accounts clears
+            // ViewModels and detaches Firestore listeners immediately.
             key(account.uid) {
-                val userScope =
+                val activeSession =
                     remember(account.uid) {
-                        container.userScope(account.uid)
+                        container.activeSession(account.uid)
                     }
-                SeshatApp(
-                    viewModelFactory = userScope.viewModelFactory,
-                    journalViewModelKey = userScope.userId,
-                    onSignOut = {
-                        authErrorMessage = null
-                        coroutineScope.launch {
-                            withContext(NonCancellable) {
-                                runCatching { userScope.rolloverDraftRepository.clearDraft() }
-                                GoogleCredentialAuthController.signOut(activity)
+                val userScope = activeSession.scope
+                CompositionLocalProvider(
+                    LocalViewModelStoreOwner provides activeSession.viewModelStoreOwner,
+                ) {
+                    SeshatApp(
+                        viewModelFactory = userScope.viewModelFactory,
+                        journalViewModelKey = userScope.userId,
+                        onSignOut = {
+                            authErrorMessage = null
+                            coroutineScope.launch {
+                                withContext(NonCancellable) {
+                                    runCatching { userScope.rolloverDraftRepository.clearDraft() }
+                                    container.clearActiveSession()
+                                    GoogleCredentialAuthController.signOut(activity)
+                                    runCatching { container.clearFirestorePersistence() }
+                                }
                             }
-                        }
-                    },
-                )
+                        },
+                    )
+                }
             }
         }
     }

@@ -5,6 +5,9 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 import net.neoturbine.seshat.R
 import net.neoturbine.seshat.data.repository.AndroidConnectivityRepository
 import net.neoturbine.seshat.data.repository.DataStorePreferencesRepository
@@ -59,28 +62,60 @@ class SeshatContainer(
     }
 
     // CRITICAL: Always initialize Firestore with the provisioned named database ID (never default).
-    private val firestore: FirebaseFirestore by lazy {
-        val databaseId = appContext.getString(R.string.firestore_database_id)
-        FirebaseFirestore.getInstance(databaseId)
+    private val firestoreLock = Any()
+
+    @Volatile
+    private var firestoreInstance: FirebaseFirestore? = null
+
+    private fun getOrCreateFirestore(): FirebaseFirestore {
+        firestoreInstance?.let { return it }
+        return synchronized(firestoreLock) {
+            firestoreInstance ?: FirebaseFirestore
+                .getInstance(appContext.getString(R.string.firestore_database_id))
+                .also { firestoreInstance = it }
+        }
+    }
+
+    /**
+     * Terminates the active Firestore instance and wipes its persistent SQLite local cache so
+     * signed-out user data and pending writes are never left on disk across accounts.
+     */
+    suspend fun clearFirestorePersistence() {
+        val instance =
+            synchronized(firestoreLock) {
+                firestoreInstance.also { firestoreInstance = null }
+            } ?: return
+        withContext(NonCancellable) {
+            instance.terminate().await()
+            instance.clearPersistence().await()
+        }
     }
 
     val buildMonthFeedUseCase: BuildMonthFeedUseCase = BuildMonthFeedUseCase()
     val buildRolloverQueueUseCase: BuildRolloverQueueUseCase = BuildRolloverQueueUseCase()
     val buildArchiveUseCase: BuildArchiveUseCase = BuildArchiveUseCase()
 
+    private val sessionManager = UserSessionManager<UserSessionScope>()
+
+    fun activeSession(userId: String): ActiveUserSession<UserSessionScope> =
+        sessionManager.getOrCreate(userId, ::UserSessionScope)
+
+    fun clearActiveSession() {
+        sessionManager.clear()
+    }
+
     fun userScope(userId: String): UserSessionScope = UserSessionScope(userId)
 
     /**
-     * Authenticated per-user dependency scope created inside `key(uid)` so switching accounts
-     * or signing out cleanly tears down old Firestore listeners and recreates all ViewModels
-     * from a single type-safe [viewModelFactory].
+     * Authenticated per-user dependency scope owned by [activeSession] so switching accounts
+     * or signing out cleanly tears down old ViewModels and Firestore listeners immediately.
      */
     inner class UserSessionScope(
         val userId: String,
     ) {
         val taskRepository: TaskRepository by lazy {
             FirestoreTaskRepository(
-                db = firestore,
+                db = getOrCreateFirestore(),
                 clockProvider = clockProvider,
                 connectivityRepository = connectivityRepository,
                 scopedUserId = userId,
