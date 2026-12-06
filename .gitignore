@@ -24,3 +24,4 @@ app/google-services.json
 .firebase/
 *-debug.log
 /public/assets/aistudio/
+.junie
