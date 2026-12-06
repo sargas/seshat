@@ -688,8 +688,22 @@ class SeshatScreenshotFlowRobolectricTest {
                     "skipped empty December is cleanly omitted.",
         )
 
-        // Inspect read-only October 2026 archive preserving original wording & '>' glyph
+        // Capture actionable load-error & Retry state on October 2026 archive, then recover via Retry
+        harness.taskRepository.failNextMonthDetailStream = true
         composeTestRule.onNodeWithTag("archive_month_card_2026-10").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("archive_month_load_error_state").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("archive_month_retry_button").assertIsDisplayed()
+        snap(
+            section = sectionAllClear,
+            stepKey = "archive_month_load_error",
+            title = "Read-Only Archive — Load Error & Retry",
+            description =
+                "Calm editorial load-error state with an actionable Retry button when a month stream fails.",
+        )
+
+        // Tap Retry to inspect read-only October 2026 archive preserving original wording & '>' glyph
+        composeTestRule.onNodeWithTag("archive_month_retry_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("archive_detail_month_header").assertTextContains("October 2026")
         composeTestRule.onNodeWithText("Draft Q4 research summary").assertIsDisplayed()

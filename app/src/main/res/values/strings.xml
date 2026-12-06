@@ -120,6 +120,10 @@
     <string name="archive_month_read_only_badge">Read-only</string>
     <string name="archive_month_empty_title">Quiet month</string>
     <string name="archive_month_empty_body">No entries were recorded for %1$s.</string>
+    <string name="archive_error_load_title">Could not load past months</string>
+    <string name="archive_error_load_body">Something went wrong while loading your archive. Please try again.</string>
+    <string name="archive_month_error_load_title">Could not load %1$s</string>
+    <string name="archive_month_error_load_body">Something went wrong while loading this month. Please try again.</string>
     <string name="archive_task_done_cd">Completed: %1$s</string>
     <string name="archive_task_crossed_out_cd">Crossed out: %1$s</string>
     <string name="archive_task_migrated_cd">Carried over: %1$s</string>

@@ -427,6 +427,7 @@ fun SeshatApp(
                                 navController.navigate(SeshatRoute.ArchiveMonth.from(selectedMonth))
                             },
                             onNavigateBack = navigateBack,
+                            onRetry = { archiveViewModel.onIntent(ArchiveIntent.RetryLoad) },
                         )
                     }
                 }
@@ -467,6 +468,18 @@ fun SeshatApp(
                         archiveViewModel.onIntent(ArchiveIntent.SelectMonth(parsedMonth))
                     }
 
+                    DisposableEffect(archiveViewModel, parsedMonth) {
+                        onDispose {
+                            val stillOnArchiveMonth =
+                                navController.currentBackStackEntry
+                                    ?.destination
+                                    ?.hasRoute<SeshatRoute.ArchiveMonth>() == true
+                            if (!stillOnArchiveMonth) {
+                                archiveViewModel.onIntent(ArchiveIntent.ClearSelectedMonth)
+                            }
+                        }
+                    }
+
                     Box(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.TopCenter,
@@ -475,6 +488,8 @@ fun SeshatApp(
                             yearMonth = parsedMonth,
                             detail = archiveState.selectedMonthDetail,
                             isLoading = archiveState.isLoadingDetail,
+                            hasLoadError = archiveState.hasDetailLoadError,
+                            onRetry = { archiveViewModel.onIntent(ArchiveIntent.RetryLoad) },
                             onNavigateBack = navigateBack,
                         )
                     }

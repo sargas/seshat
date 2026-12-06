@@ -1052,4 +1052,68 @@ class SeshatUiRobolectricTest {
         composeTestRule.onNodeWithTag("reflection_load_error_state").assertDoesNotExist()
         composeTestRule.onNodeWithTag("task_row_nov-1").assertIsDisplayed()
     }
+
+    @Test
+    fun `archive list and month detail show retryable load errors and clear detail listener on back`() {
+        val nov = YearMonth.of(2026, 11)
+        val dec = YearMonth.of(2026, 12)
+        val harness =
+            TestHarness(
+                initialActiveMonth = dec,
+                today = LocalDate.of(2026, 12, 5),
+                initialTasks =
+                    listOf(
+                        Task(
+                            id = "nov-1",
+                            title = "Archived November task",
+                            status = TaskStatus.DONE,
+                            loggedDate = LocalDate.of(2026, 11, 10),
+                            activeMonth = nov,
+                            createdAt = Instant.ofEpochMilli(100L),
+                        ),
+                    ),
+            )
+
+        composeTestRule.setContent {
+            SeshatTheme {
+                SeshatApp(
+                    viewModelFactory = harness.viewModelFactory,
+                    viewModel = harness.journalViewModel,
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Fail archive list load on first open, then recover via Retry
+        harness.taskRepo.failNextClosedMonthsStream = true
+        composeTestRule.onNodeWithTag("header_overflow_menu_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("menu_past_months_archive").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("archive_list_load_error_state").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("archive_list_retry_button").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("archive_month_card_2026-11").assertIsDisplayed()
+
+        // Fail archive month detail load, then recover via Retry
+        harness.taskRepo.failNextMonthDetailStream = true
+        composeTestRule.onNodeWithTag("archive_month_card_2026-11").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("archive_month_load_error_state").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("archive_month_retry_button").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Archived November task").assertIsDisplayed()
+        assertEquals(1, harness.taskRepo.activeMonthDetailSubscriptions)
+
+        // Navigating back from ArchiveMonth clears the selected month listener
+        composeTestRule.onNodeWithTag("archive_detail_back_button").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("archive_list_screen").assertIsDisplayed()
+        assertEquals(0, harness.taskRepo.activeMonthDetailSubscriptions)
+    }
 }

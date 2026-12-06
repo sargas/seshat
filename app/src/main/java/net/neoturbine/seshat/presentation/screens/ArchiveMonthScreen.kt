@@ -27,6 +27,7 @@ import net.neoturbine.seshat.presentation.components.ArchiveTaskRow
 import net.neoturbine.seshat.presentation.components.DailyLogDateHeader
 import net.neoturbine.seshat.presentation.components.EditorialTopBar
 import net.neoturbine.seshat.presentation.components.EmptyJournalState
+import net.neoturbine.seshat.presentation.components.LoadErrorState
 import net.neoturbine.seshat.presentation.components.MonthlySpreadHeader
 import net.neoturbine.seshat.presentation.components.formatMonthHeader
 import java.time.LocalDate
@@ -39,6 +40,8 @@ fun ArchiveMonthScreen(
     isLoading: Boolean,
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
+    hasLoadError: Boolean = false,
+    onRetry: () -> Unit = {},
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val locale = LocalLocale.current.platformLocale
@@ -73,6 +76,16 @@ fun ArchiveMonthScreen(
         )
 
         when {
+            hasLoadError -> {
+                LoadErrorState(
+                    title = stringResource(R.string.archive_month_error_load_title, monthTitle),
+                    body = stringResource(R.string.archive_month_error_load_body),
+                    onRetry = onRetry,
+                    modifier = Modifier.testTag("archive_month_load_error_state"),
+                    retryButtonTestTag = "archive_month_retry_button",
+                )
+            }
+
             isLoading || detail == null -> {
                 Box(
                     modifier = Modifier.fillMaxSize(),

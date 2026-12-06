@@ -18,7 +18,9 @@ import net.neoturbine.seshat.testutil.FakeClockProvider
 import net.neoturbine.seshat.testutil.FakeTaskRepository
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -177,5 +179,160 @@ class ArchiveViewModelTest {
                 viewModel.uiState.value.selectedMonthDetail
                     ?.yearMonth,
             )
+        }
+
+    @Test
+    fun `list stream error surfaces hasListLoadError and recovers on RetryLoad`() =
+        runTest {
+            val nov = YearMonth.of(2026, 11)
+            val dec = YearMonth.of(2026, 12)
+            val repo =
+                FakeTaskRepository(
+                    initialMonth = dec,
+                    initialTasks =
+                        listOf(
+                            Task(
+                                id = "nov-1",
+                                title = "Archived November task",
+                                status = TaskStatus.DONE,
+                                loggedDate = LocalDate.of(2026, 11, 10),
+                                activeMonth = nov,
+                                createdAt = Instant.ofEpochMilli(100L),
+                            ),
+                        ),
+                ).apply {
+                    failNextClosedMonthsStream = true
+                }
+            val viewModel =
+                ArchiveViewModel(
+                    taskRepository = repo,
+                    buildArchiveUseCase = BuildArchiveUseCase(),
+                    clockProvider = FakeClockProvider(LocalDate.of(2026, 12, 3)),
+                    dispatcherProvider =
+                        object : DispatcherProvider {
+                            override val default: CoroutineDispatcher = testDispatcher
+                        },
+                )
+
+            backgroundScope.launch { viewModel.uiState.collect {} }
+            advanceUntilIdle()
+
+            assertTrue(viewModel.uiState.value.hasListLoadError)
+            assertFalse(viewModel.uiState.value.isLoadingList)
+
+            viewModel.onIntent(ArchiveIntent.RetryLoad)
+            advanceUntilIdle()
+
+            assertFalse(viewModel.uiState.value.hasListLoadError)
+            assertEquals(
+                listOf(nov),
+                viewModel.uiState.value.closedMonths
+                    .map { it.yearMonth },
+            )
+        }
+
+    @Test
+    fun `detail stream error preserves closed months list and recovers on RetryLoad`() =
+        runTest {
+            val nov = YearMonth.of(2026, 11)
+            val dec = YearMonth.of(2026, 12)
+            val repo =
+                FakeTaskRepository(
+                    initialMonth = dec,
+                    initialTasks =
+                        listOf(
+                            Task(
+                                id = "nov-1",
+                                title = "Archived November task",
+                                status = TaskStatus.DONE,
+                                loggedDate = LocalDate.of(2026, 11, 10),
+                                activeMonth = nov,
+                                createdAt = Instant.ofEpochMilli(100L),
+                            ),
+                        ),
+                )
+            val viewModel =
+                ArchiveViewModel(
+                    taskRepository = repo,
+                    buildArchiveUseCase = BuildArchiveUseCase(),
+                    clockProvider = FakeClockProvider(LocalDate.of(2026, 12, 3)),
+                    dispatcherProvider =
+                        object : DispatcherProvider {
+                            override val default: CoroutineDispatcher = testDispatcher
+                        },
+                )
+
+            backgroundScope.launch { viewModel.uiState.collect {} }
+            advanceUntilIdle()
+
+            repo.failNextMonthDetailStream = true
+            viewModel.onIntent(ArchiveIntent.SelectMonth(nov))
+            advanceUntilIdle()
+
+            assertTrue(viewModel.uiState.value.hasDetailLoadError)
+            assertFalse(viewModel.uiState.value.isLoadingDetail)
+            assertNull(viewModel.uiState.value.selectedMonthDetail)
+            assertEquals(
+                listOf(nov),
+                viewModel.uiState.value.closedMonths
+                    .map { it.yearMonth },
+            )
+
+            viewModel.onIntent(ArchiveIntent.RetryLoad)
+            advanceUntilIdle()
+
+            assertFalse(viewModel.uiState.value.hasDetailLoadError)
+            assertEquals(
+                nov,
+                viewModel.uiState.value.selectedMonthDetail
+                    ?.yearMonth,
+            )
+        }
+
+    @Test
+    fun `ClearSelectedMonth cancels active month detail subscription`() =
+        runTest {
+            val nov = YearMonth.of(2026, 11)
+            val dec = YearMonth.of(2026, 12)
+            val repo =
+                FakeTaskRepository(
+                    initialMonth = dec,
+                    initialTasks =
+                        listOf(
+                            Task(
+                                id = "nov-1",
+                                title = "Archived November task",
+                                status = TaskStatus.DONE,
+                                loggedDate = LocalDate.of(2026, 11, 10),
+                                activeMonth = nov,
+                                createdAt = Instant.ofEpochMilli(100L),
+                            ),
+                        ),
+                )
+            val viewModel =
+                ArchiveViewModel(
+                    taskRepository = repo,
+                    buildArchiveUseCase = BuildArchiveUseCase(),
+                    clockProvider = FakeClockProvider(LocalDate.of(2026, 12, 3)),
+                    dispatcherProvider =
+                        object : DispatcherProvider {
+                            override val default: CoroutineDispatcher = testDispatcher
+                        },
+                )
+
+            backgroundScope.launch { viewModel.uiState.collect {} }
+            advanceUntilIdle()
+            assertEquals(0, repo.activeMonthDetailSubscriptions)
+
+            viewModel.onIntent(ArchiveIntent.SelectMonth(nov))
+            advanceUntilIdle()
+            assertEquals(1, repo.activeMonthDetailSubscriptions)
+            assertNotNull(viewModel.uiState.value.selectedMonthDetail)
+
+            viewModel.onIntent(ArchiveIntent.ClearSelectedMonth)
+            advanceUntilIdle()
+            assertEquals(0, repo.activeMonthDetailSubscriptions)
+            assertNull(viewModel.uiState.value.selectedMonthDetail)
+            assertFalse(viewModel.uiState.value.isLoadingDetail)
         }
 }

@@ -34,6 +34,7 @@ import net.neoturbine.seshat.domain.model.ArchivedMonthSummary
 import net.neoturbine.seshat.presentation.archive.ArchiveUiState
 import net.neoturbine.seshat.presentation.components.EditorialTopBar
 import net.neoturbine.seshat.presentation.components.EmptyJournalState
+import net.neoturbine.seshat.presentation.components.LoadErrorState
 import net.neoturbine.seshat.presentation.components.formatMonthHeader
 import java.time.YearMonth
 
@@ -43,6 +44,7 @@ fun ArchiveListScreen(
     onSelectMonth: (YearMonth) -> Unit,
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
+    onRetry: () -> Unit = {},
 ) {
     val colorScheme = MaterialTheme.colorScheme
 
@@ -72,6 +74,16 @@ fun ArchiveListScreen(
                         strokeWidth = 2.dp,
                     )
                 }
+            }
+
+            uiState.hasListLoadError -> {
+                LoadErrorState(
+                    title = stringResource(R.string.archive_error_load_title),
+                    body = stringResource(R.string.archive_error_load_body),
+                    onRetry = onRetry,
+                    modifier = Modifier.testTag("archive_list_load_error_state"),
+                    retryButtonTestTag = "archive_list_retry_button",
+                )
             }
 
             uiState.closedMonths.isEmpty() -> {
