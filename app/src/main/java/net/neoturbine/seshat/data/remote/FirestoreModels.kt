@@ -112,16 +112,15 @@ fun Task.toFirestoreCreateMap(): Map<String, Any> {
 }
 
 /**
- * Builds ordered action-scoped partial update payloads matching `firestore.rules` update actions
- * while preserving immutable creation fields (`createdAt`, `loggedDate`, `activeMonth`, etc.).
+ * Builds a single atomic partial update payload matching `firestore.rules` while preserving
+ * immutable creation fields (`createdAt`, `loggedDate`, `activeMonth`, etc.).
  *
- * When both details and status change together, emits Action 1 (details) before Action 2 (status)
- * so transitioning into terminal `MIGRATED` never locks out the simultaneous details update.
+ * Returns `null` when no mutable task fields changed.
  */
-fun buildFirestoreTaskUpdateMaps(
+fun buildFirestoreTaskUpdateMap(
     existing: Task,
     updated: Task,
-): List<Map<String, Any>> {
+): Map<String, Any>? {
     requireValidFirestoreDocumentId(existing.id)
     require(updated.id == existing.id) { "Updated task ID must match the existing task ID" }
     require(existing.status != TaskStatus.MIGRATED) {
@@ -133,40 +132,65 @@ fun buildFirestoreTaskUpdateMaps(
             updated.targetDate != existing.targetDate ||
             updated.sortOrder != existing.sortOrder
     val statusChanged = updated.status != existing.status || updated.resolvedAt != existing.resolvedAt
+    if (!detailsChanged && !statusChanged) return null
 
-    val updates = mutableListOf<Map<String, Any>>()
-
+    val payload = mutableMapOf<String, Any>("updatedAt" to FieldValue.serverTimestamp())
     if (detailsChanged) {
-        val detailsMap =
-            mutableMapOf<String, Any>(
-                "title" to updated.title,
-                "sortOrder" to updated.sortOrder.toLong(),
-                "updatedAt" to FieldValue.serverTimestamp(),
-            )
+        payload["title"] = updated.title
+        payload["sortOrder"] = updated.sortOrder.toLong()
         if (updated.targetDate != null) {
-            detailsMap["targetDate"] = updated.targetDate.toString()
+            payload["targetDate"] = updated.targetDate.toString()
         } else if (existing.targetDate != null) {
-            detailsMap["targetDate"] = FieldValue.delete()
+            payload["targetDate"] = FieldValue.delete()
         }
-        updates.add(detailsMap)
     }
-
     if (statusChanged) {
-        val statusMap =
-            mutableMapOf<String, Any>(
-                "status" to updated.status.name,
-                "updatedAt" to FieldValue.serverTimestamp(),
-            )
+        payload["status"] = updated.status.name
         if (updated.resolvedAt != null) {
-            statusMap["resolvedAtEpochMillis"] = updated.resolvedAt.toFirestoreEpochMillis("resolvedAt")
+            payload["resolvedAtEpochMillis"] = updated.resolvedAt.toFirestoreEpochMillis("resolvedAt")
         } else if (existing.resolvedAt != null) {
-            statusMap["resolvedAtEpochMillis"] = FieldValue.delete()
+            payload["resolvedAtEpochMillis"] = FieldValue.delete()
         }
-        updates.add(statusMap)
+    }
+    return payload
+}
+
+/**
+ * Serializes a `users/{uid}/journal_meta/state` creation payload matching `firestore.rules`.
+ */
+fun buildJournalMetaCreateMap(
+    activeYearMonth: YearMonth,
+    lastDailyReflectionDate: LocalDate? = null,
+): Map<String, Any> =
+    buildMap {
+        put("activeYearMonth", activeYearMonth.toString())
+        if (lastDailyReflectionDate != null) {
+            put("lastDailyReflectionDate", lastDailyReflectionDate.toString())
+        }
+        put("createdAt", FieldValue.serverTimestamp())
+        put("updatedAt", FieldValue.serverTimestamp())
     }
 
-    return updates
-}
+/**
+ * Serializes a partial `users/{uid}/journal_meta/state` update payload matching `firestore.rules`.
+ */
+fun buildJournalMetaUpdateMap(
+    activeYearMonth: YearMonth? = null,
+    updateLastDailyReflectionDate: Boolean = false,
+    lastDailyReflectionDate: LocalDate? = null,
+): Map<String, Any> =
+    buildMap {
+        if (activeYearMonth != null) {
+            put("activeYearMonth", activeYearMonth.toString())
+        }
+        if (updateLastDailyReflectionDate) {
+            put(
+                "lastDailyReflectionDate",
+                lastDailyReflectionDate?.toString() ?: FieldValue.delete(),
+            )
+        }
+        put("updatedAt", FieldValue.serverTimestamp())
+    }
 
 fun buildRolloverCloseUpdateMap(closingTask: Task): Map<String, Any> {
     requireValidFirestoreDocumentId(closingTask.id)

@@ -458,7 +458,7 @@ test("Owner can create valid Kotlin task payloads (with and without optional fie
   );
 });
 
-test("Owner can perform Action 1 (edit details) and Action 2 (status transitions), while terminal MIGRATED and immutable fields stay locked", async () => {
+test("Owner can perform single-write atomic task updates (details, status, or combined), while terminal MIGRATED and immutable fields stay locked", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const tasksCol = aliceDb
     .collection("users")
@@ -520,11 +520,30 @@ test("Owner can perform Action 1 (edit details) and Action 2 (status transitions
     })
   );
 
-  // Reject mixing Action 1 + Action 2 fields in one update
+  // Combined details + status update succeeds atomically in a single Firestore write
+  await assertSucceeds(
+    taskRef.update({
+      title: "Reopened with refined title",
+      targetDate: "2026-12-08",
+      sortOrder: 3,
+      status: "OPEN",
+      resolvedAtEpochMillis: fieldValue(aliceDb).delete(),
+      updatedAt: new Date(Date.now() - 800),
+    })
+  );
+  const afterCombined = (await taskRef.get()).data();
+  assert.equal(afterCombined.title, "Reopened with refined title");
+  assert.equal(afterCombined.targetDate, "2026-12-08");
+  assert.equal(afterCombined.sortOrder, 3);
+  assert.equal(afterCombined.status, "OPEN");
+  assert.equal("resolvedAtEpochMillis" in afterCombined, false);
+
+  // Reject ghost field even when mixed with allowed mutable fields
   await assertFails(
     taskRef.update({
-      title: "Sneaky mixed update",
-      status: "OPEN",
+      title: "Sneaky ghost update",
+      status: "DONE",
+      isVerified: true,
       updatedAt: new Date(Date.now() - 800),
     })
   );
@@ -732,13 +751,18 @@ test("Owner can clear optional fields with FieldValue.delete() via .update() and
       updatedAt: FieldValue.serverTimestamp(),
     })
   );
-  await assertFails(
+  // Clearing targetDate while transitioning status succeeds atomically in a single update
+  await assertSucceeds(
     taskRef.update({
       targetDate: FieldValue.delete(),
       status: "DONE",
+      resolvedAtEpochMillis: Date.now() - 500,
       updatedAt: FieldValue.serverTimestamp(),
     })
   );
+  const afterAtomicClearAndDone = (await taskRef.get()).data();
+  assert.equal(afterAtomicClearAndDone.status, "DONE");
+  assert.equal("targetDate" in afterAtomicClearAndDone, false);
   await assertFails(
     metaRef.update({
       activeYearMonth: FieldValue.delete(),

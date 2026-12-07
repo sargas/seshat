@@ -225,16 +225,15 @@ class FirestoreModelsTest {
             ).toFirestoreCreateMap()
     }
 
-    // --- buildFirestoreTaskUpdateMaps ---
+    // --- buildFirestoreTaskUpdateMap ---
 
     @Test
-    fun `buildFirestoreTaskUpdateMaps returns empty list when nothing changed`() {
-        val updates = buildFirestoreTaskUpdateMaps(baseTask, baseTask.copy())
-        assertTrue(updates.isEmpty())
+    fun `buildFirestoreTaskUpdateMap returns null when nothing changed`() {
+        assertNull(buildFirestoreTaskUpdateMap(baseTask, baseTask.copy()))
     }
 
     @Test
-    fun `buildFirestoreTaskUpdateMaps emits single Action 1 map when only details change`() {
+    fun `buildFirestoreTaskUpdateMap emits detail fields when only details change`() {
         val updated =
             baseTask.copy(
                 title = "  Refine Q4 goals  ",
@@ -242,10 +241,7 @@ class FirestoreModelsTest {
                 sortOrder = 3,
             )
 
-        val updates = buildFirestoreTaskUpdateMaps(baseTask, updated)
-
-        assertEquals(1, updates.size)
-        val detailsMap = updates.single()
+        val detailsMap = checkNotNull(buildFirestoreTaskUpdateMap(baseTask, updated))
         assertEquals("  Refine Q4 goals  ", detailsMap["title"])
         assertEquals(3L, detailsMap["sortOrder"])
         assertEquals(FieldValue.delete(), detailsMap["targetDate"])
@@ -255,7 +251,7 @@ class FirestoreModelsTest {
     }
 
     @Test
-    fun `buildFirestoreTaskUpdateMaps preserves valid boundary values and omits null targetDate delete`() {
+    fun `buildFirestoreTaskUpdateMap preserves valid boundary values and omits null targetDate delete`() {
         val noTargetBase = baseTask.copy(targetDate = null)
         val title = "b".repeat(Task.MAX_TITLE_LENGTH)
         val updated =
@@ -264,21 +260,18 @@ class FirestoreModelsTest {
                 sortOrder = 1_000_000,
             )
 
-        val detailsMap = buildFirestoreTaskUpdateMaps(noTargetBase, updated).single()
+        val detailsMap = checkNotNull(buildFirestoreTaskUpdateMap(noTargetBase, updated))
         assertEquals(title, detailsMap["title"])
         assertEquals(1_000_000L, detailsMap["sortOrder"])
         assertFalse(detailsMap.containsKey("targetDate"))
     }
 
     @Test
-    fun `buildFirestoreTaskUpdateMaps emits single Action 2 map when only status changes`() {
+    fun `buildFirestoreTaskUpdateMap emits status fields when only status changes`() {
         val resolvedAt = Instant.ofEpochMilli(1_700_000_050_000L)
         val updated = baseTask.copy(status = TaskStatus.DONE, resolvedAt = resolvedAt)
 
-        val updates = buildFirestoreTaskUpdateMaps(baseTask, updated)
-
-        assertEquals(1, updates.size)
-        val statusMap = updates.single()
+        val statusMap = checkNotNull(buildFirestoreTaskUpdateMap(baseTask, updated))
         assertEquals(TaskStatus.DONE.name, statusMap["status"])
         assertEquals(resolvedAt.toEpochMilli(), statusMap["resolvedAtEpochMillis"])
         assertEquals(FieldValue.serverTimestamp(), statusMap["updatedAt"])
@@ -287,24 +280,26 @@ class FirestoreModelsTest {
     }
 
     @Test
-    fun `buildFirestoreTaskUpdateMaps rejects negative resolvedAt and omits delete when resolvedAt stays null`() {
+    fun `buildFirestoreTaskUpdateMap rejects negative resolvedAt and omits delete when resolvedAt stays null`() {
         org.junit.Assert.assertThrows(IllegalArgumentException::class.java) {
-            buildFirestoreTaskUpdateMaps(
+            buildFirestoreTaskUpdateMap(
                 existing = baseTask,
                 updated = baseTask.copy(status = TaskStatus.DONE, resolvedAt = Instant.ofEpochMilli(-10L)),
             )
         }
         val nullResolvedStatusMap =
-            buildFirestoreTaskUpdateMaps(
-                existing = baseTask,
-                updated = baseTask.copy(status = TaskStatus.CROSSED_OUT, resolvedAt = null),
-            ).single()
+            checkNotNull(
+                buildFirestoreTaskUpdateMap(
+                    existing = baseTask,
+                    updated = baseTask.copy(status = TaskStatus.CROSSED_OUT, resolvedAt = null),
+                ),
+            )
         assertEquals(TaskStatus.CROSSED_OUT.name, nullResolvedStatusMap["status"])
         assertFalse(nullResolvedStatusMap.containsKey("resolvedAtEpochMillis"))
     }
 
     @Test
-    fun `buildFirestoreTaskUpdateMaps emits Action 1 before Action 2 when both details and status change`() {
+    fun `buildFirestoreTaskUpdateMap merges details and status into one atomic update payload`() {
         val resolvedAt = Instant.ofEpochMilli(1_700_000_099_000L)
         val updated =
             baseTask.copy(
@@ -315,24 +310,22 @@ class FirestoreModelsTest {
                 resolvedAt = resolvedAt,
             )
 
-        val updates = buildFirestoreTaskUpdateMaps(baseTask, updated)
+        val combined = checkNotNull(buildFirestoreTaskUpdateMap(baseTask, updated))
 
-        assertEquals(2, updates.size)
-
-        val action1 = updates[0]
-        assertEquals(setOf("title", "sortOrder", "targetDate", "updatedAt"), action1.keys)
-        assertEquals("Finalized title", action1["title"])
-        assertEquals(5L, action1["sortOrder"])
-        assertEquals("2026-12-10", action1["targetDate"])
-
-        val action2 = updates[1]
-        assertEquals(setOf("status", "resolvedAtEpochMillis", "updatedAt"), action2.keys)
-        assertEquals(TaskStatus.MIGRATED.name, action2["status"])
-        assertEquals(resolvedAt.toEpochMilli(), action2["resolvedAtEpochMillis"])
+        assertEquals(
+            setOf("title", "sortOrder", "targetDate", "status", "resolvedAtEpochMillis", "updatedAt"),
+            combined.keys,
+        )
+        assertEquals("Finalized title", combined["title"])
+        assertEquals(5L, combined["sortOrder"])
+        assertEquals("2026-12-10", combined["targetDate"])
+        assertEquals(TaskStatus.MIGRATED.name, combined["status"])
+        assertEquals(resolvedAt.toEpochMilli(), combined["resolvedAtEpochMillis"])
+        assertEquals(FieldValue.serverTimestamp(), combined["updatedAt"])
     }
 
     @Test
-    fun `buildFirestoreTaskUpdateMaps deletes resolvedAtEpochMillis when reopening resolved task`() {
+    fun `buildFirestoreTaskUpdateMap deletes resolvedAtEpochMillis when reopening resolved task`() {
         val doneTask =
             baseTask.copy(
                 status = TaskStatus.DONE,
@@ -340,22 +333,66 @@ class FirestoreModelsTest {
             )
         val reopened = doneTask.copy(status = TaskStatus.OPEN, resolvedAt = null)
 
-        val updates = buildFirestoreTaskUpdateMaps(doneTask, reopened)
-
-        assertEquals(1, updates.size)
-        assertEquals(TaskStatus.OPEN.name, updates.single()["status"])
-        assertEquals(FieldValue.delete(), updates.single()["resolvedAtEpochMillis"])
+        val update = checkNotNull(buildFirestoreTaskUpdateMap(doneTask, reopened))
+        assertEquals(TaskStatus.OPEN.name, update["status"])
+        assertEquals(FieldValue.delete(), update["resolvedAtEpochMillis"])
     }
 
     @Test(expected = IllegalArgumentException::class)
-    fun `buildFirestoreTaskUpdateMaps rejects updating terminal MIGRATED task`() {
+    fun `buildFirestoreTaskUpdateMap rejects updating terminal MIGRATED task`() {
         val migrated = baseTask.copy(status = TaskStatus.MIGRATED)
-        buildFirestoreTaskUpdateMaps(migrated, migrated.copy(title = "Edited archived task"))
+        buildFirestoreTaskUpdateMap(migrated, migrated.copy(title = "Edited archived task"))
     }
 
     @Test(expected = IllegalArgumentException::class)
-    fun `buildFirestoreTaskUpdateMaps rejects updating title to whitespace-only`() {
-        buildFirestoreTaskUpdateMaps(baseTask, baseTask.copy(title = " \t\n "))
+    fun `buildFirestoreTaskUpdateMap rejects updating title to whitespace-only`() {
+        buildFirestoreTaskUpdateMap(baseTask, baseTask.copy(title = " \t\n "))
+    }
+
+    // --- buildJournalMetaCreateMap & buildJournalMetaUpdateMap ---
+
+    @Test
+    fun `buildJournalMetaCreateMap serializes optional reflection date and server timestamps`() {
+        val minimal = buildJournalMetaCreateMap(activeYearMonth = YearMonth.of(2026, 11))
+        assertEquals(setOf("activeYearMonth", "createdAt", "updatedAt"), minimal.keys)
+        assertEquals("2026-11", minimal["activeYearMonth"])
+        assertEquals(FieldValue.serverTimestamp(), minimal["createdAt"])
+        assertEquals(FieldValue.serverTimestamp(), minimal["updatedAt"])
+
+        val withReflection =
+            buildJournalMetaCreateMap(
+                activeYearMonth = YearMonth.of(2026, 12),
+                lastDailyReflectionDate = LocalDate.of(2026, 12, 1),
+            )
+        assertEquals(
+            setOf("activeYearMonth", "lastDailyReflectionDate", "createdAt", "updatedAt"),
+            withReflection.keys,
+        )
+        assertEquals("2026-12", withReflection["activeYearMonth"])
+        assertEquals("2026-12-01", withReflection["lastDailyReflectionDate"])
+    }
+
+    @Test
+    fun `buildJournalMetaUpdateMap serializes active month and set or deleted reflection date`() {
+        val clearReflection =
+            buildJournalMetaUpdateMap(
+                updateLastDailyReflectionDate = true,
+                lastDailyReflectionDate = null,
+            )
+        assertEquals(setOf("lastDailyReflectionDate", "updatedAt"), clearReflection.keys)
+        assertEquals(FieldValue.delete(), clearReflection["lastDailyReflectionDate"])
+        assertEquals(FieldValue.serverTimestamp(), clearReflection["updatedAt"])
+
+        val rolloverAdvance =
+            buildJournalMetaUpdateMap(
+                activeYearMonth = YearMonth.of(2026, 12),
+                updateLastDailyReflectionDate = true,
+                lastDailyReflectionDate = LocalDate.of(2026, 12, 1),
+            )
+        assertEquals(setOf("activeYearMonth", "lastDailyReflectionDate", "updatedAt"), rolloverAdvance.keys)
+        assertEquals("2026-12", rolloverAdvance["activeYearMonth"])
+        assertEquals("2026-12-01", rolloverAdvance["lastDailyReflectionDate"])
+        assertEquals(FieldValue.serverTimestamp(), rolloverAdvance["updatedAt"])
     }
 
     // --- buildRolloverCloseUpdateMap ---

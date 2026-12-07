@@ -223,7 +223,7 @@ class FirestoreTaskRepositoryTest {
         }
 
     @Test
-    fun `updateTask emits rule-scoped details before status payloads`() =
+    fun `updateTask emits a single atomic payload when details and status change together`() =
         runTest {
             Mockito.`when`(taskDocument.update(Mockito.anyMap<String, Any>())).thenReturn(successfulWrite())
             val updated =
@@ -237,13 +237,66 @@ class FirestoreTaskRepositoryTest {
 
             repository().updateTask(task, updated)
 
-            val updates = captureMaps { captor -> Mockito.verify(taskDocument, times(2)).update(captor.capture()) }
-            assertEquals(setOf("title", "sortOrder", "targetDate", "updatedAt"), updates[0].keys)
-            assertEquals("Final title", updates[0]["title"])
-            assertEquals("2026-12-10", updates[0]["targetDate"])
-            assertEquals(setOf("status", "resolvedAtEpochMillis", "updatedAt"), updates[1].keys)
-            assertEquals(TaskStatus.MIGRATED.name, updates[1]["status"])
-            assertEquals(updated.resolvedAt?.toEpochMilli(), updates[1]["resolvedAtEpochMillis"])
+            val payload = captureMap { captor -> Mockito.verify(taskDocument, times(1)).update(captor.capture()) }
+            assertEquals(
+                setOf("title", "sortOrder", "targetDate", "status", "resolvedAtEpochMillis", "updatedAt"),
+                payload.keys,
+            )
+            assertEquals("Final title", payload["title"])
+            assertEquals("2026-12-10", payload["targetDate"])
+            assertEquals(TaskStatus.MIGRATED.name, payload["status"])
+            assertEquals(updated.resolvedAt?.toEpochMilli(), payload["resolvedAtEpochMillis"])
+        }
+
+    @Test
+    fun `createTask bootstraps journal meta when confirmed absent online`() =
+        runTest {
+            val onlineConnectivity =
+                object : ConnectivityRepository {
+                    override fun observeIsOffline(): Flow<Boolean> = flowOf(false)
+
+                    override fun isCurrentlyOffline(): Boolean = false
+                }
+            val missingMetaSnapshot = Mockito.mock(DocumentSnapshot::class.java)
+            Mockito.`when`(missingMetaSnapshot.exists()).thenReturn(false)
+            Mockito.`when`(metaDocument.get(Source.DEFAULT)).thenReturn(Tasks.forResult(missingMetaSnapshot))
+            Mockito.`when`(taskDocument.set(Mockito.anyMap<String, Any>())).thenReturn(successfulWrite())
+            Mockito.`when`(metaDocument.set(Mockito.anyMap<String, Any>())).thenReturn(successfulWrite())
+
+            repository(connectivityRepository = onlineConnectivity).createTask(task)
+
+            val metaPayload = captureMap { captor -> Mockito.verify(metaDocument).set(captor.capture()) }
+            assertEquals("2026-11", metaPayload["activeYearMonth"])
+            assertEquals(FieldValue.serverTimestamp(), metaPayload["createdAt"])
+            assertEquals(FieldValue.serverTimestamp(), metaPayload["updatedAt"])
+            assertFalse(metaPayload.containsKey("lastDailyReflectionDate"))
+        }
+
+    @Test
+    fun `setLastDailyReflectionDate creates meta when confirmed absent and skips null clear`() =
+        runTest {
+            val onlineConnectivity =
+                object : ConnectivityRepository {
+                    override fun observeIsOffline(): Flow<Boolean> = flowOf(false)
+
+                    override fun isCurrentlyOffline(): Boolean = false
+                }
+            val missingMetaSnapshot = Mockito.mock(DocumentSnapshot::class.java)
+            Mockito.`when`(missingMetaSnapshot.exists()).thenReturn(false)
+            Mockito.`when`(metaDocument.get(Source.DEFAULT)).thenReturn(Tasks.forResult(missingMetaSnapshot))
+            Mockito.`when`(metaDocument.set(Mockito.anyMap<String, Any>())).thenReturn(successfulWrite())
+
+            val repo = repository(connectivityRepository = onlineConnectivity)
+            repo.setLastDailyReflectionDate(null)
+            Mockito.verify(metaDocument, Mockito.never()).set(Mockito.anyMap<String, Any>())
+            Mockito.verify(metaDocument, Mockito.never()).update(Mockito.anyMap<String, Any>())
+
+            repo.setLastDailyReflectionDate(LocalDate.of(2026, 11, 30))
+            val metaPayload = captureMap { captor -> Mockito.verify(metaDocument).set(captor.capture()) }
+            assertEquals("2026-11", metaPayload["activeYearMonth"])
+            assertEquals("2026-11-30", metaPayload["lastDailyReflectionDate"])
+            assertEquals(FieldValue.serverTimestamp(), metaPayload["createdAt"])
+            assertEquals(FieldValue.serverTimestamp(), metaPayload["updatedAt"])
         }
 
     @Test

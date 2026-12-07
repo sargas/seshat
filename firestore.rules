@@ -161,19 +161,21 @@ service cloud.firestore {
                        isValidTask(incoming(), taskId) &&
                        incoming().status != 'MIGRATED';
 
-      // Action-based update with terminal MIGRATED state lock and immutable creation fields
+      // Single-write atomic update with terminal MIGRATED state lock and immutable creation fields
       allow update: if isSignedIn() &&
                        isOwner(userId) &&
                        isValidId(taskId) &&
                        isValidTask(incoming(), taskId) &&
                        existing().status != 'MIGRATED' &&
                        hasImmutableTaskFieldsUnchanged() &&
-                       (
-                         // Action 1: Edit task details (title, targetDate, sortOrder)
-                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'targetDate', 'sortOrder', 'updatedAt']) ||
-                         // Action 2: Transition lifecycle status / close task during Monthly Rollover
-                         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'resolvedAtEpochMillis', 'updatedAt'])
-                       );
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'title',
+                         'targetDate',
+                         'sortOrder',
+                         'status',
+                         'resolvedAtEpochMillis',
+                         'updatedAt'
+                       ]);
 
       allow delete: if isSignedIn() &&
                        isOwner(userId) &&

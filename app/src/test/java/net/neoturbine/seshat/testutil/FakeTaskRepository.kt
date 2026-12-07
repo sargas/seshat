@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.onStart
-import net.neoturbine.seshat.data.remote.buildFirestoreTaskUpdateMaps
+import net.neoturbine.seshat.data.remote.buildFirestoreTaskUpdateMap
 import net.neoturbine.seshat.data.remote.buildRolloverCloseUpdateMap
 import net.neoturbine.seshat.data.remote.requireValidFirestoreDocumentId
 import net.neoturbine.seshat.data.remote.toFirestoreCreateMap
@@ -120,7 +120,7 @@ class FakeTaskRepository(
         existing: Task,
         updated: Task,
     ) {
-        buildFirestoreTaskUpdateMaps(existing, updated)
+        buildFirestoreTaskUpdateMap(existing, updated)
         if (failNextWrite) {
             failNextWrite = false
             error("Simulated disk failure")
@@ -134,7 +134,7 @@ class FakeTaskRepository(
         if (existing == null) {
             task.toFirestoreCreateMap()
         } else {
-            buildFirestoreTaskUpdateMaps(existing, task)
+            buildFirestoreTaskUpdateMap(existing, task)
         }
         if (failNextWrite) {
             failNextWrite = false

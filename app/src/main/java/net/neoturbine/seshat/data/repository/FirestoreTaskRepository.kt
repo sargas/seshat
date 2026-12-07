@@ -7,7 +7,6 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
-import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.Source
@@ -29,7 +28,9 @@ import net.neoturbine.seshat.data.remote.FirestoreTaskDto
 import net.neoturbine.seshat.data.remote.MetaExistence
 import net.neoturbine.seshat.data.remote.OperationType
 import net.neoturbine.seshat.data.remote.RolloverWriteOp
-import net.neoturbine.seshat.data.remote.buildFirestoreTaskUpdateMaps
+import net.neoturbine.seshat.data.remote.buildFirestoreTaskUpdateMap
+import net.neoturbine.seshat.data.remote.buildJournalMetaCreateMap
+import net.neoturbine.seshat.data.remote.buildJournalMetaUpdateMap
 import net.neoturbine.seshat.data.remote.buildRolloverCloseUpdateMap
 import net.neoturbine.seshat.data.remote.commitFirestoreWrite
 import net.neoturbine.seshat.data.remote.crashOnMainLooper
@@ -168,41 +169,25 @@ class FirestoreTaskRepository(
             val metaRef = metaDocRef(uid)
             val docPath = metaRef.path
             setPath(docPath)
-            val metaExistence = checkMetaExistence(metaRef)
 
-            when (metaExistence) {
+            when (checkMetaExistence(metaRef)) {
                 MetaExistence.EXISTS, MetaExistence.UNKNOWN -> {
                     val updateMap =
-                        if (date != null) {
-                            mapOf(
-                                FIELD_LAST_DAILY_REFLECTION_DATE to date.toString(),
-                                FIELD_UPDATED_AT to FieldValue.serverTimestamp(),
-                            )
-                        } else {
-                            mapOf(
-                                FIELD_LAST_DAILY_REFLECTION_DATE to FieldValue.delete(),
-                                FIELD_UPDATED_AT to FieldValue.serverTimestamp(),
-                            )
-                        }
+                        buildJournalMetaUpdateMap(
+                            updateLastDailyReflectionDate = true,
+                            lastDailyReflectionDate = date,
+                        )
                     commitWrite(metaRef.update(updateMap), OperationType.UPDATE, docPath, uid)
                 }
 
                 MetaExistence.CONFIRMED_ABSENT -> {
                     if (date != null) {
-                        commitWrite(
-                            metaRef.set(
-                                mapOf(
-                                    FIELD_ACTIVE_YEAR_MONTH to clockProvider.currentYearMonth().toString(),
-                                    FIELD_LAST_DAILY_REFLECTION_DATE to date.toString(),
-                                    FIELD_CREATED_AT to FieldValue.serverTimestamp(),
-                                    FIELD_UPDATED_AT to FieldValue.serverTimestamp(),
-                                ),
-                            ),
-                            OperationType.CREATE,
-                            docPath,
-                            uid,
+                        createJournalMeta(
+                            metaRef = metaRef,
+                            uid = uid,
+                            activeYearMonth = clockProvider.currentYearMonth(),
+                            lastDailyReflectionDate = date,
                         )
-                        metaDocKnownToExist = true
                     }
                 }
             }
@@ -274,12 +259,8 @@ class FirestoreTaskRepository(
             validateTaskForWrite(task)
             val uid = requireUserId()
             val docRef = tasksCollection(uid).document(task.id)
-            val docPath = docRef.path
-            setPath(docPath)
-
-            val createPayload = task.toFirestoreCreateMap()
-            commitWrite(docRef.set(createPayload), OperationType.CREATE, docPath, uid)
-            ensureMetaInitializedIfConfirmedAbsent(uid, task.activeMonth)
+            setPath(docRef.path)
+            createTaskDocument(docRef = docRef, task = task, uid = uid)
         }
 
     override suspend fun updateTask(
@@ -295,8 +276,7 @@ class FirestoreTaskRepository(
         val docPath = docRef.path
         setPath(docPath)
 
-        val updatePayloads = buildFirestoreTaskUpdateMaps(existing, updated)
-        updatePayloads.forEach { updatePayload ->
+        buildFirestoreTaskUpdateMap(existing, updated)?.let { updatePayload ->
             commitWrite(docRef.update(updatePayload), OperationType.UPDATE, docPath, uid)
         }
     }
@@ -322,19 +302,16 @@ class FirestoreTaskRepository(
                                 DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
                             )?.toDomainOrNull()
                     if (existingTask == null) {
-                        commitWrite(docRef.set(task.toFirestoreCreateMap()), OperationType.CREATE, docPath, uid)
-                        ensureMetaInitializedIfConfirmedAbsent(uid, task.activeMonth)
+                        createTaskDocument(docRef = docRef, task = task, uid = uid)
                     } else {
-                        val updatePayloads = buildFirestoreTaskUpdateMaps(existingTask, task)
-                        updatePayloads.forEach { updatePayload ->
+                        buildFirestoreTaskUpdateMap(existingTask, task)?.let { updatePayload ->
                             commitWrite(docRef.update(updatePayload), OperationType.UPDATE, docPath, uid)
                         }
                     }
                 }
 
                 DocumentLookupResult.ConfirmedMissing -> {
-                    commitWrite(docRef.set(task.toFirestoreCreateMap()), OperationType.CREATE, docPath, uid)
-                    ensureMetaInitializedIfConfirmedAbsent(uid, task.activeMonth)
+                    createTaskDocument(docRef = docRef, task = task, uid = uid)
                 }
 
                 DocumentLookupResult.CacheMissUnavailable -> {
@@ -398,20 +375,18 @@ class FirestoreTaskRepository(
                         if (metaExistence == MetaExistence.CONFIRMED_ABSENT) {
                             batch.set(
                                 metaRef,
-                                mapOf(
-                                    FIELD_ACTIVE_YEAR_MONTH to targetMonth.toString(),
-                                    FIELD_LAST_DAILY_REFLECTION_DATE to dailyReflectionDate.toString(),
-                                    FIELD_CREATED_AT to FieldValue.serverTimestamp(),
-                                    FIELD_UPDATED_AT to FieldValue.serverTimestamp(),
+                                buildJournalMetaCreateMap(
+                                    activeYearMonth = targetMonth,
+                                    lastDailyReflectionDate = dailyReflectionDate,
                                 ),
                             )
                         } else {
                             batch.update(
                                 metaRef,
-                                mapOf(
-                                    FIELD_ACTIVE_YEAR_MONTH to targetMonth.toString(),
-                                    FIELD_LAST_DAILY_REFLECTION_DATE to dailyReflectionDate.toString(),
-                                    FIELD_UPDATED_AT to FieldValue.serverTimestamp(),
+                                buildJournalMetaUpdateMap(
+                                    activeYearMonth = targetMonth,
+                                    updateLastDailyReflectionDate = true,
+                                    lastDailyReflectionDate = dailyReflectionDate,
                                 ),
                             )
                         }
@@ -592,6 +567,35 @@ class FirestoreTaskRepository(
         return existence
     }
 
+    private suspend fun createTaskDocument(
+        docRef: DocumentReference,
+        task: Task,
+        uid: String,
+    ) {
+        commitWrite(docRef.set(task.toFirestoreCreateMap()), OperationType.CREATE, docRef.path, uid)
+        ensureMetaInitializedIfConfirmedAbsent(uid, task.activeMonth)
+    }
+
+    private suspend fun createJournalMeta(
+        metaRef: DocumentReference,
+        uid: String,
+        activeYearMonth: YearMonth,
+        lastDailyReflectionDate: LocalDate? = null,
+    ) {
+        commitWrite(
+            metaRef.set(
+                buildJournalMetaCreateMap(
+                    activeYearMonth = activeYearMonth,
+                    lastDailyReflectionDate = lastDailyReflectionDate,
+                ),
+            ),
+            OperationType.CREATE,
+            metaRef.path,
+            uid,
+        )
+        metaDocKnownToExist = true
+    }
+
     private suspend fun ensureMetaInitializedIfConfirmedAbsent(
         uid: String,
         fallbackActiveMonth: YearMonth,
@@ -600,19 +604,11 @@ class FirestoreTaskRepository(
         val metaRef = metaDocRef(uid)
         if (checkMetaExistence(metaRef) != MetaExistence.CONFIRMED_ABSENT) return
         try {
-            commitWrite(
-                metaRef.set(
-                    mapOf(
-                        FIELD_ACTIVE_YEAR_MONTH to fallbackActiveMonth.toString(),
-                        FIELD_CREATED_AT to FieldValue.serverTimestamp(),
-                        FIELD_UPDATED_AT to FieldValue.serverTimestamp(),
-                    ),
-                ),
-                OperationType.CREATE,
-                metaRef.path,
-                uid,
+            createJournalMeta(
+                metaRef = metaRef,
+                uid = uid,
+                activeYearMonth = fallbackActiveMonth,
             )
-            metaDocKnownToExist = true
         } catch (e: CancellationException) {
             throw e
         } catch (e: FirebaseException) {
@@ -676,9 +672,5 @@ class FirestoreTaskRepository(
 
         const val FIELD_ACTIVE_MONTH = "activeMonth"
         const val FIELD_STATUS = "status"
-        const val FIELD_ACTIVE_YEAR_MONTH = "activeYearMonth"
-        const val FIELD_LAST_DAILY_REFLECTION_DATE = "lastDailyReflectionDate"
-        const val FIELD_CREATED_AT = "createdAt"
-        const val FIELD_UPDATED_AT = "updatedAt"
     }
 }
