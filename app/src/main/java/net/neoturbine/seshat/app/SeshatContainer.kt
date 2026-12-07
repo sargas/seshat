@@ -20,6 +20,7 @@ import kotlinx.coroutines.withContext
 import net.neoturbine.seshat.R
 import net.neoturbine.seshat.data.repository.AndroidConnectivityRepository
 import net.neoturbine.seshat.data.repository.DataStorePreferencesRepository
+import net.neoturbine.seshat.data.repository.DataStoreQuickCaptureDraftRepository
 import net.neoturbine.seshat.data.repository.DataStoreRolloverDraftRepository
 import net.neoturbine.seshat.data.repository.FirebaseAuthSessionRepository
 import net.neoturbine.seshat.data.repository.FirestoreTaskRepository
@@ -30,6 +31,7 @@ import net.neoturbine.seshat.domain.port.ConnectivityRepository
 import net.neoturbine.seshat.domain.port.DefaultDispatcherProvider
 import net.neoturbine.seshat.domain.port.DispatcherProvider
 import net.neoturbine.seshat.domain.port.JournalPreferencesRepository
+import net.neoturbine.seshat.domain.port.QuickCaptureDraftRepository
 import net.neoturbine.seshat.domain.port.RolloverDraftRepository
 import net.neoturbine.seshat.domain.port.SystemClockProvider
 import net.neoturbine.seshat.domain.port.TaskRepository
@@ -139,6 +141,7 @@ class SeshatContainer(
         AuthSessionCleanup(
             initialUserId = authSessionRepository.currentAccount()?.uid ?: activeSessionUserId,
             clearRolloverDraft = { userId -> userScope(userId).rolloverDraftRepository.clearDraft() },
+            clearQuickCaptureDraft = { userId -> userScope(userId).quickCaptureDraftRepository.clearDraft() },
             clearActiveSession = ::clearActiveSession,
             clearFirestorePersistence = ::clearFirestorePersistence,
             onCleanupStateChanged = onCleanupStateChanged,
@@ -192,6 +195,13 @@ class SeshatContainer(
             )
         }
 
+        val quickCaptureDraftRepository: QuickCaptureDraftRepository by lazy {
+            DataStoreQuickCaptureDraftRepository(
+                context = appContext,
+                userId = userId,
+            )
+        }
+
         val executeMonthlyReflectionUseCase: ExecuteMonthlyReflectionUseCase by lazy {
             ExecuteMonthlyReflectionUseCase(
                 taskRepository = taskRepository,
@@ -215,6 +225,7 @@ class SeshatContainer(
                         clockProvider = clockProvider,
                         connectivityRepository = connectivityRepository,
                         rolloverDraftRepository = rolloverDraftRepository,
+                        quickCaptureDraftRepository = quickCaptureDraftRepository,
                         dispatcherProvider = dispatcherProvider,
                         savedStateHandle = savedStateHandle,
                     )

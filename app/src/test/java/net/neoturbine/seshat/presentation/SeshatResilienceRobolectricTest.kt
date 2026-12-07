@@ -46,11 +46,13 @@ import net.neoturbine.seshat.domain.usecase.BuildRolloverQueueUseCase
 import net.neoturbine.seshat.domain.usecase.ExecuteMonthlyReflectionUseCase
 import net.neoturbine.seshat.presentation.archive.ArchiveViewModel
 import net.neoturbine.seshat.presentation.journal.JournalEffect
+import net.neoturbine.seshat.presentation.journal.JournalIntent
 import net.neoturbine.seshat.presentation.journal.JournalViewModel
 import net.neoturbine.seshat.presentation.journal.UndoAction
 import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionViewModel
 import net.neoturbine.seshat.presentation.settings.SettingsViewModel
 import net.neoturbine.seshat.testutil.FakeClockProvider
+import net.neoturbine.seshat.testutil.FakeQuickCaptureDraftRepository
 import net.neoturbine.seshat.testutil.FakeRolloverDraftRepository
 import net.neoturbine.seshat.testutil.FakeTaskRepository
 import net.neoturbine.seshat.ui.theme.SeshatTheme
@@ -84,6 +86,7 @@ class SeshatResilienceRobolectricTest {
                 initialTasks = initialTasks,
             )
         val rolloverDraftRepo = FakeRolloverDraftRepository()
+        val quickCaptureDraftRepo = FakeQuickCaptureDraftRepository()
         val displayPrefs = MutableStateFlow(DisplayPreferences())
         val isOffline = MutableStateFlow(false)
         val signedInAccount =
@@ -147,6 +150,7 @@ class SeshatResilienceRobolectricTest {
                 clockProvider = clock,
                 connectivityRepository = connectivityRepo,
                 rolloverDraftRepository = rolloverDraftRepo,
+                quickCaptureDraftRepository = quickCaptureDraftRepo,
                 idGenerator = { "ui-${nextId++}" },
                 dispatcherProvider = dispatchers,
                 savedStateHandle = savedStateHandle,
@@ -641,6 +645,52 @@ class SeshatResilienceRobolectricTest {
             harness.taskRepo.store.value["edit-1"]
                 ?.title,
         )
+    }
+
+    @Test
+    fun `process death restores unfinished quick capture draft quietly and clears it after submit`() {
+        val nov = YearMonth.of(2026, 11)
+        val harness =
+            ResilienceHarness(
+                initialActiveMonth = nov,
+                today = LocalDate.of(2026, 11, 27),
+            )
+        val restorationTester = StateRestorationTester(composeTestRule)
+
+        restorationTester.setContent {
+            SeshatTheme {
+                SeshatApp(
+                    viewModelFactory = harness.viewModelFactory,
+                    viewModel = harness.journalViewModel,
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Type an unfinished Quick Capture draft and simulate background interruption flush
+        composeTestRule
+            .onNodeWithTag("quick_capture_input")
+            .performTextInput("Call pharmacy before 5pm")
+        harness.journalViewModel.onIntent(JournalIntent.FlushCaptureDraft)
+        composeTestRule.waitForIdle()
+        assertEquals("Call pharmacy before 5pm", harness.quickCaptureDraftRepo.currentDraft)
+
+        // Simulate full process death: fresh JournalViewModel + Compose restoration
+        harness.simulateProcessDeathForJournalViewModel()
+        restorationTester.emulateSavedInstanceStateRestore()
+        composeTestRule.waitForIdle()
+
+        // Unfinished draft restores quietly into Quick Capture
+        composeTestRule
+            .onNodeWithTag("quick_capture_input")
+            .assertIsDisplayed()
+            .assertTextContains("Call pharmacy before 5pm")
+
+        // Submitting creates the task and clears the persisted local draft
+        composeTestRule.onNodeWithTag("quick_capture_submit_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Call pharmacy before 5pm", useUnmergedTree = true).assertIsDisplayed()
+        assertEquals("", harness.quickCaptureDraftRepo.currentDraft)
     }
 
     private companion object {

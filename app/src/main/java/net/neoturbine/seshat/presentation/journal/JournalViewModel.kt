@@ -39,6 +39,7 @@ import net.neoturbine.seshat.domain.port.ClockProvider
 import net.neoturbine.seshat.domain.port.ConnectivityRepository
 import net.neoturbine.seshat.domain.port.DefaultDispatcherProvider
 import net.neoturbine.seshat.domain.port.DispatcherProvider
+import net.neoturbine.seshat.domain.port.QuickCaptureDraftRepository
 import net.neoturbine.seshat.domain.port.RolloverDraftRepository
 import net.neoturbine.seshat.domain.port.TaskRepository
 import net.neoturbine.seshat.domain.usecase.BuildMonthFeedUseCase
@@ -55,13 +56,18 @@ class JournalViewModel(
     private val idGenerator: () -> String = { UUID.randomUUID().toString() },
     private val connectivityRepository: ConnectivityRepository? = null,
     rolloverDraftRepository: RolloverDraftRepository? = null,
+    quickCaptureDraftRepository: QuickCaptureDraftRepository? = null,
     dispatcherProvider: DispatcherProvider = DefaultDispatcherProvider(),
     private val savedStateHandle: SavedStateHandle? = null,
 ) : ViewModel() {
     // Kept outside `uiState`'s combine pipeline so typing in Quick Capture never re-runs
     // BuildMonthFeedUseCase or recomposes the Feed/Reflection LazyColumn.
-    private val _captureText = MutableStateFlow("")
-    val captureText: StateFlow<String> = _captureText.asStateFlow()
+    private val captureDraftController =
+        QuickCaptureDraftController(
+            scope = viewModelScope,
+            draftRepository = quickCaptureDraftRepository,
+        )
+    val captureText: StateFlow<String> = captureDraftController.captureText
 
     private val fallbackEditingTaskId = MutableStateFlow<String?>(null)
     private val editingTaskId: StateFlow<String?> =
@@ -235,7 +241,11 @@ class JournalViewModel(
     fun onIntent(intent: JournalIntent) {
         when (intent) {
             is JournalIntent.CaptureTextChanged -> {
-                _captureText.value = intent.value.take(Task.MAX_TITLE_LENGTH)
+                captureDraftController.onTextChanged(intent.value)
+            }
+
+            JournalIntent.FlushCaptureDraft -> {
+                captureDraftController.flushPendingDraft()
             }
 
             JournalIntent.SubmitCapture -> {
@@ -295,10 +305,7 @@ class JournalViewModel(
     }
 
     private fun submitCapture() {
-        val trimmed = _captureText.value.trim().take(Task.MAX_TITLE_LENGTH)
-        if (trimmed.isEmpty()) return
-
-        _captureText.value = ""
+        val trimmed = captureDraftController.consumeForSubmit() ?: return
 
         viewModelScope.launch {
             val succeeded =
@@ -325,9 +332,10 @@ class JournalViewModel(
                         )
                     taskRepository.createTask(newTask)
                 }
-            if (!succeeded && _captureText.value.isEmpty()) {
-                _captureText.value = trimmed
-            }
+            captureDraftController.onSubmitFinished(
+                submittedText = trimmed,
+                succeeded = succeeded,
+            )
         }
     }
 

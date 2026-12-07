@@ -10,6 +10,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -20,9 +21,11 @@ import net.neoturbine.seshat.domain.model.RolloverDraftEntry
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.port.DispatcherProvider
+import net.neoturbine.seshat.domain.port.QuickCaptureDraftRepository
 import net.neoturbine.seshat.domain.port.TaskRepository
 import net.neoturbine.seshat.domain.usecase.BuildMonthFeedUseCase
 import net.neoturbine.seshat.testutil.FakeClockProvider
+import net.neoturbine.seshat.testutil.FakeQuickCaptureDraftRepository
 import net.neoturbine.seshat.testutil.FakeRolloverDraftRepository
 import net.neoturbine.seshat.testutil.FakeTaskRepository
 import org.junit.After
@@ -1054,6 +1057,223 @@ class JournalViewModelTest {
                 ),
                 snackbarKinds,
             )
+        }
+
+    @Test
+    fun `quick capture draft restores on startup, debounces typing, flushes immediately, and clears on submit`() =
+        runTest(testDispatcher) {
+            val draftRepo = FakeQuickCaptureDraftRepository(initialDraft = "Pick up dry cleaning ")
+            val firstVm =
+                JournalViewModel(
+                    taskRepository = fakeTaskRepo,
+                    buildMonthFeedUseCase = BuildMonthFeedUseCase(),
+                    clockProvider = fakeClock,
+                    idGenerator = { "draft-task-1" },
+                    quickCaptureDraftRepository = draftRepo,
+                    dispatcherProvider = TestDispatcherProvider(testDispatcher),
+                )
+            val stateEmissions = mutableListOf<JournalUiState>()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                firstVm.uiState.collect { stateEmissions += it }
+            }
+            advanceUntilIdle()
+
+            // Restored draft appears in captureText without extra feed recomputations
+            assertEquals("Pick up dry cleaning ", firstVm.captureText.value)
+            val emissionsAfterRestore = stateEmissions.size
+
+            // Rapid typing debounces disk writes until debounce window elapses
+            firstVm.onIntent(JournalIntent.CaptureTextChanged("Pick up dry cleaning on"))
+            advanceTimeBy(100L)
+            firstVm.onIntent(JournalIntent.CaptureTextChanged("Pick up dry cleaning on Friday"))
+            assertEquals(0, draftRepo.saveCalls)
+
+            // FlushCaptureDraft persists immediately without waiting for debounce timer
+            firstVm.onIntent(JournalIntent.FlushCaptureDraft)
+            advanceUntilIdle()
+            assertEquals(1, draftRepo.saveCalls)
+            assertEquals("Pick up dry cleaning on Friday", draftRepo.currentDraft)
+            assertEquals(emissionsAfterRestore, stateEmissions.size)
+
+            // Recreating ViewModel (app eviction / restart) restores the flushed draft quietly
+            val restartedVm =
+                JournalViewModel(
+                    taskRepository = fakeTaskRepo,
+                    buildMonthFeedUseCase = BuildMonthFeedUseCase(),
+                    clockProvider = fakeClock,
+                    idGenerator = { "draft-task-2" },
+                    quickCaptureDraftRepository = draftRepo,
+                    dispatcherProvider = TestDispatcherProvider(testDispatcher),
+                )
+            backgroundScope.launch { restartedVm.uiState.collect {} }
+            advanceUntilIdle()
+            assertEquals("Pick up dry cleaning on Friday", restartedVm.captureText.value)
+
+            // Submitting clears the persisted draft cleanly
+            restartedVm.onIntent(JournalIntent.SubmitCapture)
+            advanceUntilIdle()
+            assertEquals("", restartedVm.captureText.value)
+            assertEquals("", draftRepo.currentDraft)
+            assertEquals(1, draftRepo.clearCalls)
+            assertEquals("Pick up dry cleaning on Friday", fakeTaskRepo.getTaskById("draft-task-2")?.title)
+        }
+
+    @Test
+    fun `late initial quick capture draft load never overwrites live user input`() =
+        runTest(testDispatcher) {
+            val readStarted = CompletableDeferred<Unit>()
+            val releaseRead = CompletableDeferred<Unit>()
+            var savedDraft = "Stale disk draft"
+
+            val slowDraftRepo =
+                object : QuickCaptureDraftRepository {
+                    override suspend fun getDraft(): String {
+                        readStarted.complete(Unit)
+                        releaseRead.await()
+                        return savedDraft
+                    }
+
+                    override suspend fun saveDraft(text: String) {
+                        savedDraft = text
+                    }
+
+                    override suspend fun clearDraft() {
+                        savedDraft = ""
+                    }
+                }
+
+            val draftVm =
+                JournalViewModel(
+                    taskRepository = fakeTaskRepo,
+                    buildMonthFeedUseCase = BuildMonthFeedUseCase(),
+                    clockProvider = fakeClock,
+                    quickCaptureDraftRepository = slowDraftRepo,
+                    dispatcherProvider = TestDispatcherProvider(testDispatcher),
+                )
+            testScheduler.runCurrent()
+            assertTrue(readStarted.isCompleted)
+
+            // User starts typing before slow disk load resolves
+            draftVm.onIntent(JournalIntent.CaptureTextChanged("Fresh user capture"))
+            releaseRead.complete(Unit)
+            advanceUntilIdle()
+
+            assertEquals("Fresh user capture", draftVm.captureText.value)
+            assertEquals("Fresh user capture", savedDraft)
+        }
+
+    @Test
+    fun `submit preserves new in-flight draft and persists text if createTask fails`() =
+        runTest(testDispatcher) {
+            val createStarted = CompletableDeferred<Unit>()
+            val releaseCreate = CompletableDeferred<Unit>()
+            var failCreate = false
+            val gatedTaskRepo =
+                object : TaskRepository by fakeTaskRepo {
+                    override suspend fun createTask(task: Task) {
+                        createStarted.complete(Unit)
+                        releaseCreate.await()
+                        if (failCreate) throw IllegalStateException("Simulated create failure")
+                        fakeTaskRepo.createTask(task)
+                    }
+                }
+            val draftRepo = FakeQuickCaptureDraftRepository(initialDraft = "First task")
+            val draftVm =
+                JournalViewModel(
+                    taskRepository = gatedTaskRepo,
+                    buildMonthFeedUseCase = BuildMonthFeedUseCase(),
+                    clockProvider = fakeClock,
+                    idGenerator = { "in-flight-1" },
+                    quickCaptureDraftRepository = draftRepo,
+                    dispatcherProvider = TestDispatcherProvider(testDispatcher),
+                )
+            backgroundScope.launch { draftVm.uiState.collect {} }
+            advanceUntilIdle()
+
+            // Submit first task; while createTask is suspending, user immediately starts typing next task
+            draftVm.onIntent(JournalIntent.SubmitCapture)
+            testScheduler.runCurrent()
+            assertTrue(createStarted.isCompleted)
+
+            draftVm.onIntent(JournalIntent.CaptureTextChanged("Second task in progress"))
+            releaseCreate.complete(Unit)
+            advanceUntilIdle()
+
+            // First task succeeded and second task's draft was NOT wiped
+            assertEquals("First task", fakeTaskRepo.getTaskById("in-flight-1")?.title)
+            assertEquals("Second task in progress", draftVm.captureText.value)
+            assertEquals("Second task in progress", draftRepo.currentDraft)
+
+            // Now fail a submission before debounce has persisted the text -> restored AND saved to disk
+            val failingTaskRepo =
+                object : TaskRepository by fakeTaskRepo {
+                    override suspend fun createTask(task: Task): Unit = throw IllegalStateException("Simulated failure")
+                }
+            val failDraftRepo = FakeQuickCaptureDraftRepository()
+            val failVm =
+                JournalViewModel(
+                    taskRepository = failingTaskRepo,
+                    buildMonthFeedUseCase = BuildMonthFeedUseCase(),
+                    clockProvider = fakeClock,
+                    quickCaptureDraftRepository = failDraftRepo,
+                    dispatcherProvider = TestDispatcherProvider(testDispatcher),
+                )
+            val effects = mutableListOf<JournalEffect>()
+            backgroundScope.launch { failVm.uiState.collect {} }
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                failVm.effects.collect { effects += it }
+            }
+            advanceUntilIdle()
+
+            failVm.onIntent(JournalIntent.CaptureTextChanged("Must not be lost"))
+            failVm.onIntent(JournalIntent.SubmitCapture)
+            advanceUntilIdle()
+
+            assertEquals("Must not be lost", failVm.captureText.value)
+            assertEquals("Must not be lost", failDraftRepo.currentDraft)
+            assertTrue(JournalEffect.ShowStorageError in effects)
+        }
+
+    @Test
+    fun `clearing capture text clears persisted draft and transient draft IO errors stay quiet`() =
+        runTest(testDispatcher) {
+            val draftRepo = FakeQuickCaptureDraftRepository(initialDraft = "Initial saved draft")
+            draftRepo.failNextRead = true
+            val effects = mutableListOf<JournalEffect>()
+
+            val resilientVm =
+                JournalViewModel(
+                    taskRepository = fakeTaskRepo,
+                    buildMonthFeedUseCase = BuildMonthFeedUseCase(),
+                    clockProvider = fakeClock,
+                    quickCaptureDraftRepository = draftRepo,
+                    dispatcherProvider = TestDispatcherProvider(testDispatcher),
+                )
+            backgroundScope.launch { resilientVm.uiState.collect {} }
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                resilientVm.effects.collect { effects += it }
+            }
+            advanceUntilIdle()
+
+            // Failed read stays quiet (no storage error snackbar)
+            assertEquals("", resilientVm.captureText.value)
+            assertTrue(effects.isEmpty())
+
+            // Failed write stays quiet and subsequent edit still persists
+            draftRepo.failNextWrite = true
+            resilientVm.onIntent(JournalIntent.CaptureTextChanged("Draft A"))
+            advanceUntilIdle()
+            assertTrue(effects.isEmpty())
+
+            resilientVm.onIntent(JournalIntent.CaptureTextChanged("Draft B"))
+            advanceUntilIdle()
+            assertEquals("Draft B", draftRepo.currentDraft)
+
+            // Deleting back to blank clears the persisted draft
+            resilientVm.onIntent(JournalIntent.CaptureTextChanged("   "))
+            advanceUntilIdle()
+            assertEquals("", draftRepo.currentDraft)
+            assertTrue(effects.isEmpty())
         }
 
     private class TestDispatcherProvider(

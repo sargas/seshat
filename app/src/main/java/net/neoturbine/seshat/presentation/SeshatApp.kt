@@ -63,7 +63,11 @@ fun SeshatApp(
     val captureTextFlow = viewModel.captureText
     val onJournalIntent = remember(viewModel) { viewModel::onIntent }
     val refreshClock = remember(viewModel) { { viewModel.onIntent(JournalIntent.RefreshClock) } }
-    JournalClockRefreshEffect(refreshClock)
+    val flushCaptureDraft = remember(viewModel) { { viewModel.onIntent(JournalIntent.FlushCaptureDraft) } }
+    JournalLifecycleEffect(
+        onRefreshClock = refreshClock,
+        onFlushCaptureDraft = flushCaptureDraft,
+    )
 
     val navigationActions = rememberSeshatNavigationActions(navController)
     DismissSnackbarOnNavigationEffect(navController, snackbarHostState)

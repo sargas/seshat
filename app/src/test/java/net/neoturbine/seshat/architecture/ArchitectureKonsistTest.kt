@@ -327,6 +327,30 @@ class ArchitectureKonsistTest {
             "Signed-out cleanup must run in a non-cancellable context",
             cleanupFile.text.contains("withContext(NonCancellable)"),
         )
+        assertTrue(
+            "Sign-out cleanup must clear rollover drafts",
+            containerFile.text.contains("rolloverDraftRepository.clearDraft()"),
+        )
+        assertTrue(
+            "Sign-out cleanup must clear quick capture drafts",
+            containerFile.text.contains("quickCaptureDraftRepository.clearDraft()"),
+        )
+    }
+
+    @Test
+    fun `local draft repository adapters have matching unit tests`() {
+        val draftRepositories =
+            mainScope
+                .classes()
+                .withPackage("net.neoturbine.seshat.data.repository..")
+                .withNameEndingWith("DraftRepository")
+
+        assertTrue("Expected local draft repository adapters to be present", draftRepositories.isNotEmpty())
+
+        val testClassNames = testScope.classes().map { it.name }.toSet()
+        draftRepositories.assertTrue { koClass ->
+            "${koClass.name}Test" in testClassNames
+        }
     }
 
     @Test

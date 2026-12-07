@@ -31,5 +31,9 @@ class DataExtractionRulesTest {
             "Uncommitted rollover drafts must remain excluded from Android backup",
             xml.contains("seshat_rollover_drafts.json"),
         )
+        assertFalse(
+            "Unfinished quick capture drafts must remain excluded from Android backup",
+            xml.contains("seshat_quick_capture_drafts.json"),
+        )
     }
 }

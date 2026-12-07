@@ -52,6 +52,8 @@ sealed interface JournalIntent {
         val value: String,
     ) : JournalIntent
 
+    data object FlushCaptureDraft : JournalIntent
+
     data object SubmitCapture : JournalIntent
 
     data class ToggleTaskDone(

@@ -87,12 +87,19 @@ internal data class JournalNavigationContent(
 )
 
 @Composable
-internal fun JournalClockRefreshEffect(onRefreshClock: () -> Unit) {
+internal fun JournalLifecycleEffect(
+    onRefreshClock: () -> Unit,
+    onFlushCaptureDraft: () -> Unit,
+) {
     val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, onRefreshClock) {
+    DisposableEffect(lifecycleOwner, onRefreshClock, onFlushCaptureDraft) {
         val observer =
             LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_RESUME) onRefreshClock()
+                when (event) {
+                    Lifecycle.Event.ON_RESUME -> onRefreshClock()
+                    Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> onFlushCaptureDraft()
+                    else -> Unit
+                }
             }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
