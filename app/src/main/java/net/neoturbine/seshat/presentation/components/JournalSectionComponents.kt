@@ -65,13 +65,13 @@ internal fun LazyListScope.dailyLogSections(
             key = { task -> "${keyPrefix}_task_${task.id}" },
             contentType = { "task_row" },
         ) { task ->
-            TaskRow(
+            JournalTaskRowItem(
                 task = task,
                 today = today,
-                onToggleComplete = { onToggleComplete(task.id) },
-                onEditClick = { onEditClick(task.id) },
-                onToggleCrossOut = { onToggleCrossOut(task.id) },
-                onDelete = { onDelete(task.id) },
+                onToggleComplete = onToggleComplete,
+                onEditClick = onEditClick,
+                onToggleCrossOut = onToggleCrossOut,
+                onDelete = onDelete,
                 modifier = Modifier.animateItem(),
             )
         }
@@ -106,16 +106,42 @@ internal fun LazyListScope.monthlySpreadSection(
         key = { task -> "${keyPrefix}_spread_${task.id}" },
         contentType = { "task_row" },
     ) { task ->
-        TaskRow(
+        JournalTaskRowItem(
             task = task,
             today = today,
-            onToggleComplete = { onToggleComplete(task.id) },
-            onEditClick = { onEditClick(task.id) },
-            onToggleCrossOut = { onToggleCrossOut(task.id) },
-            onDelete = { onDelete(task.id) },
+            onToggleComplete = onToggleComplete,
+            onEditClick = onEditClick,
+            onToggleCrossOut = onToggleCrossOut,
+            onDelete = onDelete,
             modifier = Modifier.animateItem(),
         )
     }
+}
+
+@Composable
+private fun JournalTaskRowItem(
+    task: Task,
+    today: LocalDate,
+    onToggleComplete: (String) -> Unit,
+    onEditClick: (String) -> Unit,
+    onToggleCrossOut: (String) -> Unit,
+    onDelete: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val taskId = task.id
+    val handleToggleComplete = remember(taskId, onToggleComplete) { { onToggleComplete(taskId) } }
+    val handleEditClick = remember(taskId, onEditClick) { { onEditClick(taskId) } }
+    val handleToggleCrossOut = remember(taskId, onToggleCrossOut) { { onToggleCrossOut(taskId) } }
+    val handleDelete = remember(taskId, onDelete) { { onDelete(taskId) } }
+    TaskRow(
+        task = task,
+        today = today,
+        onToggleComplete = handleToggleComplete,
+        onEditClick = handleEditClick,
+        onToggleCrossOut = handleToggleCrossOut,
+        onDelete = handleDelete,
+        modifier = modifier,
+    )
 }
 
 @Composable

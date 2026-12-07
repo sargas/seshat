@@ -197,6 +197,12 @@ private fun FeedTaskList(
     onIntent: (JournalIntent) -> Unit,
     listState: LazyListState,
 ) {
+    val onToggleComplete = remember(onIntent) { { taskId: String -> onIntent(JournalIntent.ToggleTaskDone(taskId)) } }
+    val onEditClick = remember(onIntent) { { taskId: String -> onIntent(JournalIntent.OpenTaskEditor(taskId)) } }
+    val onToggleCrossOut =
+        remember(onIntent) { { taskId: String -> onIntent(JournalIntent.ToggleTaskCrossedOut(taskId)) } }
+    val onDelete = remember(onIntent) { { taskId: String -> onIntent(JournalIntent.DeleteTask(taskId)) } }
+
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize().testTag("feed_list"),
@@ -206,19 +212,19 @@ private fun FeedTaskList(
             sections = uiState.feed.dailyLogs,
             today = uiState.today,
             keyPrefix = "feed",
-            onToggleComplete = { taskId -> onIntent(JournalIntent.ToggleTaskDone(taskId)) },
-            onEditClick = { taskId -> onIntent(JournalIntent.OpenTaskEditor(taskId)) },
-            onToggleCrossOut = { taskId -> onIntent(JournalIntent.ToggleTaskCrossedOut(taskId)) },
-            onDelete = { taskId -> onIntent(JournalIntent.DeleteTask(taskId)) },
+            onToggleComplete = onToggleComplete,
+            onEditClick = onEditClick,
+            onToggleCrossOut = onToggleCrossOut,
+            onDelete = onDelete,
         )
         monthlySpreadSection(
             tasks = uiState.feed.monthlySpread,
             today = uiState.today,
             keyPrefix = "feed",
-            onToggleComplete = { taskId -> onIntent(JournalIntent.ToggleTaskDone(taskId)) },
-            onEditClick = { taskId -> onIntent(JournalIntent.OpenTaskEditor(taskId)) },
-            onToggleCrossOut = { taskId -> onIntent(JournalIntent.ToggleTaskCrossedOut(taskId)) },
-            onDelete = { taskId -> onIntent(JournalIntent.DeleteTask(taskId)) },
+            onToggleComplete = onToggleComplete,
+            onEditClick = onEditClick,
+            onToggleCrossOut = onToggleCrossOut,
+            onDelete = onDelete,
         )
     }
 }

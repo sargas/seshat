@@ -104,8 +104,7 @@ class JournalViewModel(
                 replay = 1,
             )
 
-    @Volatile
-    private var latestActiveTasksById: Map<String, Task> = emptyMap()
+    private val activeTasksById = MutableStateFlow<Map<String, Task>>(emptyMap())
 
     private fun initialUiState(
         isLoading: Boolean,
@@ -126,7 +125,6 @@ class JournalViewModel(
             pendingRolloverTarget = null,
             feed = emptyFeed,
             reflectionFeed = emptyFeed,
-            editingTask = null,
             isLoading = isLoading,
             isOffline = connectivityRepository?.isCurrentlyOffline() ?: false,
             hasLoadError = hasLoadError,
@@ -148,7 +146,7 @@ class JournalViewModel(
                         .flatMapLatest { activeMonth ->
                             taskRepository
                                 .observeActiveMonthTasks(activeMonth)
-                                .onEach { tasks -> latestActiveTasksById = tasks.associateBy { it.id } }
+                                .onEach { tasks -> activeTasksById.value = tasks.associateBy { it.id } }
                                 .map { tasks -> activeMonth to tasks }
                         }.map { (activeMonth, tasks) ->
                             BuiltFeeds(
@@ -183,11 +181,9 @@ class JournalViewModel(
                 combine(
                     builtFeedsFlow,
                     reflectionMetaAndDraftFlow,
-                    editingTaskId,
                     clockRefreshTick,
                     offlineFlow,
-                ) { builtFeeds, metaAndDraft, selectedEditId, _, isOffline ->
-                    val editingTask = selectedEditId?.let { id -> builtFeeds.tasks.firstOrNull { it.id == id } }
+                ) { builtFeeds, metaAndDraft, _, isOffline ->
                     val today = clockProvider.today()
                     val currentMonth = YearMonth.from(today)
                     val pendingTarget = if (currentMonth.isAfter(builtFeeds.activeMonth)) currentMonth else null
@@ -208,7 +204,6 @@ class JournalViewModel(
                         lastDailyReflectionDate = metaAndDraft.lastDailyReflectionDate,
                         feed = builtFeeds.feed,
                         reflectionFeed = builtFeeds.reflectionFeed,
-                        editingTask = editingTask,
                         isLoading = false,
                         isOffline = isOffline,
                         hasLoadError = false,
@@ -219,6 +214,7 @@ class JournalViewModel(
                     }
                 }.catch { error ->
                     rethrowIfPureCancellation(error)
+                    activeTasksById.value = emptyMap()
                     emit(initialUiState(isLoading = false, hasLoadError = true))
                 }
             }.stateIn(
@@ -227,11 +223,12 @@ class JournalViewModel(
                 initialValue = initialUiState(isLoading = true),
             )
 
-    // Isolated editing-task stream so TaskEditorBottomSheet host does not recompose on unrelated feed updates.
+    // Isolated editing-task stream so opening/dismissing TaskEditorBottomSheet never emits
+    // JournalUiState or recomposes Feed/Daily Reflection lists.
     val editingTask: StateFlow<Task?> =
-        uiState
-            .map { it.editingTask }
-            .distinctUntilChanged()
+        combine(editingTaskId, activeTasksById) { selectedId, tasksById ->
+            selectedId?.let(tasksById::get)
+        }.distinctUntilChanged()
             .stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(5_000),
@@ -360,7 +357,7 @@ class JournalViewModel(
     }
 
     private suspend fun findTask(taskId: String): Task? =
-        latestActiveTasksById[taskId] ?: taskRepository.getTaskById(taskId)
+        activeTasksById.value[taskId] ?: taskRepository.getTaskById(taskId)
 
     private fun toggleDone(taskId: String) {
         viewModelScope.launch {
@@ -394,7 +391,7 @@ class JournalViewModel(
                         existing = current,
                         updated = updated,
                     )
-                    latestActiveTasksById = latestActiveTasksById + (updated.id to updated)
+                    activeTasksById.value = activeTasksById.value + (updated.id to updated)
                     _effects.send(
                         JournalEffect.ShowUndoSnackbar(
                             kind = snackbarKind,
@@ -447,7 +444,7 @@ class JournalViewModel(
                         existing = current,
                         updated = updated,
                     )
-                    latestActiveTasksById = latestActiveTasksById + (updated.id to updated)
+                    activeTasksById.value = activeTasksById.value + (updated.id to updated)
                     _effects.send(
                         JournalEffect.ShowUndoSnackbar(
                             kind = snackbarKind,
@@ -487,7 +484,7 @@ class JournalViewModel(
                         existing = current,
                         updated = updated,
                     )
-                    latestActiveTasksById = latestActiveTasksById + (updated.id to updated)
+                    activeTasksById.value = activeTasksById.value + (updated.id to updated)
                 }
             }
         }
@@ -502,7 +499,7 @@ class JournalViewModel(
                 runMutation {
                     val current = findTask(taskId) ?: return@runMutation
                     taskRepository.deleteTask(taskId)
-                    latestActiveTasksById = latestActiveTasksById - taskId
+                    activeTasksById.value = activeTasksById.value - taskId
                     _effects.send(
                         JournalEffect.ShowUndoSnackbar(
                             kind = SnackbarKind.TASK_DELETED,
@@ -574,7 +571,7 @@ class JournalViewModel(
                     existing = latest,
                     updated = updated,
                 )
-                latestActiveTasksById = latestActiveTasksById + (updated.id to updated)
+                activeTasksById.value = activeTasksById.value + (updated.id to updated)
             }
         }
     }
@@ -586,7 +583,7 @@ class JournalViewModel(
                 val currentActiveMonth = currentJournalMeta().activeYearMonth
                 if (!action.snapshot.activeMonth.isBefore(currentActiveMonth)) {
                     taskRepository.upsertTask(action.snapshot)
-                    latestActiveTasksById = latestActiveTasksById + (action.snapshot.id to action.snapshot)
+                    activeTasksById.value = activeTasksById.value + (action.snapshot.id to action.snapshot)
                 }
             }
         }

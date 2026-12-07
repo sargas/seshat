@@ -278,6 +278,7 @@ class JournalViewModelTest {
     fun `editing title and target date persists cleanly`() =
         runTest {
             collectUiState()
+            backgroundScope.launch { viewModel.editingTask.collect {} }
             advanceUntilIdle()
 
             viewModel.onIntent(JournalIntent.CaptureTextChanged("Renew registration"))
@@ -286,11 +287,7 @@ class JournalViewModelTest {
 
             viewModel.onIntent(JournalIntent.OpenTaskEditor("task-1"))
             advanceUntilIdle()
-            assertEquals(
-                "task-1",
-                viewModel.uiState.value.editingTask
-                    ?.id,
-            )
+            assertEquals("task-1", viewModel.editingTask.value?.id)
 
             val target = LocalDate.of(2026, 12, 28)
             viewModel.onIntent(
@@ -302,7 +299,7 @@ class JournalViewModelTest {
             )
             advanceUntilIdle()
 
-            assertNull(viewModel.uiState.value.editingTask)
+            assertNull(viewModel.editingTask.value)
             val updated =
                 viewModel.uiState.value.feed.dailyLogs
                     .single()
@@ -603,7 +600,13 @@ class JournalViewModelTest {
                     connectivityRepository = connectivityRepo,
                     dispatcherProvider = TestDispatcherProvider(trackingDispatcher),
                 )
-            backgroundScope.launch { vm.uiState.collect {} }
+            val stateEmissions = mutableListOf<JournalUiState>()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                vm.uiState.collect { stateEmissions += it }
+            }
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                vm.editingTask.collect {}
+            }
             advanceUntilIdle()
 
             vm.onIntent(JournalIntent.CaptureTextChanged("Check upstream feed caching"))
@@ -613,19 +616,21 @@ class JournalViewModelTest {
             val initialFeed = vm.uiState.value.feed
             val initialReflectionFeed = vm.uiState.value.reflectionFeed
             val dispatchesAfterCapture = trackingDispatcher.dispatchCount
+            val stateEmissionsAfterCapture = stateEmissions.size
 
-            // Open & dismiss task editor, toggle connectivity, and fire ON_RESUME clock refresh
+            // Open & dismiss task editor updates editingTask without emitting new JournalUiState
             vm.onIntent(JournalIntent.OpenTaskEditor("task-upstream-1"))
             advanceUntilIdle()
-            assertEquals(
-                "task-upstream-1",
-                vm.uiState.value.editingTask
-                    ?.id,
-            )
+            assertEquals("task-upstream-1", vm.editingTask.value?.id)
+            assertEquals(stateEmissionsAfterCapture, stateEmissions.size)
             assertTrue(vm.uiState.value.feed === initialFeed)
             assertTrue(vm.uiState.value.reflectionFeed === initialReflectionFeed)
 
             vm.onIntent(JournalIntent.DismissTaskEditor)
+            advanceUntilIdle()
+            assertNull(vm.editingTask.value)
+            assertEquals(stateEmissionsAfterCapture, stateEmissions.size)
+
             offlineState.value = true
             vm.onIntent(JournalIntent.RefreshClock)
             advanceUntilIdle()
@@ -876,17 +881,59 @@ class JournalViewModelTest {
             backgroundScope.launch { vm2.editingTask.collect {} }
             advanceUntilIdle()
 
-            assertEquals(
-                "task-1",
-                vm2.uiState.value.editingTask
-                    ?.id,
-            )
             assertEquals("task-1", vm2.editingTask.value?.id)
 
             vm2.onIntent(JournalIntent.DismissTaskEditor)
             advanceUntilIdle()
             assertNull(restoredHandle.get<String>(JournalViewModel.KEY_EDITING_TASK_ID))
             assertNull(vm2.editingTask.value)
+        }
+
+    @Test
+    fun `stream failure clears editingTask and RetryLoad restores it`() =
+        runTest {
+            val repo =
+                FakeTaskRepository(
+                    initialMonth = YearMonth.of(2026, 11),
+                    initialTasks =
+                        listOf(
+                            Task(
+                                id = "nov-1",
+                                title = "Editable task",
+                                status = TaskStatus.OPEN,
+                                loggedDate = LocalDate.of(2026, 11, 27),
+                                activeMonth = YearMonth.of(2026, 11),
+                                createdAt = Instant.ofEpochMilli(100L),
+                            ),
+                        ),
+                )
+            val vm =
+                JournalViewModel(
+                    taskRepository = repo,
+                    buildMonthFeedUseCase = BuildMonthFeedUseCase(),
+                    clockProvider = fakeClock,
+                    dispatcherProvider = TestDispatcherProvider(testDispatcher),
+                )
+            backgroundScope.launch { vm.uiState.collect {} }
+            backgroundScope.launch { vm.editingTask.collect {} }
+            advanceUntilIdle()
+
+            vm.onIntent(JournalIntent.OpenTaskEditor("nov-1"))
+            advanceUntilIdle()
+            assertEquals("nov-1", vm.editingTask.value?.id)
+
+            repo.failNextActiveMonthStream = true
+            vm.onIntent(JournalIntent.RetryLoad)
+            advanceUntilIdle()
+
+            assertTrue(vm.uiState.value.hasLoadError)
+            assertNull(vm.editingTask.value)
+
+            vm.onIntent(JournalIntent.RetryLoad)
+            advanceUntilIdle()
+
+            assertFalse(vm.uiState.value.hasLoadError)
+            assertEquals("nov-1", vm.editingTask.value?.id)
         }
 
     @Test

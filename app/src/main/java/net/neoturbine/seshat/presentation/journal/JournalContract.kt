@@ -11,8 +11,9 @@ import java.time.YearMonth
 /**
  * Journal feed & reflection state.
  *
- * Note: live Quick Capture draft text is intentionally exposed via a separate `StateFlow<String>`
- * on [JournalViewModel] so keystrokes never trigger full-month sorting or feed recomposition.
+ * Note: live Quick Capture draft text (`captureText`) and the active editor target (`editingTask`)
+ * are intentionally exposed via separate `StateFlow`s on [JournalViewModel] so keystrokes and
+ * opening/dismissing the task editor never trigger full-month sorting or feed recomposition.
  */
 @Immutable
 data class JournalUiState(
@@ -23,7 +24,6 @@ data class JournalUiState(
     val lastDailyReflectionDate: LocalDate? = null,
     val feed: MonthFeed,
     val reflectionFeed: MonthFeed,
-    val editingTask: Task? = null,
     val isLoading: Boolean = true,
     val isOffline: Boolean = false,
     val hasLoadError: Boolean = false,

@@ -149,6 +149,13 @@ private fun DailyReflectionList(
     onIntent: (JournalIntent) -> Unit,
     listState: LazyListState,
 ) {
+    val onToggleComplete = remember(onIntent) { { taskId: String -> onIntent(JournalIntent.ToggleTaskDone(taskId)) } }
+    val onEditClick = remember(onIntent) { { taskId: String -> onIntent(JournalIntent.OpenTaskEditor(taskId)) } }
+    val onToggleCrossOut =
+        remember(onIntent) { { taskId: String -> onIntent(JournalIntent.ToggleTaskCrossedOut(taskId)) } }
+    val onDelete = remember(onIntent) { { taskId: String -> onIntent(JournalIntent.DeleteTask(taskId)) } }
+    val onCompleteReflection = remember(onIntent) { { onIntent(JournalIntent.CompleteDailyReflection) } }
+
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize().testTag("reflection_list"),
@@ -158,24 +165,24 @@ private fun DailyReflectionList(
             tasks = uiState.reflectionFeed.monthlySpread,
             today = uiState.today,
             keyPrefix = "reflection",
-            onToggleComplete = { taskId -> onIntent(JournalIntent.ToggleTaskDone(taskId)) },
-            onEditClick = { taskId -> onIntent(JournalIntent.OpenTaskEditor(taskId)) },
-            onToggleCrossOut = { taskId -> onIntent(JournalIntent.ToggleTaskCrossedOut(taskId)) },
-            onDelete = { taskId -> onIntent(JournalIntent.DeleteTask(taskId)) },
+            onToggleComplete = onToggleComplete,
+            onEditClick = onEditClick,
+            onToggleCrossOut = onToggleCrossOut,
+            onDelete = onDelete,
         )
         dailyLogSections(
             sections = uiState.reflectionFeed.dailyLogs,
             today = uiState.today,
             keyPrefix = "reflection",
-            onToggleComplete = { taskId -> onIntent(JournalIntent.ToggleTaskDone(taskId)) },
-            onEditClick = { taskId -> onIntent(JournalIntent.OpenTaskEditor(taskId)) },
-            onToggleCrossOut = { taskId -> onIntent(JournalIntent.ToggleTaskCrossedOut(taskId)) },
-            onDelete = { taskId -> onIntent(JournalIntent.DeleteTask(taskId)) },
+            onToggleComplete = onToggleComplete,
+            onEditClick = onEditClick,
+            onToggleCrossOut = onToggleCrossOut,
+            onDelete = onDelete,
         )
         if (uiState.isDailyReflectionPending) {
             item(key = "reflection_completion_footer", contentType = "reflection_completion_footer") {
                 DailyReflectionCompletionFooter(
-                    onCompleteReflection = { onIntent(JournalIntent.CompleteDailyReflection) },
+                    onCompleteReflection = onCompleteReflection,
                     modifier = Modifier.padding(horizontal = 4.dp).animateItem(),
                 )
             }

@@ -75,7 +75,10 @@ fun TaskRow(
     val labels = taskRowAccessibilityLabels(task)
     val isToggleable = task.status.isToggleable()
     val isCrossedOut = task.status == TaskStatus.CROSSED_OUT
-    val rowCustomActions = taskRowCustomActions(isToggleable, labels, onToggleComplete, onToggleCrossOut, onDelete)
+    val rowCustomActions =
+        remember(isToggleable, labels, onToggleComplete, onToggleCrossOut, onDelete) {
+            taskRowCustomActions(isToggleable, labels, onToggleComplete, onToggleCrossOut, onDelete)
+        }
 
     Row(
         modifier =
@@ -112,7 +115,7 @@ fun TaskRow(
             expanded = menuExpanded,
             isCrossedOut = isCrossedOut,
             onExpandedChange = { menuExpanded = it },
-            onEdit = { onEditClick() },
+            onEdit = onEditClick,
             onToggleCrossOut = onToggleCrossOut,
             onDelete = onDelete,
         )
