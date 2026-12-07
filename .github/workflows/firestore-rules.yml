@@ -63,7 +63,7 @@ jobs:
         run: |
           DEPS_DIR="$RUNNER_TEMP/firestore-test-deps"
           mkdir -p "$DEPS_DIR"
-          npm --prefix "$DEPS_DIR" install --no-audit --no-fund --prefer-offline \
+          npm --prefix "$DEPS_DIR" install --no-audit --no-fund \
             "firebase-tools@${FIREBASE_TOOLS_VERSION}" \
             "@firebase/rules-unit-testing@${RULES_UNIT_TESTING_VERSION}"
 
