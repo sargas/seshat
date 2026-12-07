@@ -118,6 +118,7 @@ updates:
           - "org.bitbucket.b_c:jose4j"
           - "org.jdom:jdom2"
           - "org.apache.commons:commons-lang3"
+          - "org.apache.httpcomponents:httpclient"
           - "org.freemarker:freemarker"
           - "org.jsoup:jsoup"
 
@@ -135,3 +136,18 @@ updates:
     labels:
       - "dependencies"
       - "bundler"
+
+  - package-ecosystem: "npm"
+    directory: "/.github/firebase-deploy"
+    schedule:
+      interval: "cron"
+      cronjob: "0 17 * * 1,4,6"
+      timezone: "America/Chicago"
+    open-pull-requests-limit: 3
+    cooldown:
+      default-days: 3
+    commit-message:
+      prefix: "chore(ci)"
+    labels:
+      - "dependencies"
+      - "npm"

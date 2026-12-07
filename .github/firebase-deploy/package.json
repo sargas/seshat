@@ -4,6 +4,12 @@
   "private": true,
   "description": "Pinned Firebase CLI dependencies for Firestore deployment.",
   "dependencies": {
-    "firebase-tools": "15.38.0"
+    "firebase-tools": "15.38.1"
+  },
+  "overrides": {
+    "tar": "^8.0.2",
+    "glob": "^14.0.6",
+    "@opentelemetry/core": "^2.8.0",
+    "uuid": "^11.1.1"
   }
 }

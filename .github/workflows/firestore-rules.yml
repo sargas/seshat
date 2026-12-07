@@ -25,7 +25,7 @@ jobs:
       contents: read
       checks: write
     env:
-      FIREBASE_TOOLS_VERSION: '15.38.0'
+      FIREBASE_TOOLS_VERSION: '15.38.1'
       RULES_UNIT_TESTING_VERSION: '5.0.2'
 
     steps:

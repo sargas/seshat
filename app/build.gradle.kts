@@ -250,6 +250,9 @@ dependencies {
         add("androidLintTool", libs.commons.lang3) {
             because("Fix CVE-2025-48924 in transitive Android Lint commons-lang3 dependency")
         }
+        add("androidLintTool", libs.httpclient) {
+            because("Fix CVE-2020-13956 in transitive Android Lint httpclient dependency")
+        }
     }
 
     implementation(platform(libs.androidx.compose.bom))
