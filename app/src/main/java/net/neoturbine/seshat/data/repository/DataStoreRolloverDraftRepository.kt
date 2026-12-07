@@ -5,7 +5,6 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.dataStore
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -15,7 +14,6 @@ import net.neoturbine.seshat.data.local.toDomainDraft
 import net.neoturbine.seshat.data.local.toDtoMap
 import net.neoturbine.seshat.domain.model.RolloverDraft
 import net.neoturbine.seshat.domain.port.RolloverDraftRepository
-import java.io.IOException
 
 private const val ROLLOVER_DRAFT_STORE_FILE = "seshat_rollover_drafts.json"
 
@@ -36,6 +34,7 @@ private val Context.rolloverDraftDataStore: DataStore<RolloverDraftStoreDto> by 
 class DataStoreRolloverDraftRepository(
     private val dataStore: DataStore<RolloverDraftStoreDto>,
     private val userId: String,
+    retryDelayMillis: (attempt: Long) -> Long = ::defaultDataStoreRetryDelayMillis,
 ) : RolloverDraftRepository {
     init {
         require(userId.isNotBlank()) { "User ID must not be blank for rollover drafts." }
@@ -50,13 +49,10 @@ class DataStoreRolloverDraftRepository(
     )
 
     private val safeStoreFlow: Flow<RolloverDraftStoreDto> =
-        dataStore.data.catch { exception ->
-            if (exception is IOException) {
-                emit(RolloverDraftStoreDto())
-            } else {
-                throw exception
-            }
-        }
+        dataStore.data.recoverFromTransientIo(
+            defaultValue = ::RolloverDraftStoreDto,
+            retryDelayMillis = retryDelayMillis,
+        )
 
     override fun observeDraft(): Flow<RolloverDraft> =
         safeStoreFlow

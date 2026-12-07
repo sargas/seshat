@@ -10,13 +10,12 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import net.neoturbine.seshat.domain.model.DisplayPreferences
 import net.neoturbine.seshat.domain.model.ThemePreference
 import net.neoturbine.seshat.domain.port.JournalPreferencesRepository
-import java.io.IOException
 
 private val Context.seshatDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "seshat_preferences",
@@ -26,6 +25,7 @@ private val Context.seshatDataStore: DataStore<Preferences> by preferencesDataSt
 
 class DataStorePreferencesRepository(
     private val dataStore: DataStore<Preferences>,
+    retryDelayMillis: (attempt: Long) -> Long = ::defaultDataStoreRetryDelayMillis,
 ) : JournalPreferencesRepository,
     SilentSignInSuppressionStore {
     constructor(context: Context) : this(
@@ -33,27 +33,24 @@ class DataStorePreferencesRepository(
     )
 
     private val safePreferencesFlow: Flow<Preferences> =
-        dataStore.data
-            .catch { exception ->
-                if (exception is IOException) {
-                    emit(emptyPreferences())
-                } else {
-                    throw exception
-                }
-            }
+        dataStore.data.recoverFromTransientIo(
+            defaultValue = ::emptyPreferences,
+            retryDelayMillis = retryDelayMillis,
+        )
 
     override fun observeDisplayPreferences(): Flow<DisplayPreferences> =
-        safePreferencesFlow.map { preferences ->
-            val theme =
-                preferences[THEME_PREFERENCE_KEY]
-                    ?.let { raw -> runCatching { ThemePreference.valueOf(raw) }.getOrNull() }
-                    ?: ThemePreference.SYSTEM
-            val dynamicColor = preferences[DYNAMIC_COLOR_KEY] ?: false
-            DisplayPreferences(
-                themePreference = theme,
-                dynamicColor = dynamicColor,
-            )
-        }
+        safePreferencesFlow
+            .map { preferences ->
+                val theme =
+                    preferences[THEME_PREFERENCE_KEY]
+                        ?.let { raw -> runCatching { ThemePreference.valueOf(raw) }.getOrNull() }
+                        ?: ThemePreference.SYSTEM
+                val dynamicColor = preferences[DYNAMIC_COLOR_KEY] ?: false
+                DisplayPreferences(
+                    themePreference = theme,
+                    dynamicColor = dynamicColor,
+                )
+            }.distinctUntilChanged()
 
     override suspend fun setThemePreference(preference: ThemePreference) {
         dataStore.edit { preferences ->

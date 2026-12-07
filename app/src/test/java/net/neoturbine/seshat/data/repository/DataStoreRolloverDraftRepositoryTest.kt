@@ -3,17 +3,25 @@ package net.neoturbine.seshat.data.repository
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.DataStoreFactory
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 import net.neoturbine.seshat.data.local.RolloverDraftStoreDto
 import net.neoturbine.seshat.data.local.RolloverDraftStoreSerializer
+import net.neoturbine.seshat.data.local.toDtoMap
 import net.neoturbine.seshat.domain.model.RolloverDraft
 import net.neoturbine.seshat.domain.model.RolloverDraftChoice
 import net.neoturbine.seshat.domain.model.RolloverDraftEntry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -22,6 +30,7 @@ import java.io.File
 import java.io.IOException
 import java.time.LocalDate
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class DataStoreRolloverDraftRepositoryTest {
     @get:Rule
     val tempFolder = TemporaryFolder()
@@ -181,4 +190,84 @@ class DataStoreRolloverDraftRepositoryTest {
                 )
             assertEquals(RolloverDraft.EMPTY, repo.observeDraft().first())
         }
+
+    @Test
+    fun `transient IOException emits empty draft then retries and continues streaming live updates`() =
+        runTest {
+            val savedDraft =
+                RolloverDraft(
+                    mapOf("t-1" to RolloverDraftEntry(choice = RolloverDraftChoice.CARRY_OVER)),
+                )
+            val backingFlow =
+                MutableStateFlow(
+                    RolloverDraftStoreDto(
+                        draftsByUser = mapOf("alice_uid_123" to savedDraft.toDtoMap()),
+                    ),
+                )
+            var attempts = 0
+            val flakyDataStore =
+                object : DataStore<RolloverDraftStoreDto> {
+                    override val data: Flow<RolloverDraftStoreDto> =
+                        flow {
+                            if (attempts++ == 0) {
+                                throw IOException("Transient rollover draft disk read error")
+                            }
+                            emitAll(backingFlow)
+                        }
+
+                    override suspend fun updateData(
+                        transform: suspend (t: RolloverDraftStoreDto) -> RolloverDraftStoreDto,
+                    ): RolloverDraftStoreDto = transform(backingFlow.value).also { backingFlow.value = it }
+                }
+
+            val repo =
+                DataStoreRolloverDraftRepository(
+                    dataStore = flakyDataStore,
+                    userId = "alice_uid_123",
+                )
+            val emissions = mutableListOf<RolloverDraft>()
+            val job =
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                    repo.observeDraft().collect { emissions += it }
+                }
+
+            assertEquals(listOf(RolloverDraft.EMPTY), emissions)
+
+            advanceTimeBy(300L)
+            assertEquals(listOf(RolloverDraft.EMPTY, savedDraft), emissions)
+
+            val updatedDraft =
+                RolloverDraft(
+                    mapOf("t-1" to RolloverDraftEntry(choice = RolloverDraftChoice.MARK_DONE)),
+                )
+            repo.saveDraft(updatedDraft)
+            assertEquals(listOf(RolloverDraft.EMPTY, savedDraft, updatedDraft), emissions)
+            job.cancel()
+        }
+
+    @Test
+    fun `rethrows non-IOException failures from rollover draft read stream`() {
+        val failingDataStore =
+            object : DataStore<RolloverDraftStoreDto> {
+                override val data: Flow<RolloverDraftStoreDto> =
+                    flow {
+                        throw IllegalStateException("Unexpected draft serializer error")
+                    }
+
+                override suspend fun updateData(
+                    transform: suspend (t: RolloverDraftStoreDto) -> RolloverDraftStoreDto,
+                ): RolloverDraftStoreDto = transform(RolloverDraftStoreDto())
+            }
+
+        val repo =
+            DataStoreRolloverDraftRepository(
+                dataStore = failingDataStore,
+                userId = "alice_uid_123",
+            )
+        assertThrows(IllegalStateException::class.java) {
+            runTest {
+                repo.observeDraft().first()
+            }
+        }
+    }
 }

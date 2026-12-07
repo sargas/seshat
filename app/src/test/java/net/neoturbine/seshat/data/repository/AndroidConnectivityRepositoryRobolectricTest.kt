@@ -20,6 +20,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowNetwork
 import org.robolectric.shadows.ShadowNetworkCapabilities
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -76,7 +77,7 @@ class AndroidConnectivityRepositoryRobolectricTest {
     }
 
     @Test
-    fun `observeIsOffline emits transitions deduplicates repeats and unregisters callback on cancellation`() =
+    fun `observeIsOffline uses callback parameters deduplicates repeats and unregisters callback on cancellation`() =
         runTest {
             val context: Context = ApplicationProvider.getApplicationContext()
             val connectivityManager =
@@ -110,8 +111,7 @@ class AndroidConnectivityRepositoryRobolectricTest {
             callback.onCapabilitiesChanged(activeNetwork, validatedCaps)
             assertEquals(listOf(false), emissions)
 
-            // Transition to captive portal (unvalidated) -> offline
-            shadowCm.setNetworkCapabilities(activeNetwork, captivePortalCaps)
+            // Transition to captive portal via callback capabilities even when activeNetwork still reports validated
             callback.onCapabilitiesChanged(activeNetwork, captivePortalCaps)
             assertEquals(listOf(false, true), emissions)
 
@@ -119,20 +119,23 @@ class AndroidConnectivityRepositoryRobolectricTest {
             callback.onUnavailable()
             assertEquals(listOf(false, true), emissions)
 
-            // Regain validated connectivity via onAvailable -> online
-            shadowCm.setNetworkCapabilities(activeNetwork, validatedCaps)
+            // onAvailable alone does not prematurely flip online before validated capabilities arrive
             callback.onAvailable(activeNetwork)
+            assertEquals(listOf(false, true), emissions)
+
+            // Regain validated connectivity via onCapabilitiesChanged -> online
+            callback.onCapabilitiesChanged(activeNetwork, validatedCaps)
             assertEquals(listOf(false, true, false), emissions)
 
             // Direct onUnavailable emits offline immediately
             callback.onUnavailable()
             assertEquals(listOf(false, true, false, true), emissions)
 
-            // Regain online, then lose network completely via onLost -> offline
+            // Regain online, then lose tracked network via onLost -> offline (without mutating activeNetwork)
             callback.onAvailable(activeNetwork)
+            callback.onCapabilitiesChanged(activeNetwork, validatedCaps)
             assertEquals(listOf(false, true, false, true, false), emissions)
 
-            shadowCm.clearAllNetworks()
             callback.onLost(activeNetwork)
             assertEquals(listOf(false, true, false, true, false, true), emissions)
 
@@ -142,6 +145,62 @@ class AndroidConnectivityRepositoryRobolectricTest {
                 "NetworkCallback must be unregistered when Flow collection cancels",
                 shadowCm.networkCallbacks.isEmpty(),
             )
+        }
+
+    @Test
+    fun `observeIsOffline shares one callback across collectors and ignores stale network loss`() =
+        runTest {
+            val context: Context = ApplicationProvider.getApplicationContext()
+            val connectivityManager =
+                context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val shadowCm = Shadows.shadowOf(connectivityManager)
+            val initialNetwork: Network = checkNotNull(connectivityManager.activeNetwork)
+            val replacementNetwork: Network = ShadowNetwork.newInstance(initialNetwork.hashCode() + 42)
+
+            val validatedCaps =
+                createCapabilities(
+                    NetworkCapabilities.NET_CAPABILITY_INTERNET,
+                    NetworkCapabilities.NET_CAPABILITY_VALIDATED,
+                )
+            shadowCm.setNetworkCapabilities(initialNetwork, validatedCaps)
+
+            val repository = AndroidConnectivityRepository(context)
+            val firstEmissions = mutableListOf<Boolean>()
+            val secondEmissions = mutableListOf<Boolean>()
+
+            val job1 =
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                    repository.observeIsOffline().collect { firstEmissions.add(it) }
+                }
+            val job2 =
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                    repository.observeIsOffline().collect { secondEmissions.add(it) }
+                }
+
+            assertEquals(1, shadowCm.networkCallbacks.size)
+            assertEquals(listOf(false), firstEmissions)
+            assertEquals(listOf(false), secondEmissions)
+
+            val callback = shadowCm.networkCallbacks.single()
+
+            // Switch to a new default network; stale onLost(initialNetwork) must not mark offline
+            callback.onAvailable(replacementNetwork)
+            callback.onCapabilitiesChanged(replacementNetwork, validatedCaps)
+            callback.onLost(initialNetwork)
+            assertEquals(listOf(false), firstEmissions)
+            assertEquals(listOf(false), secondEmissions)
+
+            // Cancelling the first collector keeps the shared callback active for the second collector
+            job1.cancel()
+            assertEquals(1, shadowCm.networkCallbacks.size)
+
+            // Losing the active replacement network notifies the remaining collector
+            callback.onLost(replacementNetwork)
+            assertEquals(listOf(false, true), secondEmissions)
+
+            // Cancelling the last collector unregisters the shared callback
+            job2.cancel()
+            assertTrue(shadowCm.networkCallbacks.isEmpty())
         }
 
     @Test
