@@ -221,10 +221,12 @@ class SeshatUiRobolectricTest {
         composeTestRule.onNodeWithText("Buy espresso beans").assertIsDisplayed()
         composeTestRule.onNodeWithTag("feed_open_count").assertDoesNotExist()
 
-        // 3. Toggle done via bullet glyph -> switches action to reopen without showing task counts
-        composeTestRule.onNodeWithTag("task_glyph_ui-1").performClick()
+        // 3. Toggle done via bullet glyph -> updates row semantics to Completed without showing task counts
+        composeTestRule.onNodeWithTag("task_glyph_ui-1", useUnmergedTree = true).performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithContentDescription("Reopen task: Buy espresso beans").assertIsDisplayed()
+        composeTestRule
+            .onNodeWithTag("task_row_ui-1")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Completed"))
         composeTestRule.onNodeWithTag("feed_open_count").assertDoesNotExist()
 
         // 4. Tap row to edit title via bottom sheet
@@ -926,7 +928,9 @@ class SeshatUiRobolectricTest {
         composeTestRule.onNodeWithTag("feed_open_count").assertDoesNotExist()
         composeTestRule.onNodeWithText("Carried over", substring = false).assertIsDisplayed()
         composeTestRule.onNodeWithText("Carried over ·", substring = true).assertDoesNotExist()
-        composeTestRule.onNodeWithText("2 mo").assertIsDisplayed()
+        composeTestRule
+            .onNodeWithContentDescription("Carried over 2 months", useUnmergedTree = true)
+            .assertIsDisplayed()
 
         // 2. Monthly Reflection hides progress and tally counters while keeping per-task carryover history
         composeTestRule.onNodeWithTag("rollover_banner").performClick()

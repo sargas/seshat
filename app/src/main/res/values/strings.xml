@@ -20,10 +20,6 @@
     <string name="carryover_badge_plural">%1$d mo</string>
 
     <!-- Task Actions & Accessibility -->
-    <string name="task_mark_done_cd">Mark task done: %1$s</string>
-    <string name="task_reopen_cd">Reopen task: %1$s</string>
-    <string name="task_crossed_out_cd">More options for %1$s</string>
-    <string name="task_more_actions_cd">More actions for %1$s</string>
     <string name="task_state_open">Open</string>
     <string name="task_state_done">Completed</string>
     <string name="task_state_crossed_out">Crossed out</string>

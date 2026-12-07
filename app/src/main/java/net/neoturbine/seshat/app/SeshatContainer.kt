@@ -51,9 +51,12 @@ import net.neoturbine.seshat.presentation.settings.SettingsViewModel
  * Isolates concrete Data adapters (Firestore, Firebase Auth, ConnectivityManager, DataStore)
  * from the Presentation layer so Presentation depends exclusively on Domain ports and use cases.
  */
-class SeshatContainer(
+class SeshatContainer internal constructor(
     context: Context,
+    private val overrides: SeshatContainerOverrides,
 ) {
+    constructor(context: Context) : this(context, SeshatContainerOverrides())
+
     private val appContext = context.applicationContext
 
     val clockProvider: ClockProvider = SystemClockProvider()
@@ -64,17 +67,17 @@ class SeshatContainer(
     }
 
     val preferencesRepository: JournalPreferencesRepository
-        get() = dataStorePreferencesRepository
+        get() = overrides.preferencesRepository ?: dataStorePreferencesRepository
 
     val silentSignInSuppressionStore: SilentSignInSuppressionStore
-        get() = dataStorePreferencesRepository
+        get() = overrides.silentSignInSuppressionStore ?: dataStorePreferencesRepository
 
     val authSessionRepository: AuthSessionRepository by lazy {
-        FirebaseAuthSessionRepository()
+        overrides.authSessionRepository ?: FirebaseAuthSessionRepository()
     }
 
     val connectivityRepository: ConnectivityRepository by lazy {
-        AndroidConnectivityRepository(context = appContext)
+        overrides.connectivityRepository ?: AndroidConnectivityRepository(context = appContext)
     }
 
     // CRITICAL: Always initialize Firestore with the provisioned named database ID (never default).
@@ -97,6 +100,10 @@ class SeshatContainer(
      * signed-out user data and pending writes are never left on disk across accounts.
      */
     suspend fun clearFirestorePersistence() {
+        overrides.clearFirestorePersistence?.let { customClear ->
+            withContext(NonCancellable) { customClear() }
+            return
+        }
         val instance =
             synchronized(firestoreLock) {
                 firestoreInstance.also { firestoreInstance = null }
@@ -180,26 +187,29 @@ class SeshatContainer(
         }
 
         val taskRepository: TaskRepository by lazy {
-            FirestoreTaskRepository(
-                db = getOrCreateFirestore(),
-                clockProvider = clockProvider,
-                connectivityRepository = connectivityRepository,
-                scopedUserId = userId,
-            )
+            overrides.taskRepositoryFactory?.invoke(userId)
+                ?: FirestoreTaskRepository(
+                    db = getOrCreateFirestore(),
+                    clockProvider = clockProvider,
+                    connectivityRepository = connectivityRepository,
+                    scopedUserId = userId,
+                )
         }
 
         val rolloverDraftRepository: RolloverDraftRepository by lazy {
-            DataStoreRolloverDraftRepository(
-                context = appContext,
-                userId = userId,
-            )
+            overrides.rolloverDraftRepositoryFactory?.invoke(userId)
+                ?: DataStoreRolloverDraftRepository(
+                    context = appContext,
+                    userId = userId,
+                )
         }
 
         val quickCaptureDraftRepository: QuickCaptureDraftRepository by lazy {
-            DataStoreQuickCaptureDraftRepository(
-                context = appContext,
-                userId = userId,
-            )
+            overrides.quickCaptureDraftRepositoryFactory?.invoke(userId)
+                ?: DataStoreQuickCaptureDraftRepository(
+                    context = appContext,
+                    userId = userId,
+                )
         }
 
         val executeMonthlyReflectionUseCase: ExecuteMonthlyReflectionUseCase by lazy {
@@ -258,3 +268,14 @@ class SeshatContainer(
         }
     }
 }
+
+internal data class SeshatContainerOverrides(
+    val preferencesRepository: JournalPreferencesRepository? = null,
+    val silentSignInSuppressionStore: SilentSignInSuppressionStore? = null,
+    val authSessionRepository: AuthSessionRepository? = null,
+    val connectivityRepository: ConnectivityRepository? = null,
+    val taskRepositoryFactory: ((String) -> TaskRepository)? = null,
+    val rolloverDraftRepositoryFactory: ((String) -> RolloverDraftRepository)? = null,
+    val quickCaptureDraftRepositoryFactory: ((String) -> QuickCaptureDraftRepository)? = null,
+    val clearFirestorePersistence: (suspend () -> Unit)? = null,
+)

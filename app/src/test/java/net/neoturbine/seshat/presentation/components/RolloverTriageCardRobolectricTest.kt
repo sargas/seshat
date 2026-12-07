@@ -1,0 +1,165 @@
+package net.neoturbine.seshat.presentation.components
+
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
+import net.neoturbine.seshat.domain.model.Task
+import net.neoturbine.seshat.domain.model.TaskStatus
+import net.neoturbine.seshat.presentation.rollover.RolloverChoice
+import net.neoturbine.seshat.presentation.rollover.RolloverTriageItem
+import net.neoturbine.seshat.ui.theme.SeshatTheme
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [36], qualifiers = "w411dp-h915dp-xxhdpi")
+class RolloverTriageCardRobolectricTest {
+    @get:Rule
+    val composeTestRule = createAndroidComposeRule<ComponentActivity>()
+
+    private val today = LocalDate.of(2026, 12, 2)
+
+    private fun sampleTask(
+        id: String = "roll-1",
+        targetDate: LocalDate? = LocalDate.of(2026, 12, 15),
+        carryoverCount: Int = 2,
+    ) = Task(
+        id = id,
+        title = "Review annual insurance",
+        status = TaskStatus.OPEN,
+        loggedDate = LocalDate.of(2026, 11, 5),
+        activeMonth = YearMonth.of(2026, 11),
+        targetDate = targetDate,
+        carryoverCount = carryoverCount,
+        originTaskId = if (carryoverCount > 0) "origin-$id" else null,
+        createdAt = Instant.parse("2026-11-05T10:00:00Z"),
+    )
+
+    @Test
+    fun `shows context pills selects choices and expands inline editor with blank error and date actions`() {
+        var item by mutableStateOf(
+            RolloverTriageItem(
+                task = sampleTask(),
+                selectedChoice = null,
+                editedTitle = "Review annual insurance",
+                editedTargetDate = LocalDate.of(2026, 12, 15),
+            ),
+        )
+        var datePickerOpens = 0
+        var clearDateCalls = 0
+
+        composeTestRule.setContent {
+            SeshatTheme {
+                RolloverTriageCard(
+                    item = item,
+                    today = today,
+                    onSelectChoice = { choice -> item = item.copy(selectedChoice = choice) },
+                    onEditedTitleChange = { text -> item = item.copy(editedTitle = text) },
+                    onOpenDatePicker = { datePickerOpens++ },
+                    onClearTargetDate = {
+                        clearDateCalls++
+                        item = item.copy(editedTargetDate = null)
+                    },
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("rollover_task_title_roll-1").assertTextContains("Review annual insurance")
+        composeTestRule.onNodeWithText("Logged Nov 5").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("rollover_history_badge_roll-1").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Carried over 2 months").assertIsDisplayed()
+        composeTestRule.onNodeWithText("by Dec 15").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("rollover_edit_input_roll-1").assertDoesNotExist()
+
+        // Selecting Carry Over updates selection without expanding inline editor
+        composeTestRule.onNodeWithTag("rollover_choice_carry_roll-1").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("rollover_choice_carry_roll-1").assertIsSelected()
+        composeTestRule.onNodeWithTag("rollover_edit_input_roll-1").assertDoesNotExist()
+
+        // Selecting Edit & Carry expands inline editor with helper text and target date controls
+        composeTestRule.onNodeWithTag("rollover_choice_edit_roll-1").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("rollover_edit_input_roll-1").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Original entry stays preserved in archive.").assertIsDisplayed()
+
+        // Blank edited title displays validation error copy
+        composeTestRule.onNodeWithTag("rollover_edit_input_roll-1").performTextClearance()
+        composeTestRule.onNodeWithTag("rollover_edit_input_roll-1").performTextInput("   ")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Enter a task title to carry forward").assertIsDisplayed()
+
+        // Oversized input clamps to Task.MAX_TITLE_LENGTH
+        composeTestRule.onNodeWithTag("rollover_edit_input_roll-1").performTextClearance()
+        composeTestRule
+            .onNodeWithTag("rollover_edit_input_roll-1")
+            .performTextInput("z".repeat(Task.MAX_TITLE_LENGTH + 15))
+        composeTestRule.waitForIdle()
+        assertEquals(Task.MAX_TITLE_LENGTH, item.editedTitle.length)
+
+        // Date picker & clear date buttons invoke callbacks
+        composeTestRule.onNodeWithTag("rollover_edit_target_date_button_roll-1").performClick()
+        composeTestRule.onNodeWithTag("rollover_edit_clear_date_button_roll-1").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(1, datePickerOpens)
+        assertEquals(1, clearDateCalls)
+        composeTestRule.onNodeWithTag("rollover_edit_clear_date_button_roll-1").assertDoesNotExist()
+
+        // Switching to Mark done / Cross out collapses inline editor
+        composeTestRule.onNodeWithTag("rollover_choice_done_roll-1").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(RolloverChoice.MARK_DONE, item.selectedChoice)
+        composeTestRule.onNodeWithTag("rollover_edit_input_roll-1").assertDoesNotExist()
+
+        composeTestRule.onNodeWithTag("rollover_choice_cross_roll-1").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(RolloverChoice.CROSS_OUT, item.selectedChoice)
+    }
+
+    @Test
+    fun `omits past target date pill and carryover badge for fresh tasks`() {
+        val pastTask =
+            sampleTask(
+                id = "roll-past",
+                targetDate = LocalDate.of(2026, 11, 20),
+                carryoverCount = 0,
+            )
+
+        composeTestRule.setContent {
+            SeshatTheme {
+                RolloverTriageCard(
+                    item = RolloverTriageItem(task = pastTask),
+                    today = today,
+                    onSelectChoice = {},
+                    onEditedTitleChange = {},
+                    onOpenDatePicker = {},
+                    onClearTargetDate = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("rollover_history_badge_roll-past").assertDoesNotExist()
+        composeTestRule.onNodeWithText("by Nov 20").assertDoesNotExist()
+    }
+}

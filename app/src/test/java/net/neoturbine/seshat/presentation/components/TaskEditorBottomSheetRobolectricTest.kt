@@ -1,0 +1,177 @@
+package net.neoturbine.seshat.presentation.components
+
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
+import net.neoturbine.seshat.domain.model.Task
+import net.neoturbine.seshat.domain.model.TaskStatus
+import net.neoturbine.seshat.ui.theme.SeshatTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [36], qualifiers = "w411dp-h915dp-xxhdpi")
+class TaskEditorBottomSheetRobolectricTest {
+    @get:Rule
+    val composeTestRule = createAndroidComposeRule<ComponentActivity>()
+
+    private fun sampleTask(
+        id: String = "edit-1",
+        title: String = "Draft quarterly notes",
+        status: TaskStatus = TaskStatus.OPEN,
+        targetDate: LocalDate? = LocalDate.of(2026, 12, 5),
+    ) = Task(
+        id = id,
+        title = title,
+        status = status,
+        loggedDate = LocalDate.of(2026, 11, 18),
+        activeMonth = YearMonth.of(2026, 11),
+        targetDate = targetDate,
+        createdAt = Instant.parse("2026-11-18T10:00:00Z"),
+    )
+
+    @Test
+    fun `edits title clears date handles date picker dialog and validates blank save`() {
+        var savedTitle: String? = null
+        var savedDate: LocalDate? = LocalDate.of(2026, 1, 1)
+        var dismissCount = 0
+
+        composeTestRule.setContent {
+            SeshatTheme {
+                TaskEditorBottomSheet(
+                    task = sampleTask(),
+                    onDismiss = { dismissCount++ },
+                    onSave = { title, date ->
+                        savedTitle = title
+                        savedDate = date
+                    },
+                    onToggleCrossOut = {},
+                    onDelete = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("editor_sheet_title").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("editor_target_date_button").assertTextContains("by Dec 5, 2026")
+        composeTestRule.onNodeWithTag("editor_clear_date_button").assertIsDisplayed()
+
+        // Blank title disables Save
+        composeTestRule.onNodeWithTag("editor_title_input").performTextClearance()
+        composeTestRule.onNodeWithTag("editor_title_input").performTextInput("   ")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("editor_save_button").performScrollTo().assertIsNotEnabled()
+
+        // Valid title enables Save; open & cancel DatePicker keeps date, then clear removes date
+        composeTestRule.onNodeWithTag("editor_title_input").performTextClearance()
+        composeTestRule.onNodeWithTag("editor_title_input").performTextInput("Finalize quarterly notes")
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("editor_target_date_button").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("date_picker_cancel_button").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("editor_clear_date_button").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("editor_clear_date_button").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("editor_target_date_button").assertTextContains("Set target date")
+
+        composeTestRule
+            .onNodeWithTag("editor_save_button")
+            .performScrollTo()
+            .assertIsEnabled()
+            .performClick()
+        composeTestRule.waitForIdle()
+        assertEquals("Finalize quarterly notes", savedTitle)
+        assertNull(savedDate)
+
+        // Cancel triggers onDismiss
+        composeTestRule.onNodeWithTag("editor_cancel_button").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(1, dismissCount)
+    }
+
+    @Test
+    fun `invokes cross out restore and delete callbacks and renders crossed out label`() {
+        var crossOutCount = 0
+        var deleteCount = 0
+
+        composeTestRule.setContent {
+            SeshatTheme {
+                TaskEditorBottomSheet(
+                    task = sampleTask(status = TaskStatus.CROSSED_OUT, targetDate = null),
+                    onDismiss = {},
+                    onSave = { _, _ -> },
+                    onToggleCrossOut = { crossOutCount++ },
+                    onDelete = { deleteCount++ },
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("editor_clear_date_button").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Restore to open").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("editor_cross_out_button").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("editor_delete_button").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        assertEquals(1, crossOutCount)
+        assertEquals(1, deleteCount)
+    }
+
+    @Test
+    fun `clamps oversized editor titles to max length and confirms date picker selection`() {
+        var savedTitle: String? = null
+        var savedDate: LocalDate? = null
+
+        composeTestRule.setContent {
+            SeshatTheme {
+                TaskEditorBottomSheet(
+                    task = sampleTask(title = "Short", targetDate = LocalDate.of(2026, 12, 12)),
+                    onDismiss = {},
+                    onSave = { title, date ->
+                        savedTitle = title
+                        savedDate = date
+                    },
+                    onToggleCrossOut = {},
+                    onDelete = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Confirm existing selected date via DatePickerDialog
+        composeTestRule.onNodeWithTag("editor_target_date_button").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("date_picker_confirm_button").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("editor_title_input").performTextClearance()
+        composeTestRule.onNodeWithTag("editor_title_input").performTextInput("x".repeat(Task.MAX_TITLE_LENGTH + 25))
+        composeTestRule.onNodeWithTag("editor_save_button").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        assertEquals(Task.MAX_TITLE_LENGTH, savedTitle?.length)
+        assertEquals(LocalDate.of(2026, 12, 12), savedDate)
+    }
+}

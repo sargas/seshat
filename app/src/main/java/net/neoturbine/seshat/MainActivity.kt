@@ -35,8 +35,9 @@ import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import net.neoturbine.seshat.app.AccountDeletionOutcome
-import net.neoturbine.seshat.app.GoogleCredentialAuthController
+import net.neoturbine.seshat.app.DefaultSeshatAuthActions
 import net.neoturbine.seshat.app.SeshatApplication
+import net.neoturbine.seshat.app.SeshatAuthActions
 import net.neoturbine.seshat.app.SeshatContainer
 import net.neoturbine.seshat.domain.model.DisplayPreferences
 import net.neoturbine.seshat.domain.model.ThemePreference
@@ -52,7 +53,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        val container = (application as SeshatApplication).container
+        val app = application as SeshatApplication
+        val container = app.container
+        val authActions = app.authActions
         var isPreferencesGateOpen = false
         val hasTimedOut = mutableStateOf(false)
         installPreferencesPreDrawGate { isPreferencesGateOpen }
@@ -100,6 +103,7 @@ class MainActivity : ComponentActivity() {
                 SeshatAuthenticatedRoot(
                     activity = this@MainActivity,
                     container = container,
+                    authActions = authActions,
                 )
             }
         }
@@ -146,15 +150,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private companion object {
+    internal companion object {
         const val PRE_DRAW_TIMEOUT_MILLIS = 500L
     }
 }
 
 @Composable
-private fun SeshatAuthenticatedRoot(
+internal fun SeshatAuthenticatedRoot(
     activity: Activity,
     container: SeshatContainer,
+    authActions: SeshatAuthActions = DefaultSeshatAuthActions,
 ) {
     val signedInAccount by container.authSessionRepository
         .observeSignedInAccount()
@@ -178,7 +183,7 @@ private fun SeshatAuthenticatedRoot(
                 isInitialAuthState = false
                 if (account == null && !hasAttemptedAutoSignIn) {
                     try {
-                        GoogleCredentialAuthController.attemptAutoSignIn(
+                        authActions.attemptAutoSignIn(
                             context = activity,
                             suppressionStore = container.silentSignInSuppressionStore,
                         )
@@ -200,11 +205,11 @@ private fun SeshatAuthenticatedRoot(
         }
 
         account == null -> {
-            SeshatUnauthenticatedRoot(activity, container)
+            SeshatUnauthenticatedRoot(activity, container, authActions)
         }
 
         else -> {
-            SeshatSignedInRoot(activity, container, account.uid)
+            SeshatSignedInRoot(activity, container, account.uid, authActions)
         }
     }
 }
@@ -213,6 +218,7 @@ private fun SeshatAuthenticatedRoot(
 private fun SeshatUnauthenticatedRoot(
     activity: Activity,
     container: SeshatContainer,
+    authActions: SeshatAuthActions,
 ) {
     val coroutineScope = rememberCoroutineScope()
     val showAccountDeletedBanner by container.accountDeletedConfirmation.collectAsStateWithLifecycle()
@@ -235,7 +241,7 @@ private fun SeshatUnauthenticatedRoot(
                 authErrorMessage = null
                 container.dismissAccountDeletedConfirmation()
                 coroutineScope.launch {
-                    GoogleCredentialAuthController.signInInteractively(
+                    authActions.signInInteractively(
                         activity = activity,
                         suppressionStore = container.silentSignInSuppressionStore,
                         onSuccess = {
@@ -263,6 +269,7 @@ private fun SeshatSignedInRoot(
     activity: Activity,
     container: SeshatContainer,
     userId: String,
+    authActions: SeshatAuthActions,
 ) {
     // Keep authenticated ViewModels and Firestore listeners scoped to this user.
     key(userId) {
@@ -293,6 +300,7 @@ private fun SeshatSignedInRoot(
                         activity = activity,
                         container = container,
                         userScope = userScope,
+                        authActions = authActions,
                     )
                 },
                 accountDeletionState = accountDeletionState,
@@ -301,6 +309,7 @@ private fun SeshatSignedInRoot(
                         activity = activity,
                         container = container,
                         userScope = userScope,
+                        authActions = authActions,
                     )
                 },
                 onDismissDeleteAccountError = userScope::dismissAccountDeletionError,
@@ -313,12 +322,13 @@ private fun launchSignOut(
     activity: Activity,
     container: SeshatContainer,
     userScope: SeshatContainer.UserSessionScope,
+    authActions: SeshatAuthActions,
 ) {
     if (!userScope.signOutGuard.tryStart()) return
     val appContext = activity.applicationContext
     userScope.sessionCoroutineScope.launch {
         try {
-            GoogleCredentialAuthController.signOut(
+            authActions.signOut(
                 context = appContext,
                 suppressionStore = container.silentSignInSuppressionStore,
             )
@@ -334,13 +344,14 @@ private fun launchAccountDeletion(
     activity: Activity,
     container: SeshatContainer,
     userScope: SeshatContainer.UserSessionScope,
+    authActions: SeshatAuthActions,
 ) {
     if (!userScope.signOutGuard.tryStart()) return
     userScope.updateAccountDeletionState(AccountDeletionUiState(isDeleting = true))
     userScope.sessionCoroutineScope.launch {
         val outcome =
             try {
-                GoogleCredentialAuthController.deleteAccount(
+                authActions.deleteAccount(
                     activity = activity,
                     taskRepository = userScope.taskRepository,
                     isOffline = container.connectivityRepository::isCurrentlyOffline,

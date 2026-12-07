@@ -29,6 +29,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -141,7 +142,7 @@ internal fun CarryoverPill(
     Surface(
         shape = RoundedCornerShape(6.dp),
         color = if (isResolved) extendedColors.resolvedContainer else colorScheme.surfaceContainerLow,
-        modifier = modifier.semantics(mergeDescendants = true) { contentDescription = carryoverDescription },
+        modifier = modifier.semantics { contentDescription = carryoverDescription },
     ) {
         Text(
             text = label,
@@ -152,7 +153,7 @@ internal fun CarryoverPill(
                 } else {
                     colorScheme.onSurfaceVariant
                 },
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp).clearAndSetSemantics {},
         )
     }
 }

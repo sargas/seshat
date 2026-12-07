@@ -335,4 +335,54 @@ class ArchiveViewModelTest {
             assertNull(viewModel.uiState.value.selectedMonthDetail)
             assertFalse(viewModel.uiState.value.isLoadingDetail)
         }
+
+    @Test
+    fun `metadata stream error surfaces hasListLoadError and recovers on RetryLoad`() =
+        runTest {
+            val nov = YearMonth.of(2026, 11)
+            val dec = YearMonth.of(2026, 12)
+            val repo =
+                FakeTaskRepository(
+                    initialMonth = dec,
+                    initialTasks =
+                        listOf(
+                            Task(
+                                id = "nov-1",
+                                title = "Archived November task",
+                                status = TaskStatus.DONE,
+                                loggedDate = LocalDate.of(2026, 11, 10),
+                                activeMonth = nov,
+                                createdAt = Instant.ofEpochMilli(100L),
+                            ),
+                        ),
+                ).apply {
+                    failNextMetaStream = true
+                }
+            val viewModel =
+                ArchiveViewModel(
+                    taskRepository = repo,
+                    buildArchiveUseCase = BuildArchiveUseCase(),
+                    clockProvider = FakeClockProvider(LocalDate.of(2026, 12, 3)),
+                    dispatcherProvider =
+                        object : DispatcherProvider {
+                            override val default: CoroutineDispatcher = testDispatcher
+                        },
+                )
+
+            backgroundScope.launch { viewModel.uiState.collect {} }
+            advanceUntilIdle()
+
+            assertTrue(viewModel.uiState.value.hasListLoadError)
+            assertFalse(viewModel.uiState.value.isLoadingList)
+
+            viewModel.onIntent(ArchiveIntent.RetryLoad)
+            advanceUntilIdle()
+
+            assertFalse(viewModel.uiState.value.hasListLoadError)
+            assertEquals(
+                listOf(nov),
+                viewModel.uiState.value.closedMonths
+                    .map { it.yearMonth },
+            )
+        }
 }

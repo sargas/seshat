@@ -1,0 +1,253 @@
+package net.neoturbine.seshat
+
+import android.app.Activity
+import android.content.Context
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
+import net.neoturbine.seshat.app.AccountDeletionOutcome
+import net.neoturbine.seshat.app.SeshatApplication
+import net.neoturbine.seshat.app.SeshatAuthActions
+import net.neoturbine.seshat.app.SeshatContainer
+import net.neoturbine.seshat.app.SeshatContainerOverrides
+import net.neoturbine.seshat.data.repository.SilentSignInSuppressionStore
+import net.neoturbine.seshat.domain.model.DisplayPreferences
+import net.neoturbine.seshat.domain.model.ThemePreference
+import net.neoturbine.seshat.domain.model.UserAccount
+import net.neoturbine.seshat.domain.port.AuthSessionRepository
+import net.neoturbine.seshat.domain.port.ConnectivityRepository
+import net.neoturbine.seshat.domain.port.JournalPreferencesRepository
+import net.neoturbine.seshat.domain.port.TaskRepository
+import net.neoturbine.seshat.testutil.FakeQuickCaptureDraftRepository
+import net.neoturbine.seshat.testutil.FakeRolloverDraftRepository
+import net.neoturbine.seshat.testutil.FakeTaskRepository
+import net.neoturbine.seshat.ui.theme.SeshatTheme
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.time.YearMonth
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [36], qualifiers = "w411dp-h915dp-xxhdpi")
+class MainActivityRobolectricTest {
+    @get:Rule
+    val composeTestRule = createAndroidComposeRule<ComponentActivity>()
+
+    @Test
+    fun `SeshatAuthenticatedRoot handles auto sign-in interactive error account switch and sign-out cleanup`() {
+        val app = ApplicationProvider.getApplicationContext<SeshatApplication>()
+        val prefsFlow = MutableStateFlow(DisplayPreferences())
+        val authFlow = MutableStateFlow<UserAccount?>(null)
+        val clearPersistenceCalls = mutableListOf<Int>()
+        val cleanupGate = CompletableDeferred<Unit>()
+        var blockNextCleanup = false
+
+        val container =
+            createTestContainer(
+                app = app,
+                prefsFlow = prefsFlow,
+                authFlow = authFlow,
+                onClearPersistence = {
+                    if (blockNextCleanup) {
+                        blockNextCleanup = false
+                        cleanupGate.await()
+                    }
+                    clearPersistenceCalls += 1
+                },
+            )
+
+        val autoSignInGate = CompletableDeferred<Boolean>()
+        var autoSignInCalls = 0
+        var failInteractiveOnce = true
+
+        val authActions =
+            fakeAuthActions(
+                onAttemptAutoSignIn = {
+                    autoSignInCalls++
+                    autoSignInGate.await()
+                },
+                onSignInInteractively = { onSuccess, onError ->
+                    if (failInteractiveOnce) {
+                        failInteractiveOnce = false
+                        onError("Could not sign in with Google. Please try again.")
+                    } else {
+                        authFlow.value =
+                            UserAccount(
+                                uid = "alice_uid_123",
+                                displayName = "Example Alice",
+                                email = "alice@example.com",
+                            )
+                        onSuccess()
+                    }
+                },
+            )
+
+        try {
+            composeTestRule.mainClock.autoAdvance = false
+            composeTestRule.setContent {
+                SeshatTheme {
+                    SeshatAuthenticatedRoot(
+                        activity = composeTestRule.activity,
+                        container = container,
+                        authActions = authActions,
+                    )
+                }
+            }
+            composeTestRule.mainClock.advanceTimeBy(100L)
+
+            // 1. Shows AuthCheckingScreen while initial silent auto sign-in is in flight
+            composeTestRule.onNodeWithTag("auth_checking_screen").assertIsDisplayed()
+            assertEquals(1, autoSignInCalls)
+
+            // Complete auto sign-in with no account -> transitions to AuthScreen
+            autoSignInGate.complete(false)
+            composeTestRule.mainClock.autoAdvance = true
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("auth_screen").assertIsDisplayed()
+
+            // 2. Interactive sign-in error surfaces banner and dismisses cleanly
+            composeTestRule.onNodeWithTag("auth_google_sign_in_button").performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("auth_error_banner").assertIsDisplayed()
+            composeTestRule.onNodeWithText("Dismiss").performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("auth_error_banner").assertDoesNotExist()
+
+            // 3. Interactive sign-in success mounts SeshatApp scoped to Alice
+            composeTestRule.onNodeWithTag("auth_google_sign_in_button").performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("feed_screen").assertIsDisplayed()
+            assertEquals("alice_uid_123", container.activeSessionUserId)
+
+            // 4. Switching accounts (Alice -> Bob) tears down Alice's session and mounts Bob
+            authFlow.value =
+                UserAccount(
+                    uid = "bob_uid_456",
+                    displayName = "Example Bob",
+                    email = "bob@example.com",
+                )
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("feed_screen").assertIsDisplayed()
+            assertEquals("bob_uid_456", container.activeSessionUserId)
+            assertEquals(0, clearPersistenceCalls.size)
+
+            // 5. Signing out shows AuthCheckingScreen during async cleanup, then AuthScreen without re-running auto sign-in
+            composeTestRule.mainClock.autoAdvance = false
+            blockNextCleanup = true
+            container.markAccountDeleted()
+            composeTestRule.runOnUiThread {
+                authFlow.value = null
+            }
+            composeTestRule.mainClock.advanceTimeBy(100L)
+            composeTestRule.onNodeWithTag("auth_checking_screen").assertIsDisplayed()
+
+            cleanupGate.complete(Unit)
+            composeTestRule.mainClock.autoAdvance = true
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("auth_screen").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("auth_status_banner").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("auth_status_dismiss_button").performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("auth_status_banner").assertDoesNotExist()
+            assertEquals(1, autoSignInCalls)
+            assertEquals(1, clearPersistenceCalls.size)
+        } finally {
+            autoSignInGate.complete(false)
+            cleanupGate.complete(Unit)
+        }
+    }
+
+    private fun createTestContainer(
+        app: SeshatApplication,
+        prefsFlow: Flow<DisplayPreferences>,
+        authFlow: MutableStateFlow<UserAccount?>,
+        onClearPersistence: suspend () -> Unit = {},
+    ): SeshatContainer =
+        SeshatContainer(
+            context = app,
+            overrides =
+                SeshatContainerOverrides(
+                    preferencesRepository =
+                        object : JournalPreferencesRepository {
+                            override fun observeDisplayPreferences(): Flow<DisplayPreferences> = prefsFlow
+
+                            override suspend fun setThemePreference(preference: ThemePreference) = Unit
+
+                            override suspend fun setDynamicColor(enabled: Boolean) = Unit
+                        },
+                    silentSignInSuppressionStore =
+                        object : SilentSignInSuppressionStore {
+                            private var suppressed = false
+
+                            override suspend fun isSilentSignInSuppressed(): Boolean = suppressed
+
+                            override suspend fun setSilentSignInSuppressed(suppressed: Boolean) {
+                                this.suppressed = suppressed
+                            }
+                        },
+                    authSessionRepository =
+                        object : AuthSessionRepository {
+                            override fun observeSignedInAccount(): Flow<UserAccount?> = authFlow
+
+                            override fun currentAccount(): UserAccount? = authFlow.value
+                        },
+                    connectivityRepository =
+                        object : ConnectivityRepository {
+                            override fun observeIsOffline(): Flow<Boolean> = flowOf(false)
+
+                            override fun isCurrentlyOffline(): Boolean = false
+                        },
+                    taskRepositoryFactory = { FakeTaskRepository(YearMonth.of(2026, 11)) },
+                    rolloverDraftRepositoryFactory = { FakeRolloverDraftRepository() },
+                    quickCaptureDraftRepositoryFactory = { FakeQuickCaptureDraftRepository() },
+                    clearFirestorePersistence = onClearPersistence,
+                ),
+        )
+
+    private fun fakeAuthActions(
+        onAttemptAutoSignIn: suspend () -> Boolean = { false },
+        onSignInInteractively: suspend (onSuccess: () -> Unit, onError: (String) -> Unit) -> Unit = { _, _ -> },
+    ): SeshatAuthActions =
+        object : SeshatAuthActions {
+            override suspend fun attemptAutoSignIn(
+                context: Context,
+                suppressionStore: SilentSignInSuppressionStore,
+            ): Boolean = onAttemptAutoSignIn()
+
+            override suspend fun signInInteractively(
+                activity: Activity,
+                suppressionStore: SilentSignInSuppressionStore,
+                onSuccess: () -> Unit,
+                onCancelled: () -> Unit,
+                onError: (String) -> Unit,
+            ) {
+                onSignInInteractively(onSuccess, onError)
+            }
+
+            override suspend fun signOut(
+                context: Context,
+                suppressionStore: SilentSignInSuppressionStore,
+            ) = Unit
+
+            override suspend fun deleteAccount(
+                activity: Activity,
+                taskRepository: TaskRepository,
+                isOffline: () -> Boolean,
+                suppressionStore: SilentSignInSuppressionStore,
+                onAccountDeleted: () -> Unit,
+            ): AccountDeletionOutcome = AccountDeletionOutcome.SUCCESS
+        }
+}

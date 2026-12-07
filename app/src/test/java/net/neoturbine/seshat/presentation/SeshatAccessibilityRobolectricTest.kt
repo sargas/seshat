@@ -138,8 +138,9 @@ class SeshatAccessibilityRobolectricTest {
     // =========================================================================
 
     @Test
-    fun `task row exposes role checkbox only when toggleable plus state description and custom actions`() {
+    fun `task row consolidates to one TalkBack stop with toggleable checkbox and custom actions`() {
         var toggledId: String? = null
+        var editedId: String? = null
         var crossedOutId: String? = null
         var deletedId: String? = null
 
@@ -156,7 +157,7 @@ class SeshatAccessibilityRobolectricTest {
                             task = task,
                             today = sampleToday,
                             onToggleComplete = { toggledId = task.id },
-                            onEditClick = {},
+                            onEditClick = { editedId = task.id },
                             onToggleCrossOut = { crossedOutId = task.id },
                             onDelete = { deletedId = task.id },
                         )
@@ -166,51 +167,58 @@ class SeshatAccessibilityRobolectricTest {
         }
         composeTestRule.waitForIdle()
 
-        // OPEN task -> Role.Checkbox, ToggleableState.Off, stateDescription = "Open"
-        composeTestRule
-            .onNodeWithTag("task_glyph_t-open")
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox))
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.Off))
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Open"))
-            .assertTouchTargetAtLeast48dp()
+        // Each TaskRow is consolidated into a single TalkBack focus stop (no separate glyph/menu nodes in merged tree)
+        listOf("t-open", "t-done", "t-crossed").forEach { id ->
+            val rowNode = composeTestRule.onNodeWithTag("task_row_$id").fetchSemanticsNode()
+            assertTrue("Expected TaskRow $id to consolidate to 1 TalkBack stop", rowNode.children.isEmpty())
+            composeTestRule.onNodeWithTag("task_glyph_$id").assertDoesNotExist()
+            composeTestRule.onNodeWithTag("task_menu_$id").assertDoesNotExist()
+            composeTestRule.onNodeWithTag("task_glyph_$id", useUnmergedTree = true).assertTouchTargetAtLeast48dp()
+            composeTestRule.onNodeWithTag("task_menu_$id", useUnmergedTree = true).assertTouchTargetAtLeast48dp()
+        }
 
-        // DONE task -> Role.Checkbox, ToggleableState.On, stateDescription = "Completed"
-        composeTestRule
-            .onNodeWithTag("task_glyph_t-done")
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox))
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.On))
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Completed"))
-            .assertTouchTargetAtLeast48dp()
-
-        // CROSSED_OUT task -> Role.Button (NOT Checkbox), no ToggleableState, stateDescription = "Crossed out"
-        val crossedGlyphConfig = composeTestRule.onNodeWithTag("task_glyph_t-crossed").fetchSemanticsNode().config
-        assertEquals(Role.Button, crossedGlyphConfig[SemanticsProperties.Role])
-        assertFalse(SemanticsProperties.ToggleableState in crossedGlyphConfig)
-        assertEquals("Crossed out", crossedGlyphConfig[SemanticsProperties.StateDescription])
-
-        // Overflow menu button >= 48dp
-        composeTestRule.onNodeWithTag("task_menu_t-open").assertTouchTargetAtLeast48dp()
-
-        // CustomAccessibilityActions on TaskRow invoke callbacks cleanly
-        val openRowActions =
+        // OPEN task -> Role.Checkbox, ToggleableState.Off, stateDescription = "Open", TalkBack click toggles completion
+        val openRowNode =
             composeTestRule
                 .onNodeWithTag("task_row_t-open")
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox))
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.Off))
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Open"))
                 .fetchSemanticsNode()
-                .config[SemanticsActions.CustomActions]
-        assertEquals(listOf("Mark done", "Cross out", "Delete"), openRowActions.map { it.label })
-        assertTrue(openRowActions[0].action())
+        val openClick = openRowNode.config[SemanticsActions.OnClick]
+        assertEquals("Mark done", openClick.label)
+        assertTrue(openClick.action?.invoke() == true)
         assertEquals("t-open", toggledId)
+
+        // DONE task -> Role.Checkbox, ToggleableState.On, stateDescription = "Completed", TalkBack click reopens
+        val doneRowNode =
+            composeTestRule
+                .onNodeWithTag("task_row_t-done")
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox))
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.On))
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Completed"))
+                .fetchSemanticsNode()
+        assertEquals("Reopen", doneRowNode.config[SemanticsActions.OnClick].label)
+
+        // CROSSED_OUT task -> Role.Button (NOT Checkbox), no ToggleableState, TalkBack click edits
+        val crossedRowConfig = composeTestRule.onNodeWithTag("task_row_t-crossed").fetchSemanticsNode().config
+        assertEquals(Role.Button, crossedRowConfig[SemanticsProperties.Role])
+        assertFalse(SemanticsProperties.ToggleableState in crossedRowConfig)
+        assertEquals("Crossed out", crossedRowConfig[SemanticsProperties.StateDescription])
+        assertEquals("Edit", crossedRowConfig[SemanticsActions.OnClick].label)
+
+        // CustomAccessibilityActions on OPEN TaskRow expose Edit, Cross out, Delete
+        val openRowActions = openRowNode.config[SemanticsActions.CustomActions]
+        assertEquals(listOf("Edit", "Cross out", "Delete"), openRowActions.map { it.label })
+        assertTrue(openRowActions[0].action())
+        assertEquals("t-open", editedId)
         assertTrue(openRowActions[1].action())
         assertEquals("t-open", crossedOutId)
         assertTrue(openRowActions[2].action())
         assertEquals("t-open", deletedId)
 
-        // Crossed-out row omits Mark done/Reopen custom action and offers Restore to open + Delete
-        val crossedRowActions =
-            composeTestRule
-                .onNodeWithTag("task_row_t-crossed")
-                .fetchSemanticsNode()
-                .config[SemanticsActions.CustomActions]
+        // Crossed-out row exposes Restore to open + Delete (Edit is already the primary double-tap action)
+        val crossedRowActions = crossedRowConfig[SemanticsActions.CustomActions]
         assertEquals(listOf("Restore to open", "Delete"), crossedRowActions.map { it.label })
 
         composeTestRule.onRoot().tryPerformAccessibilityChecks()

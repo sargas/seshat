@@ -3,7 +3,9 @@ package net.neoturbine.seshat.presentation.components
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,16 +15,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -37,8 +41,8 @@ import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -76,30 +80,39 @@ fun TaskRow(
     val isToggleable = task.status.isToggleable()
     val isCrossedOut = task.status == TaskStatus.CROSSED_OUT
     val rowCustomActions =
-        remember(isToggleable, labels, onToggleComplete, onToggleCrossOut, onDelete) {
-            taskRowCustomActions(isToggleable, labels, onToggleComplete, onToggleCrossOut, onDelete)
+        remember(isToggleable, labels, onEditClick, onToggleCrossOut, onDelete) {
+            taskRowCustomActions(isToggleable, labels, onEditClick, onToggleCrossOut, onDelete)
         }
 
     Row(
         modifier =
             modifier
                 .fillMaxWidth()
-                .combinedClickable(
+                .semantics(mergeDescendants = true) {
+                    stateDescription = labels.taskStateDescription
+                    if (isToggleable) {
+                        role = Role.Checkbox
+                        toggleableState =
+                            if (task.status == TaskStatus.DONE) ToggleableState.On else ToggleableState.Off
+                        onClick(label = labels.toggleActionLabel) {
+                            onToggleComplete()
+                            true
+                        }
+                    } else {
+                        role = Role.Button
+                    }
+                    customActions = rowCustomActions
+                }.combinedClickable(
                     onClickLabel = labels.editActionLabel,
                     onClick = onEditClick,
                     onLongClickLabel = labels.moreOptionsLabel,
                     onLongClick = { menuExpanded = true },
-                ).semantics {
-                    stateDescription = labels.taskStateDescription
-                    customActions = rowCustomActions
-                }.padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 2.dp)
+                ).padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 2.dp)
                 .testTag("task_row_${task.id}"),
         verticalAlignment = Alignment.Top,
     ) {
         TaskGlyphButton(
             task = task,
-            isToggleable = isToggleable,
-            labels = labels,
             inkColor = inkColor,
             onToggleComplete = onToggleComplete,
             onShowMenu = { menuExpanded = true },
@@ -123,7 +136,6 @@ fun TaskRow(
 }
 
 private data class TaskRowAccessibilityLabels(
-    val glyphContentDescription: String,
     val taskStateDescription: String,
     val editActionLabel: String,
     val moreOptionsLabel: String,
@@ -136,12 +148,6 @@ private data class TaskRowAccessibilityLabels(
 private fun taskRowAccessibilityLabels(task: Task): TaskRowAccessibilityLabels {
     val isCrossedOut = task.status == TaskStatus.CROSSED_OUT
     return TaskRowAccessibilityLabels(
-        glyphContentDescription =
-            when (task.status) {
-                TaskStatus.OPEN -> stringResource(R.string.task_mark_done_cd, task.title)
-                TaskStatus.DONE -> stringResource(R.string.task_reopen_cd, task.title)
-                TaskStatus.CROSSED_OUT, TaskStatus.MIGRATED -> stringResource(R.string.task_crossed_out_cd, task.title)
-            },
         taskStateDescription =
             when (task.status) {
                 TaskStatus.OPEN -> stringResource(R.string.task_state_open)
@@ -167,15 +173,15 @@ private fun TaskStatus.isToggleable(): Boolean = this == TaskStatus.OPEN || this
 private fun taskRowCustomActions(
     isToggleable: Boolean,
     labels: TaskRowAccessibilityLabels,
-    onToggleComplete: () -> Unit,
+    onEditClick: () -> Unit,
     onToggleCrossOut: () -> Unit,
     onDelete: () -> Unit,
 ): List<CustomAccessibilityAction> =
     buildList {
         if (isToggleable) {
             add(
-                CustomAccessibilityAction(label = labels.toggleActionLabel) {
-                    onToggleComplete()
+                CustomAccessibilityAction(label = labels.editActionLabel) {
+                    onEditClick()
                     true
                 },
             )
@@ -197,36 +203,50 @@ private fun taskRowCustomActions(
 @Composable
 private fun TaskGlyphButton(
     task: Task,
-    isToggleable: Boolean,
-    labels: TaskRowAccessibilityLabels,
     inkColor: androidx.compose.ui.graphics.Color,
     onToggleComplete: () -> Unit,
     onShowMenu: () -> Unit,
 ) {
-    IconButton(
+    TouchOnlyIconTarget(
         onClick = {
             if (task.status == TaskStatus.CROSSED_OUT) onShowMenu() else onToggleComplete()
         },
-        modifier =
-            Modifier
-                .minimumInteractiveComponentSize()
-                .semantics {
-                    contentDescription = labels.glyphContentDescription
-                    stateDescription = labels.taskStateDescription
-                    if (isToggleable) {
-                        role = Role.Checkbox
-                        toggleableState =
-                            if (task.status == TaskStatus.DONE) ToggleableState.On else ToggleableState.Off
-                    } else {
-                        role = Role.Button
-                    }
-                }.testTag("task_glyph_${task.id}"),
+        modifier = Modifier.testTag("task_glyph_${task.id}"),
     ) {
         TaskBulletGlyph(
             status = task.status,
             color = inkColor,
             modifier = Modifier.clearAndSetSemantics {},
         )
+    }
+}
+
+@Composable
+private fun TouchOnlyIconTarget(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    Box(
+        modifier = modifier.clearAndSetSemantics {},
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier =
+                Modifier
+                    .minimumInteractiveComponentSize()
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .clickable(
+                        interactionSource = interactionSource,
+                        indication = ripple(bounded = false, radius = 20.dp),
+                        onClick = onClick,
+                    ),
+            contentAlignment = Alignment.Center,
+        ) {
+            content()
+        }
     }
 }
 
@@ -315,13 +335,13 @@ private fun TaskMenuButton(
     onClick: () -> Unit,
 ) {
     val extendedColors = SeshatThemeTokens.extendedColors
-    IconButton(
+    TouchOnlyIconTarget(
         onClick = onClick,
-        modifier = Modifier.minimumInteractiveComponentSize().testTag("task_menu_${task.id}"),
+        modifier = Modifier.testTag("task_menu_${task.id}"),
     ) {
         Icon(
             imageVector = Icons.Outlined.MoreVert,
-            contentDescription = stringResource(R.string.task_more_actions_cd, task.title),
+            contentDescription = null,
             tint = if (task.isOpen) extendedColors.mutedActionIcon else extendedColors.resolvedInk,
             modifier = Modifier.size(18.dp),
         )

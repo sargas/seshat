@@ -19,9 +19,11 @@ import net.neoturbine.seshat.domain.port.JournalPreferencesRepository
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.IOException
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SettingsViewModelTest {
@@ -86,16 +88,62 @@ class SettingsViewModelTest {
             assertFalse(viewModel.uiState.value.isOffline)
         }
 
+    @Test
+    fun `swallows preference write IO exceptions cleanly and tracks account sign-out or null optional repos`() =
+        runTest {
+            val prefs = FakeSettingsPrefsRepo().apply { failWrites = true }
+            val sampleAccount =
+                UserAccount(
+                    uid = "uid-123",
+                    displayName = "Example User",
+                    email = "example@example.com",
+                )
+            val authRepo = FakeAuthSessionRepo(sampleAccount)
+
+            val viewModel =
+                SettingsViewModel(
+                    preferencesRepository = prefs,
+                    authSessionRepository = authRepo,
+                    connectivityRepository = null,
+                )
+
+            backgroundScope.launch { viewModel.uiState.collect {} }
+            advanceUntilIdle()
+
+            // Failing writes do not crash and leave existing preferences intact
+            viewModel.onIntent(SettingsIntent.SelectThemePreference(ThemePreference.DARK))
+            viewModel.onIntent(SettingsIntent.SetDynamicColor(true))
+            advanceUntilIdle()
+            assertEquals(ThemePreference.SYSTEM, viewModel.uiState.value.displayPreferences.themePreference)
+            assertFalse(viewModel.uiState.value.displayPreferences.dynamicColor)
+            assertFalse(viewModel.uiState.value.isOffline)
+
+            // Account sign-out updates UI state cleanly
+            authRepo.setAccount(null)
+            advanceUntilIdle()
+            assertNull(viewModel.uiState.value.userAccount)
+
+            // Null auth & connectivity repositories default safely
+            val minimalVm = SettingsViewModel(preferencesRepository = prefs)
+            backgroundScope.launch { minimalVm.uiState.collect {} }
+            advanceUntilIdle()
+            assertNull(minimalVm.uiState.value.userAccount)
+            assertFalse(minimalVm.uiState.value.isOffline)
+        }
+
     private class FakeSettingsPrefsRepo : JournalPreferencesRepository {
         private val displayFlow = MutableStateFlow(DisplayPreferences())
+        var failWrites: Boolean = false
 
         override fun observeDisplayPreferences(): Flow<DisplayPreferences> = displayFlow
 
         override suspend fun setThemePreference(preference: ThemePreference) {
+            if (failWrites) throw IOException("Simulated preference write error")
             displayFlow.value = displayFlow.value.copy(themePreference = preference)
         }
 
         override suspend fun setDynamicColor(enabled: Boolean) {
+            if (failWrites) throw IOException("Simulated preference write error")
             displayFlow.value = displayFlow.value.copy(dynamicColor = enabled)
         }
     }
@@ -108,6 +156,10 @@ class SettingsViewModelTest {
         override fun observeSignedInAccount(): Flow<UserAccount?> = accountFlow
 
         override fun currentAccount(): UserAccount? = accountFlow.value
+
+        fun setAccount(account: UserAccount?) {
+            accountFlow.value = account
+        }
     }
 
     private class FakeConnectivityRepo(

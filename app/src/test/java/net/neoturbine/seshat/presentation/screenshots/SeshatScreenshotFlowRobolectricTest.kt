@@ -243,7 +243,7 @@ class SeshatScreenshotFlowRobolectricTest {
         quickCapture("Buy pour-over filters") // task-5 (Oct 16)
 
         // Complete task-5 and capture while Undo snackbar is visible
-        composeTestRule.onNodeWithTag("task_glyph_task-5").performClick()
+        composeTestRule.onNodeWithTag("task_glyph_task-5", useUnmergedTree = true).performClick()
         composeTestRule.waitForIdle()
         snap(
             section = sectionActive,
@@ -305,7 +305,7 @@ class SeshatScreenshotFlowRobolectricTest {
         // Open row context menu on task-3 and capture it before crossing out
         composeTestRule.onNodeWithTag("feed_list").performScrollToKey("feed_task_task-3")
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("task_menu_task-3").performClick()
+        composeTestRule.onNodeWithTag("task_menu_task-3", useUnmergedTree = true).performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("menu_cross_out_task-3").assertIsDisplayed()
         snap(
@@ -579,7 +579,7 @@ class SeshatScreenshotFlowRobolectricTest {
                 .id
         composeTestRule.onNodeWithTag("feed_list").performScrollToKey("feed_spread_$dentistCarriedId")
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("task_glyph_$dentistCarriedId").performClick()
+        composeTestRule.onNodeWithTag("task_glyph_$dentistCarriedId", useUnmergedTree = true).performClick()
         composeTestRule.waitForIdle()
         dismissTransientSnackbars()
 
@@ -680,7 +680,7 @@ class SeshatScreenshotFlowRobolectricTest {
                     },
                 )
             composeTestRule.waitForIdle()
-            composeTestRule.onNodeWithTag("task_glyph_$taskId").performClick()
+            composeTestRule.onNodeWithTag("task_glyph_$taskId", useUnmergedTree = true).performClick()
             composeTestRule.waitForIdle()
             dismissTransientSnackbars()
         }

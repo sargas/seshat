@@ -208,6 +208,7 @@ class SeshatResilienceRobolectricTest {
     }
 
     @Test
+    @Config(qualifiers = "w411dp-h915dp")
     fun `rapid multi-tap snackbar replacement shows latest snackbar and dismisses on navigation`() {
         val nov = YearMonth.of(2026, 11)
         val harness =
@@ -247,11 +248,11 @@ class SeshatResilienceRobolectricTest {
 
         // Rapid multi-tap toggling while snackbar duration is active
         composeTestRule.mainClock.autoAdvance = false
-        composeTestRule.onNodeWithTag("task_glyph_task-1").performClick()
+        composeTestRule.onNodeWithTag("task_glyph_task-1", useUnmergedTree = true).performClick()
         composeTestRule.mainClock.advanceTimeBy(50L)
-        composeTestRule.onNodeWithTag("task_glyph_task-2").performClick()
+        composeTestRule.onNodeWithTag("task_glyph_task-2", useUnmergedTree = true).performClick()
         composeTestRule.mainClock.advanceTimeBy(50L)
-        composeTestRule.onNodeWithTag("task_glyph_task-1").performClick()
+        composeTestRule.onNodeWithTag("task_glyph_task-1", useUnmergedTree = true).performClick()
         composeTestRule.mainClock.advanceTimeBy(150L)
 
         // Latest snackbar ("Task reopened") replaces prior snackbars; Undo reverts only task-1 back to DONE
@@ -271,7 +272,7 @@ class SeshatResilienceRobolectricTest {
         )
 
         // Trigger another snackbar, then navigate to Daily Reflection -> snackbar dismisses immediately
-        composeTestRule.onNodeWithTag("task_glyph_task-2").performClick()
+        composeTestRule.onNodeWithTag("task_glyph_task-2", useUnmergedTree = true).performClick()
         composeTestRule.mainClock.advanceTimeBy(100L)
         composeTestRule.onNodeWithText("Task reopened").assertIsDisplayed()
 
