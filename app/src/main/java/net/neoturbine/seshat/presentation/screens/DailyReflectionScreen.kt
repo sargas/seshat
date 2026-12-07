@@ -53,7 +53,7 @@ fun DailyReflectionScreen(
     val locale = LocalLocale.current.platformLocale
     val monthTitle =
         remember(uiState.activeYearMonth, locale) {
-            formatMonthHeader(uiState.activeYearMonth)
+            formatMonthHeader(uiState.activeYearMonth, locale)
         }
     Column(
         modifier =

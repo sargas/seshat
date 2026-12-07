@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
@@ -52,7 +53,8 @@ fun AccountSyncCard(
         userAccount?.displayName
             ?: userAccount?.email
             ?: stringResource(R.string.settings_account_default_name)
-    val initial = displayName.firstOrNull { it.isLetterOrDigit() }?.uppercaseChar()?.toString() ?: "S"
+    val locale = LocalLocale.current.platformLocale
+    val initial = displayName.firstOrNull { it.isLetterOrDigit() }?.toString()?.uppercase(locale) ?: "S"
 
     Surface(
         shape = RoundedCornerShape(14.dp),

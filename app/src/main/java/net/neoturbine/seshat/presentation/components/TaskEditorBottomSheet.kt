@@ -87,7 +87,7 @@ fun TaskEditorBottomSheet(
     val locale = LocalLocale.current.platformLocale
     val loggedDateLabel =
         remember(task.loggedDate, locale) {
-            task.loggedDate.format(FullDayDateFormatter.withLocale(locale))
+            formatFullDayDate(task.loggedDate, locale)
         }
 
     ModalBottomSheet(

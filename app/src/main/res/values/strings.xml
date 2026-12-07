@@ -16,8 +16,10 @@
     <string name="section_monthly_spread">Monthly Spread</string>
     <string name="section_monthly_spread_subtitle">Carried over</string>
     <string name="section_today_prefix">Today — %1$s</string>
-    <string name="carryover_badge_singular">1 mo</string>
-    <string name="carryover_badge_plural">%1$d mo</string>
+    <plurals name="carryover_badge">
+        <item quantity="one">%1$d mo</item>
+        <item quantity="other">%1$d mo</item>
+    </plurals>
 
     <!-- Task Actions & Accessibility -->
     <string name="task_state_open">Open</string>
@@ -153,7 +155,6 @@
     <string name="settings_preview_palette_editorial">Warm Paper &amp; Ink</string>
     <string name="settings_preview_palette_dynamic">Material You</string>
     <string name="settings_preview_open_with_date">Schedule car inspection</string>
-    <string name="settings_preview_target_date">by Dec 3</string>
     <string name="settings_preview_open_plain">Draft Q1 study outline</string>
     <string name="settings_preview_done">Replace refrigerator water filter</string>
     <string name="settings_preview_crossed_out">Reorganize garage shelves</string>

@@ -15,9 +15,11 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.unit.dp
@@ -128,7 +130,8 @@ internal fun JournalEffectsHost(
     navigateToFeedTab: () -> Unit,
     onJournalIntent: (JournalIntent) -> Unit,
 ) {
-    val resources = LocalResources.current
+    val currentResources by rememberUpdatedState(LocalResources.current)
+    val currentLocale by rememberUpdatedState(LocalLocale.current.platformLocale)
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(journalEffects, lifecycleOwner, navigateToFeedTab, onJournalIntent) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -146,8 +149,8 @@ internal fun JournalEffectsHost(
                                 is JournalEffect.ShowUndoSnackbar -> {
                                     val messageRes = effect.kind.toMessageResource()
                                     snackbarHostState.showUndoSnackbar(
-                                        resources.getString(messageRes),
-                                        resources.getString(R.string.action_undo),
+                                        currentResources.getString(messageRes),
+                                        currentResources.getString(R.string.action_undo),
                                         onJournalIntent,
                                         effect,
                                     )
@@ -155,8 +158,8 @@ internal fun JournalEffectsHost(
 
                                 is JournalEffect.DailyReflectionCompleted -> {
                                     snackbarHostState.showUndoSnackbar(
-                                        resources.getString(R.string.snackbar_daily_reflection_done),
-                                        resources.getString(R.string.action_undo),
+                                        currentResources.getString(R.string.snackbar_daily_reflection_done),
+                                        currentResources.getString(R.string.action_undo),
                                         onJournalIntent,
                                         effect,
                                     )
@@ -165,9 +168,9 @@ internal fun JournalEffectsHost(
                                 is JournalEffect.ShowRolloverCompletedSnackbar -> {
                                     snackbarHostState.showSnackbar(
                                         message =
-                                            resources.getString(
+                                            currentResources.getString(
                                                 R.string.snackbar_rollover_completed,
-                                                formatMonthHeader(effect.targetMonth),
+                                                formatMonthHeader(effect.targetMonth, currentLocale),
                                             ),
                                         duration = SnackbarDuration.Short,
                                     )
@@ -175,7 +178,7 @@ internal fun JournalEffectsHost(
 
                                 JournalEffect.ShowStorageError -> {
                                     snackbarHostState.showSnackbar(
-                                        message = resources.getString(R.string.snackbar_storage_error),
+                                        message = currentResources.getString(R.string.snackbar_storage_error),
                                         duration = SnackbarDuration.Short,
                                     )
                                 }

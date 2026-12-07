@@ -390,6 +390,27 @@ class ArchitectureKonsistTest {
             }
     }
 
+    @Test
+    fun `presentation and theme layers avoid Locale getDefault and centralize date patterns`() {
+        mainScope
+            .files
+            .filter { file ->
+                val pkg = file.packagee?.name.orEmpty()
+                pkg.startsWith("net.neoturbine.seshat.presentation") ||
+                    pkg.startsWith("net.neoturbine.seshat.ui.theme")
+            }.assertFalse { file ->
+                file.text.contains("Locale.getDefault(")
+            }
+
+        mainScope
+            .files
+            .withPackage("net.neoturbine.seshat.presentation..")
+            .filterNot { it.nameWithExtension == "JournalDateFormatters.kt" }
+            .assertFalse { file ->
+                file.text.contains("DateTimeFormatter.ofPattern(")
+            }
+    }
+
     private companion object {
         val mainScope by lazy { Konsist.scopeFromProduction() }
         val testScope by lazy { Konsist.scopeFromTest() }

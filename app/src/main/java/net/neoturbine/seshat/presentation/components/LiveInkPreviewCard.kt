@@ -19,9 +19,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -34,6 +36,10 @@ import androidx.compose.ui.unit.sp
 import net.neoturbine.seshat.R
 import net.neoturbine.seshat.ui.theme.JetBrainsMonoFontFamily
 import net.neoturbine.seshat.ui.theme.SeshatThemeTokens
+import java.time.LocalDate
+import java.time.Month
+
+private val previewSampleTargetDate: LocalDate = LocalDate.of(2026, Month.DECEMBER, 3)
 
 /**
  * Stateless live ink & paper preview card rendered inside Settings to demonstrate
@@ -71,6 +77,8 @@ fun LiveInkPreviewCard(
         }
 
     val previewSummary = stringResource(R.string.settings_preview_summary_cd, paletteLabel)
+    val locale = LocalLocale.current.platformLocale
+    val sampleTargetDate = remember(locale) { formatShortMonthDay(previewSampleTargetDate, locale) }
 
     Surface(
         shape = RoundedCornerShape(14.dp),
@@ -97,7 +105,7 @@ fun LiveInkPreviewCard(
                 title = stringResource(R.string.settings_preview_open_with_date),
                 inkColor = openInk,
                 isOpen = true,
-                targetDateLabel = stringResource(R.string.settings_preview_target_date),
+                targetDateLabel = stringResource(R.string.target_date_pill, sampleTargetDate),
             )
 
             PreviewTaskLine(

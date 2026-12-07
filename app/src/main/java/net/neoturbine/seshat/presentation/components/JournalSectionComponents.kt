@@ -153,7 +153,7 @@ fun DailyLogDateHeader(
     val locale = LocalLocale.current.platformLocale
     val formattedDay =
         remember(date, locale) {
-            date.format(DayHeaderFormatter.withLocale(locale))
+            formatDayHeader(date, locale)
         }
     val label =
         if (date == today) {

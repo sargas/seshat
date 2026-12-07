@@ -104,7 +104,7 @@ internal fun TargetDatePill(
     val locale = LocalLocale.current.platformLocale
     val formatted =
         remember(targetDate, locale) {
-            targetDate.format(ShortMonthDayFormatter.withLocale(locale))
+            formatShortMonthDay(targetDate, locale)
         }
 
     Surface(
@@ -130,12 +130,7 @@ internal fun CarryoverPill(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val extendedColors = SeshatThemeTokens.extendedColors
-    val label =
-        if (carryoverCount == 1) {
-            stringResource(R.string.carryover_badge_singular)
-        } else {
-            stringResource(R.string.carryover_badge_plural, carryoverCount)
-        }
+    val label = pluralStringResource(R.plurals.carryover_badge, carryoverCount, carryoverCount)
     val carryoverDescription =
         pluralStringResource(R.plurals.rollover_carryover_history, carryoverCount, carryoverCount)
 
@@ -172,7 +167,7 @@ internal fun TargetDateSelectorRow(
     val locale = LocalLocale.current.platformLocale
     val formattedDate =
         remember(targetDate, locale) {
-            targetDate?.format(MediumDateFormatter.withLocale(locale))
+            targetDate?.let { formatMediumDate(it, locale) }
         }
 
     FlowRow(

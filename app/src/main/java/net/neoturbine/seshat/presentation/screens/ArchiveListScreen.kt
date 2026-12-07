@@ -26,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -136,9 +137,10 @@ private fun ArchivedMonthCard(
     modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val locale = LocalLocale.current.platformLocale
     val monthTitle =
-        remember(summary.yearMonth) {
-            formatMonthHeader(summary.yearMonth)
+        remember(summary.yearMonth, locale) {
+            formatMonthHeader(summary.yearMonth, locale)
         }
 
     Surface(

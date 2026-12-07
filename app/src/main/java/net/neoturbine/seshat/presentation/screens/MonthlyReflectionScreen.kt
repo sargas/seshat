@@ -65,11 +65,11 @@ fun MonthlyReflectionScreen(
     val locale = LocalLocale.current.platformLocale
     val targetMonthHeader =
         remember(uiState.targetYearMonth, locale) {
-            formatMonthHeader(uiState.targetYearMonth)
+            formatMonthHeader(uiState.targetYearMonth, locale)
         }
     val targetMonthName =
         remember(uiState.targetYearMonth, locale) {
-            formatMonthName(uiState.targetYearMonth)
+            formatMonthName(uiState.targetYearMonth, locale)
         }
     var datePickerTaskId by rememberSaveable { mutableStateOf<String?>(null) }
     RolloverDraftLifecycleEffect(onIntent)

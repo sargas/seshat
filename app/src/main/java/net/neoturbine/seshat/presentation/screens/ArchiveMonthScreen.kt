@@ -46,7 +46,7 @@ fun ArchiveMonthScreen(
     onRetry: () -> Unit = {},
 ) {
     val locale = LocalLocale.current.platformLocale
-    val monthTitle = remember(yearMonth, locale) { formatMonthHeader(yearMonth) }
+    val monthTitle = remember(yearMonth, locale) { formatMonthHeader(yearMonth, locale) }
     val matchingDetail = detail?.takeIf { it.yearMonth == yearMonth }
     Column(
         modifier =

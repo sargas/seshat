@@ -137,7 +137,7 @@ private fun archiveTaskRowDescription(task: Task): String {
     val targetDateSuffix =
         task.targetDate?.let { targetDate ->
             val formatted =
-                remember(targetDate, locale) { targetDate.format(ShortMonthDayFormatter.withLocale(locale)) }
+                remember(targetDate, locale) { formatShortMonthDay(targetDate, locale) }
             stringResource(R.string.target_date_pill, formatted)
         }
     val carryoverSuffix =

@@ -22,7 +22,7 @@ fun RolloverBanner(
     hasDraftInProgress: Boolean = false,
 ) {
     val locale = LocalLocale.current.platformLocale
-    val monthName = remember(targetMonth, locale) { formatMonthName(targetMonth) }
+    val monthName = remember(targetMonth, locale) { formatMonthName(targetMonth, locale) }
     val actionLabel =
         if (hasDraftInProgress) {
             stringResource(R.string.rollover_banner_action_continue)

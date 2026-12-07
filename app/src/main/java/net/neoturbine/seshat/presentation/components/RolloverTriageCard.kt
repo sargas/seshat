@@ -66,7 +66,7 @@ fun RolloverTriageCard(
     val locale = LocalLocale.current.platformLocale
     val loggedLabel =
         remember(task.loggedDate, locale) {
-            task.loggedDate.format(ShortMonthDayFormatter.withLocale(locale))
+            formatShortMonthDay(task.loggedDate, locale)
         }
     val upcomingTargetDate = task.targetDate?.takeUnless { it.isBefore(today) }
     val cardBorderColor =
