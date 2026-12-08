@@ -93,19 +93,34 @@ fun TaskEditorBottomSheet(
                     .imePadding()
                     .padding(bottom = 24.dp),
         ) {
-            TaskEditorForm(
-                task = task,
-                state = TaskEditorFormState(titleDraft, targetDateDraft, loggedDateLabel, isLargeFont),
-                actions =
-                    TaskEditorActions(
-                        onTitleChange = { titleDraft = it.take(Task.MAX_TITLE_LENGTH) },
-                        onOpenDatePicker = { showDatePicker = true },
-                        onClearTargetDate = { targetDateDraft = null },
-                        onDismiss = onDismiss,
-                        onSave = onSave,
-                        onToggleCrossOut = onToggleCrossOut,
-                        onDelete = onDelete,
-                    ),
+            TaskEditorHeader(loggedDateLabel = loggedDateLabel)
+            Spacer(modifier = Modifier.height(16.dp))
+            TaskTitleField(
+                title = titleDraft,
+                onTitleChange = { titleDraft = it.take(Task.MAX_TITLE_LENGTH) },
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            TargetDateSelectorRow(
+                targetDate = targetDateDraft,
+                onOpenDatePicker = { showDatePicker = true },
+                onClearTargetDate = { targetDateDraft = null },
+                dateButtonTestTag = "editor_target_date_button",
+                clearButtonTestTag = "editor_clear_date_button",
+            )
+            Spacer(modifier = Modifier.height(20.dp))
+            HorizontalDivider(color = colorScheme.outlineVariant.copy(alpha = 0.6f))
+            Spacer(modifier = Modifier.height(16.dp))
+            TaskEditorLifecycleActions(
+                isCrossedOut = task.status == TaskStatus.CROSSED_OUT,
+                isLargeFont = isLargeFont,
+                onToggleCrossOut = onToggleCrossOut,
+                onDelete = onDelete,
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            TaskEditorSaveActions(
+                canSave = titleDraft.trim().isNotEmpty(),
+                onDismiss = onDismiss,
+                onSave = { onSave(titleDraft, targetDateDraft) },
             )
         }
     }
@@ -115,55 +130,6 @@ fun TaskEditorBottomSheet(
             initialSelectedDate = targetDateDraft,
             onSelectDate = { targetDateDraft = it },
             onDismiss = { showDatePicker = false },
-        )
-    }
-}
-
-private data class TaskEditorFormState(
-    val titleDraft: String,
-    val targetDateDraft: LocalDate?,
-    val loggedDateLabel: String,
-    val isLargeFont: Boolean,
-)
-
-private data class TaskEditorActions(
-    val onTitleChange: (String) -> Unit,
-    val onOpenDatePicker: () -> Unit,
-    val onClearTargetDate: () -> Unit,
-    val onDismiss: () -> Unit,
-    val onSave: (String, LocalDate?) -> Unit,
-    val onToggleCrossOut: () -> Unit,
-    val onDelete: () -> Unit,
-)
-
-@Composable
-private fun TaskEditorForm(
-    task: Task,
-    state: TaskEditorFormState,
-    actions: TaskEditorActions,
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    Column {
-        TaskEditorHeader(loggedDateLabel = state.loggedDateLabel)
-        Spacer(modifier = Modifier.height(16.dp))
-        TaskTitleField(title = state.titleDraft, onTitleChange = actions.onTitleChange)
-        Spacer(modifier = Modifier.height(16.dp))
-        TargetDateSelectorRow(
-            targetDate = state.targetDateDraft,
-            onOpenDatePicker = actions.onOpenDatePicker,
-            onClearTargetDate = actions.onClearTargetDate,
-            dateButtonTestTag = "editor_target_date_button",
-            clearButtonTestTag = "editor_clear_date_button",
-        )
-        Spacer(modifier = Modifier.height(20.dp))
-        HorizontalDivider(color = colorScheme.outlineVariant.copy(alpha = 0.6f))
-        Spacer(modifier = Modifier.height(16.dp))
-        TaskEditorLifecycleActions(task = task, isLargeFont = state.isLargeFont, actions = actions)
-        Spacer(modifier = Modifier.height(16.dp))
-        TaskEditorSaveActions(
-            canSave = state.titleDraft.trim().isNotEmpty(),
-            onDismiss = actions.onDismiss,
-            onSave = { actions.onSave(state.titleDraft, state.targetDateDraft) },
         )
     }
 }
@@ -211,20 +177,20 @@ private fun TaskTitleField(
 
 @Composable
 private fun TaskEditorLifecycleActions(
-    task: Task,
+    isCrossedOut: Boolean,
     isLargeFont: Boolean,
-    actions: TaskEditorActions,
+    onToggleCrossOut: () -> Unit,
+    onDelete: () -> Unit,
 ) {
-    val isCrossedOut = task.status == TaskStatus.CROSSED_OUT
     if (isLargeFont) {
         Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            EditorCrossOutButton(isCrossedOut, actions.onToggleCrossOut, Modifier.fillMaxWidth())
-            EditorDeleteButton(actions.onDelete, Modifier.fillMaxWidth())
+            EditorCrossOutButton(isCrossedOut, onToggleCrossOut, Modifier.fillMaxWidth())
+            EditorDeleteButton(onDelete, Modifier.fillMaxWidth())
         }
     } else {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            EditorCrossOutButton(isCrossedOut, actions.onToggleCrossOut, Modifier.weight(1f))
-            EditorDeleteButton(actions.onDelete, Modifier.weight(1f))
+            EditorCrossOutButton(isCrossedOut, onToggleCrossOut, Modifier.weight(1f))
+            EditorDeleteButton(onDelete, Modifier.weight(1f))
         }
     }
 }

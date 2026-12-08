@@ -9,19 +9,22 @@ import java.time.YearMonth
 data class ArchiveUiState(
     val activeYearMonth: YearMonth,
     val closedMonths: List<ArchivedMonthSummary> = emptyList(),
-    val selectedMonthDetail: ArchivedMonthDetail? = null,
     val isLoadingList: Boolean = true,
-    val isLoadingDetail: Boolean = false,
     val hasListLoadError: Boolean = false,
-    val hasDetailLoadError: Boolean = false,
 )
 
 sealed interface ArchiveIntent {
-    data class SelectMonth(
-        val yearMonth: YearMonth,
-    ) : ArchiveIntent
-
-    data object ClearSelectedMonth : ArchiveIntent
-
     data object RetryLoad : ArchiveIntent
+}
+
+@Immutable
+data class ArchiveMonthUiState(
+    val yearMonth: YearMonth,
+    val detail: ArchivedMonthDetail? = null,
+    val isLoading: Boolean = true,
+    val hasLoadError: Boolean = false,
+)
+
+sealed interface ArchiveMonthIntent {
+    data object RetryLoad : ArchiveMonthIntent
 }

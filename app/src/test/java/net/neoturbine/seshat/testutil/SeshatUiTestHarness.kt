@@ -5,13 +5,12 @@ import androidx.compose.runtime.getValue
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.ExperimentalCoroutinesApi
+import androidx.navigation.toRoute
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import net.neoturbine.seshat.domain.model.DisplayPreferences
 import net.neoturbine.seshat.domain.model.RolloverDraft
 import net.neoturbine.seshat.domain.model.Task
@@ -19,16 +18,17 @@ import net.neoturbine.seshat.domain.model.ThemePreference
 import net.neoturbine.seshat.domain.model.UserAccount
 import net.neoturbine.seshat.domain.port.AuthSessionRepository
 import net.neoturbine.seshat.domain.port.ConnectivityRepository
-import net.neoturbine.seshat.domain.port.DispatcherProvider
 import net.neoturbine.seshat.domain.port.JournalPreferencesRepository
 import net.neoturbine.seshat.domain.usecase.BuildArchiveUseCase
 import net.neoturbine.seshat.domain.usecase.BuildMonthFeedUseCase
 import net.neoturbine.seshat.domain.usecase.BuildRolloverQueueUseCase
 import net.neoturbine.seshat.domain.usecase.ExecuteMonthlyReflectionUseCase
 import net.neoturbine.seshat.presentation.SeshatApp
+import net.neoturbine.seshat.presentation.archive.ArchiveMonthViewModel
 import net.neoturbine.seshat.presentation.archive.ArchiveViewModel
 import net.neoturbine.seshat.presentation.journal.JournalIntent
 import net.neoturbine.seshat.presentation.journal.JournalViewModel
+import net.neoturbine.seshat.presentation.navigation.SeshatRoute
 import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionViewModel
 import net.neoturbine.seshat.presentation.screens.AuthScreen
 import net.neoturbine.seshat.presentation.settings.SettingsViewModel
@@ -41,7 +41,6 @@ import java.time.ZoneOffset
  * Full-app in-memory harness wired with real Seshat UseCases, ViewModels, and a [FakeClockProvider]
  * for Robolectric UI, resilience, accessibility, and multi-month screenshot tests.
  */
-@OptIn(ExperimentalCoroutinesApi::class)
 class SeshatUiTestHarness(
     today: LocalDate = LocalDate.of(2026, 11, 27),
     initialActiveMonth: YearMonth = YearMonth.from(today),
@@ -118,11 +117,6 @@ class SeshatUiTestHarness(
             override fun isCurrentlyOffline(): Boolean = isOffline.value
         }
 
-    val dispatchers: DispatcherProvider =
-        object : DispatcherProvider {
-            override val default: CoroutineDispatcher = UnconfinedTestDispatcher()
-        }
-
     var journalSavedStateHandle: SavedStateHandle = initialSavedStateHandle
         private set
 
@@ -138,7 +132,6 @@ class SeshatUiTestHarness(
             rolloverDraftRepository = rolloverDraftRepository,
             quickCaptureDraftRepository = quickCaptureDraftRepository,
             idGenerator = { "task-${nextTaskNumber++}" },
-            dispatcherProvider = dispatchers,
             savedStateHandle = savedStateHandle,
         )
 
@@ -180,7 +173,14 @@ class SeshatUiTestHarness(
                     taskRepository = taskRepository,
                     buildArchiveUseCase = BuildArchiveUseCase(),
                     clockProvider = clock,
-                    dispatcherProvider = dispatchers,
+                )
+            }
+            initializer {
+                val route = createSavedStateHandle().toRoute<SeshatRoute.ArchiveMonth>()
+                ArchiveMonthViewModel(
+                    yearMonth = YearMonth.parse(route.yearMonth),
+                    taskRepository = taskRepository,
+                    buildArchiveUseCase = BuildArchiveUseCase(),
                 )
             }
             initializer {

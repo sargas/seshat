@@ -13,9 +13,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import net.neoturbine.seshat.domain.model.RolloverDraftChoice
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
-import net.neoturbine.seshat.presentation.rollover.RolloverChoice
 import net.neoturbine.seshat.presentation.rollover.RolloverTriageItem
 import net.neoturbine.seshat.ui.theme.SeshatTheme
 import org.junit.Assert.assertEquals
@@ -128,12 +128,12 @@ class RolloverTriageCardRobolectricTest {
         // Switching to Mark done / Cross out collapses inline editor
         composeTestRule.onNodeWithTag("rollover_choice_done_roll-1").performClick()
         composeTestRule.waitForIdle()
-        assertEquals(RolloverChoice.MARK_DONE, item.selectedChoice)
+        assertEquals(RolloverDraftChoice.MARK_DONE, item.selectedChoice)
         composeTestRule.onNodeWithTag("rollover_edit_input_roll-1").assertDoesNotExist()
 
         composeTestRule.onNodeWithTag("rollover_choice_cross_roll-1").performClick()
         composeTestRule.waitForIdle()
-        assertEquals(RolloverChoice.CROSS_OUT, item.selectedChoice)
+        assertEquals(RolloverDraftChoice.CROSS_OUT, item.selectedChoice)
     }
 
     @Test

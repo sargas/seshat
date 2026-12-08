@@ -16,10 +16,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.text.intl.LocaleList
 import net.neoturbine.seshat.R
 import net.neoturbine.seshat.domain.model.ArchivedMonthSummary
+import net.neoturbine.seshat.domain.model.RolloverDraftChoice
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.presentation.archive.ArchiveUiState
-import net.neoturbine.seshat.presentation.rollover.RolloverChoice
 import net.neoturbine.seshat.presentation.rollover.RolloverTriageItem
 import net.neoturbine.seshat.presentation.screens.ArchiveListScreen
 import net.neoturbine.seshat.ui.theme.SeshatTheme
@@ -160,7 +160,7 @@ class LocaleFormattingRobolectricTest {
                             targetDate = LocalDate.of(2026, Month.DECEMBER, 15),
                             carryoverCount = 2,
                         ),
-                    selectedChoice = RolloverChoice.EDIT_AND_CARRY,
+                    selectedChoice = RolloverDraftChoice.EDIT_AND_CARRY,
                     editedTitle = "Review annual policy",
                     editedTargetDate = LocalDate.of(2026, Month.DECEMBER, 15),
                 )

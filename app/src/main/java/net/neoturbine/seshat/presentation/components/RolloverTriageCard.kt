@@ -41,8 +41,8 @@ import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import net.neoturbine.seshat.R
+import net.neoturbine.seshat.domain.model.RolloverDraftChoice
 import net.neoturbine.seshat.domain.model.Task
-import net.neoturbine.seshat.presentation.rollover.RolloverChoice
 import net.neoturbine.seshat.presentation.rollover.RolloverTriageItem
 import java.time.LocalDate
 
@@ -55,7 +55,7 @@ import java.time.LocalDate
 fun RolloverTriageCard(
     item: RolloverTriageItem,
     today: LocalDate,
-    onSelectChoice: (RolloverChoice) -> Unit,
+    onSelectChoice: (RolloverDraftChoice) -> Unit,
     onEditedTitleChange: (String) -> Unit,
     onOpenDatePicker: () -> Unit,
     onClearTargetDate: () -> Unit,
@@ -109,7 +109,7 @@ fun RolloverTriageCard(
             )
             RolloverChoiceRow(item = item, onSelectChoice = onSelectChoice)
             AnimatedVisibility(
-                visible = item.selectedChoice == RolloverChoice.EDIT_AND_CARRY,
+                visible = item.selectedChoice == RolloverDraftChoice.EDIT_AND_CARRY,
                 enter = expandVertically() + fadeIn(),
                 exit = shrinkVertically() + fadeOut(),
             ) {
@@ -173,7 +173,7 @@ private fun RolloverContextPills(
 @OptIn(ExperimentalLayoutApi::class)
 private fun RolloverChoiceRow(
     item: RolloverTriageItem,
-    onSelectChoice: (RolloverChoice) -> Unit,
+    onSelectChoice: (RolloverDraftChoice) -> Unit,
 ) {
     val taskId = item.task.id
     FlowRow(
@@ -184,29 +184,29 @@ private fun RolloverChoiceRow(
         RolloverDecisionChip(
             label = stringResource(R.string.rollover_action_carry_over),
             icon = Icons.AutoMirrored.Outlined.ArrowForward,
-            selected = item.selectedChoice == RolloverChoice.CARRY_OVER,
-            onClick = { onSelectChoice(RolloverChoice.CARRY_OVER) },
+            selected = item.selectedChoice == RolloverDraftChoice.CARRY_OVER,
+            onClick = { onSelectChoice(RolloverDraftChoice.CARRY_OVER) },
             testTag = "rollover_choice_carry_$taskId",
         )
         RolloverDecisionChip(
             label = stringResource(R.string.rollover_action_edit_carry),
             icon = Icons.Outlined.Edit,
-            selected = item.selectedChoice == RolloverChoice.EDIT_AND_CARRY,
-            onClick = { onSelectChoice(RolloverChoice.EDIT_AND_CARRY) },
+            selected = item.selectedChoice == RolloverDraftChoice.EDIT_AND_CARRY,
+            onClick = { onSelectChoice(RolloverDraftChoice.EDIT_AND_CARRY) },
             testTag = "rollover_choice_edit_$taskId",
         )
         RolloverDecisionChip(
             label = stringResource(R.string.rollover_action_mark_done),
             icon = Icons.Outlined.Check,
-            selected = item.selectedChoice == RolloverChoice.MARK_DONE,
-            onClick = { onSelectChoice(RolloverChoice.MARK_DONE) },
+            selected = item.selectedChoice == RolloverDraftChoice.MARK_DONE,
+            onClick = { onSelectChoice(RolloverDraftChoice.MARK_DONE) },
             testTag = "rollover_choice_done_$taskId",
         )
         RolloverDecisionChip(
             label = stringResource(R.string.rollover_action_cross_out),
             icon = ImageVector.vectorResource(R.drawable.ic_strikethrough),
-            selected = item.selectedChoice == RolloverChoice.CROSS_OUT,
-            onClick = { onSelectChoice(RolloverChoice.CROSS_OUT) },
+            selected = item.selectedChoice == RolloverDraftChoice.CROSS_OUT,
+            onClick = { onSelectChoice(RolloverDraftChoice.CROSS_OUT) },
             testTag = "rollover_choice_cross_$taskId",
         )
     }

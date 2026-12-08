@@ -19,7 +19,7 @@ Seshat uses **Decoupled MVI + Ports & Adapters (Hexagonal / Clean Architecture)*
 app/src/main/java/net/neoturbine/seshat/
 ├── domain/          # Pure Kotlin ONLY — immutable models, outbound repository/clock ports, and pure business use cases
 │   ├── model/       # Task, TaskStatus, MonthFeed, RolloverDecision, Archive models, DisplayPreferences, UserAccount
-│   ├── port/        # TaskRepository, AuthSessionRepository, ConnectivityRepository, JournalPreferencesRepository, ClockProvider, DispatcherProvider
+│   ├── port/        # TaskRepository, AuthSessionRepository, ConnectivityRepository, JournalPreferencesRepository, ClockProvider
 │   └── usecase/     # BuildMonthFeedUseCase, BuildRolloverQueueUseCase, ExecuteMonthlyReflectionUseCase, BuildArchiveUseCase
 ├── data/            # Android & cloud persistence adapters implementing domain ports
 │   ├── remote/      # Firestore DTOs, rule-aligned payload builders, and structured error logging
@@ -27,9 +27,9 @@ app/src/main/java/net/neoturbine/seshat/
 ├── presentation/    # Jetpack Compose MVI UI depending strictly on domain & ui.theme
 │   ├── journal/     # Feed & Daily Reflection MVI contract and ViewModel
 │   ├── rollover/    # Monthly Reflection triage MVI contract and ViewModel
-│   ├── archive/     # Past Months Archive MVI contract and ViewModel
+│   ├── archive/     # Past Months Archive MVI contracts and ViewModels (list & month detail)
 │   ├── settings/    # Appearance & Google Account/Sync MVI contract and ViewModel
-│   ├── navigation/  # Type-safe @Serializable routes, invalid-route guard helpers, and editorial transitions
+│   ├── navigation/  # Type-safe @Serializable routes and editorial transitions
 │   ├── components/  # Reusable stateless composables (rows, quick capture, rollover banner/cards/commit bar, settings cards, offline pill, header menu, task editor sheet)
 │   ├── screens/     # Auth, Feed, Daily Reflection, Monthly Reflection, Archive list/detail, and Settings screens
 │   └── SeshatApp.kt # M3 NavigationBar shell, SnackbarHost, type-safe NavHost, and ON_RESUME clock refresh

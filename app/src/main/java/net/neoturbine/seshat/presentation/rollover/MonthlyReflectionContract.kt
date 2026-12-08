@@ -7,8 +7,6 @@ import net.neoturbine.seshat.domain.model.Task
 import java.time.LocalDate
 import java.time.YearMonth
 
-typealias RolloverChoice = RolloverDraftChoice
-
 enum class RolloverError {
     LOAD_FAILED,
     COMMIT_FAILED,
@@ -69,52 +67,6 @@ data class RolloverTriageItem(
 }
 
 @Immutable
-data class RolloverTriageSummary(
-    val totalCount: Int = 0,
-    val decidedCount: Int = 0,
-    val carryOverCount: Int = 0,
-    val markDoneCount: Int = 0,
-    val crossOutCount: Int = 0,
-    val allValid: Boolean = true,
-) {
-    companion object {
-        fun from(items: List<RolloverTriageItem>): RolloverTriageSummary {
-            var decided = 0
-            var carryOver = 0
-            var markDone = 0
-            var crossOut = 0
-            var allValid = true
-            for (item in items) {
-                if (item.isValidDecision) {
-                    decided++
-                } else {
-                    allValid = false
-                }
-                when (item.selectedChoice) {
-                    RolloverDraftChoice.CARRY_OVER,
-                    RolloverDraftChoice.EDIT_AND_CARRY,
-                    -> carryOver++
-
-                    RolloverDraftChoice.MARK_DONE -> markDone++
-
-                    RolloverDraftChoice.CROSS_OUT -> crossOut++
-
-                    null -> Unit
-                }
-            }
-            return RolloverTriageSummary(
-                totalCount = items.size,
-                decidedCount = decided,
-                carryOverCount = carryOver,
-                markDoneCount = markDone,
-                crossOutCount = crossOut,
-                allValid = allValid,
-            )
-        }
-    }
-}
-
-@Immutable
 data class MonthlyReflectionUiState(
     val closingYearMonth: YearMonth,
     val targetYearMonth: YearMonth,
@@ -125,22 +77,8 @@ data class MonthlyReflectionUiState(
     val error: RolloverError? = null,
     val syncNotice: RolloverSyncNotice? = null,
 ) {
-    val summary: RolloverTriageSummary = RolloverTriageSummary.from(items)
-
     val isRolloverEligible: Boolean
         get() = targetYearMonth.isAfter(closingYearMonth)
-
-    val decidedCount: Int
-        get() = summary.decidedCount
-
-    val carryOverCount: Int
-        get() = summary.carryOverCount
-
-    val markDoneCount: Int
-        get() = summary.markDoneCount
-
-    val crossOutCount: Int
-        get() = summary.crossOutCount
 
     val canCommit: Boolean
         get() =
@@ -148,7 +86,7 @@ data class MonthlyReflectionUiState(
                 !isLoading &&
                 !isCommitting &&
                 error != RolloverError.LOAD_FAILED &&
-                summary.allValid
+                items.all { it.isValidDecision }
 }
 
 sealed interface MonthlyReflectionIntent {

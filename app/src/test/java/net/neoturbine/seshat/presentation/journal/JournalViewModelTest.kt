@@ -2,10 +2,10 @@ package net.neoturbine.seshat.presentation.journal
 
 import androidx.lifecycle.SavedStateHandle
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Runnable
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -20,8 +20,9 @@ import net.neoturbine.seshat.domain.model.RolloverDraftChoice
 import net.neoturbine.seshat.domain.model.RolloverDraftEntry
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
-import net.neoturbine.seshat.domain.port.DispatcherProvider
+import net.neoturbine.seshat.domain.port.ConnectivityRepository
 import net.neoturbine.seshat.domain.port.QuickCaptureDraftRepository
+import net.neoturbine.seshat.domain.port.RolloverDraftRepository
 import net.neoturbine.seshat.domain.port.TaskRepository
 import net.neoturbine.seshat.domain.usecase.BuildMonthFeedUseCase
 import net.neoturbine.seshat.testutil.FakeClockProvider
@@ -39,7 +40,6 @@ import org.junit.Test
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
-import kotlin.coroutines.CoroutineContext
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class JournalViewModelTest {
@@ -58,14 +58,30 @@ class JournalViewModelTest {
         fakeTaskRepo = FakeTaskRepository(YearMonth.of(2026, 11))
         var nextId = 1
         viewModel =
-            JournalViewModel(
+            createViewModel(
                 taskRepository = fakeTaskRepo,
-                buildMonthFeedUseCase = BuildMonthFeedUseCase(),
-                clockProvider = fakeClock,
                 idGenerator = { "task-${nextId++}" },
-                dispatcherProvider = TestDispatcherProvider(testDispatcher),
             )
     }
+
+    private fun createViewModel(
+        taskRepository: TaskRepository = fakeTaskRepo,
+        connectivityRepository: ConnectivityRepository = FakeConnectivityRepository(),
+        rolloverDraftRepository: RolloverDraftRepository = FakeRolloverDraftRepository(),
+        quickCaptureDraftRepository: QuickCaptureDraftRepository = FakeQuickCaptureDraftRepository(),
+        idGenerator: () -> String = { "task-1" },
+        savedStateHandle: SavedStateHandle = SavedStateHandle(),
+    ): JournalViewModel =
+        JournalViewModel(
+            taskRepository = taskRepository,
+            buildMonthFeedUseCase = BuildMonthFeedUseCase(),
+            clockProvider = fakeClock,
+            connectivityRepository = connectivityRepository,
+            rolloverDraftRepository = rolloverDraftRepository,
+            quickCaptureDraftRepository = quickCaptureDraftRepository,
+            idGenerator = idGenerator,
+            savedStateHandle = savedStateHandle,
+        )
 
     @After
     fun tearDown() {
@@ -118,12 +134,9 @@ class JournalViewModelTest {
         runTest {
             val aheadRepo = FakeTaskRepository(YearMonth.of(2026, 12))
             val aheadVm =
-                JournalViewModel(
+                createViewModel(
                     taskRepository = aheadRepo,
-                    buildMonthFeedUseCase = BuildMonthFeedUseCase(),
-                    clockProvider = fakeClock,
                     idGenerator = { "westward-1" },
-                    dispatcherProvider = TestDispatcherProvider(testDispatcher),
                 )
             backgroundScope.launch { aheadVm.uiState.collect {} }
             advanceUntilIdle()
@@ -368,42 +381,6 @@ class JournalViewModelTest {
         }
 
     @Test
-    fun `offloads month feed projections onto injected default dispatcher`() =
-        runTest {
-            val trackingDefault = TrackingDispatcher(testDispatcher)
-            val trackedViewModel =
-                JournalViewModel(
-                    taskRepository = fakeTaskRepo,
-                    buildMonthFeedUseCase = BuildMonthFeedUseCase(),
-                    clockProvider = fakeClock,
-                    idGenerator = { "tracked-1" },
-                    dispatcherProvider =
-                        object : DispatcherProvider {
-                            override val default: CoroutineDispatcher = trackingDefault
-                        },
-                )
-
-            backgroundScope.launch { trackedViewModel.uiState.collect {} }
-            advanceUntilIdle()
-            val dispatchesAfterInitialLoad = trackingDefault.dispatchCount
-            assertTrue(dispatchesAfterInitialLoad > 0)
-
-            trackedViewModel.onIntent(JournalIntent.CaptureTextChanged("Offloaded task"))
-            trackedViewModel.onIntent(JournalIntent.SubmitCapture)
-            advanceUntilIdle()
-
-            assertTrue(trackingDefault.dispatchCount > dispatchesAfterInitialLoad)
-            assertEquals(
-                "Offloaded task",
-                trackedViewModel.uiState.value.feed.dailyLogs
-                    .single()
-                    .tasks
-                    .single()
-                    .title,
-            )
-        }
-
-    @Test
     fun `daily reflection stays hidden on empty journal and appears once any entry exists including completed ones`() =
         runTest {
             collectUiState()
@@ -583,22 +560,12 @@ class JournalViewModelTest {
     @Test
     fun `opening editor toggling offline state and clock refresh do not re-sort feeds`() =
         runTest {
-            val offlineState = kotlinx.coroutines.flow.MutableStateFlow(false)
-            val trackingDispatcher = TrackingDispatcher(testDispatcher)
-            val connectivityRepo =
-                object : net.neoturbine.seshat.domain.port.ConnectivityRepository {
-                    override fun observeIsOffline() = offlineState
-
-                    override fun isCurrentlyOffline() = offlineState.value
-                }
+            val offlineState = MutableStateFlow(false)
+            val connectivityRepo = FakeConnectivityRepository(offlineState)
             val vm =
-                JournalViewModel(
-                    taskRepository = fakeTaskRepo,
-                    buildMonthFeedUseCase = BuildMonthFeedUseCase(),
-                    clockProvider = fakeClock,
+                createViewModel(
                     idGenerator = { "task-upstream-1" },
                     connectivityRepository = connectivityRepo,
-                    dispatcherProvider = TestDispatcherProvider(trackingDispatcher),
                 )
             val stateEmissions = mutableListOf<JournalUiState>()
             backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
@@ -615,7 +582,6 @@ class JournalViewModelTest {
 
             val initialFeed = vm.uiState.value.feed
             val initialReflectionFeed = vm.uiState.value.reflectionFeed
-            val dispatchesAfterCapture = trackingDispatcher.dispatchCount
             val stateEmissionsAfterCapture = stateEmissions.size
 
             // Open & dismiss task editor updates editingTask without emitting new JournalUiState
@@ -638,22 +604,16 @@ class JournalViewModelTest {
             assertTrue(vm.uiState.value.isOffline)
             assertTrue(vm.uiState.value.feed === initialFeed)
             assertTrue(vm.uiState.value.reflectionFeed === initialReflectionFeed)
-            assertEquals(dispatchesAfterCapture, trackingDispatcher.dispatchCount)
         }
 
     @Test
     fun `tracks rollover draft in progress for open prior-month tasks without re-sorting feeds`() =
         runTest {
             val draftRepo = FakeRolloverDraftRepository()
-            val trackingDispatcher = TrackingDispatcher(testDispatcher)
             val vm =
-                JournalViewModel(
-                    taskRepository = fakeTaskRepo,
-                    buildMonthFeedUseCase = BuildMonthFeedUseCase(),
-                    clockProvider = fakeClock,
+                createViewModel(
                     idGenerator = { "draft-task-1" },
                     rolloverDraftRepository = draftRepo,
-                    dispatcherProvider = TestDispatcherProvider(trackingDispatcher),
                 )
             backgroundScope.launch { vm.uiState.collect {} }
             advanceUntilIdle()
@@ -671,7 +631,6 @@ class JournalViewModelTest {
             assertFalse(vm.uiState.value.hasRolloverDraftInProgress)
 
             val feedBeforeDraft = vm.uiState.value.feed
-            val dispatchesBeforeDraft = trackingDispatcher.dispatchCount
 
             // Saving a local draft flips hasRolloverDraftInProgress true without re-sorting feed
             draftRepo.saveDraft(
@@ -683,7 +642,6 @@ class JournalViewModelTest {
 
             assertTrue(vm.uiState.value.hasRolloverDraftInProgress)
             assertTrue(vm.uiState.value.feed === feedBeforeDraft)
-            assertEquals(dispatchesBeforeDraft, trackingDispatcher.dispatchCount)
 
             // Completing that task directly from Feed clears hasRolloverDraftInProgress automatically
             vm.onIntent(JournalIntent.ToggleTaskDone("draft-task-1"))
@@ -770,13 +728,7 @@ class JournalViewModelTest {
                 ).apply {
                     failNextMetaStream = true
                 }
-            val vm =
-                JournalViewModel(
-                    taskRepository = repo,
-                    buildMonthFeedUseCase = BuildMonthFeedUseCase(),
-                    clockProvider = fakeClock,
-                    dispatcherProvider = TestDispatcherProvider(testDispatcher),
-                )
+            val vm = createViewModel(taskRepository = repo)
             backgroundScope.launch { vm.uiState.collect {} }
             advanceUntilIdle()
 
@@ -812,13 +764,7 @@ class JournalViewModelTest {
                 ).apply {
                     failNextActiveMonthStream = true
                 }
-            val vm =
-                JournalViewModel(
-                    taskRepository = repo,
-                    buildMonthFeedUseCase = BuildMonthFeedUseCase(),
-                    clockProvider = fakeClock,
-                    dispatcherProvider = TestDispatcherProvider(testDispatcher),
-                )
+            val vm = createViewModel(taskRepository = repo)
             backgroundScope.launch { vm.uiState.collect {} }
             advanceUntilIdle()
 
@@ -837,12 +783,8 @@ class JournalViewModelTest {
         runTest {
             val savedStateHandle = SavedStateHandle()
             val vm1 =
-                JournalViewModel(
-                    taskRepository = fakeTaskRepo,
-                    buildMonthFeedUseCase = BuildMonthFeedUseCase(),
-                    clockProvider = fakeClock,
+                createViewModel(
                     idGenerator = { "task-1" },
-                    dispatcherProvider = TestDispatcherProvider(testDispatcher),
                     savedStateHandle = savedStateHandle,
                 )
             val collectJob1 = backgroundScope.launch { vm1.uiState.collect {} }
@@ -869,14 +811,7 @@ class JournalViewModelTest {
                             savedStateHandle.get<String>(JournalViewModel.KEY_EDITING_TASK_ID),
                     ),
                 )
-            val vm2 =
-                JournalViewModel(
-                    taskRepository = fakeTaskRepo,
-                    buildMonthFeedUseCase = BuildMonthFeedUseCase(),
-                    clockProvider = fakeClock,
-                    dispatcherProvider = TestDispatcherProvider(testDispatcher),
-                    savedStateHandle = restoredHandle,
-                )
+            val vm2 = createViewModel(savedStateHandle = restoredHandle)
             backgroundScope.launch { vm2.uiState.collect {} }
             backgroundScope.launch { vm2.editingTask.collect {} }
             advanceUntilIdle()
@@ -907,13 +842,7 @@ class JournalViewModelTest {
                             ),
                         ),
                 )
-            val vm =
-                JournalViewModel(
-                    taskRepository = repo,
-                    buildMonthFeedUseCase = BuildMonthFeedUseCase(),
-                    clockProvider = fakeClock,
-                    dispatcherProvider = TestDispatcherProvider(testDispatcher),
-                )
+            val vm = createViewModel(taskRepository = repo)
             backgroundScope.launch { vm.uiState.collect {} }
             backgroundScope.launch { vm.editingTask.collect {} }
             advanceUntilIdle()
@@ -1056,12 +985,9 @@ class JournalViewModelTest {
                 }
 
             val serializedVm =
-                JournalViewModel(
+                createViewModel(
                     taskRepository = gatedRepo,
-                    buildMonthFeedUseCase = BuildMonthFeedUseCase(),
-                    clockProvider = fakeClock,
                     idGenerator = { "task-1" },
-                    dispatcherProvider = TestDispatcherProvider(testDispatcher),
                 )
             val effects = mutableListOf<JournalEffect>()
             backgroundScope.launch { serializedVm.uiState.collect {} }
@@ -1111,13 +1037,9 @@ class JournalViewModelTest {
         runTest(testDispatcher) {
             val draftRepo = FakeQuickCaptureDraftRepository(initialDraft = "Pick up dry cleaning ")
             val firstVm =
-                JournalViewModel(
-                    taskRepository = fakeTaskRepo,
-                    buildMonthFeedUseCase = BuildMonthFeedUseCase(),
-                    clockProvider = fakeClock,
+                createViewModel(
                     idGenerator = { "draft-task-1" },
                     quickCaptureDraftRepository = draftRepo,
-                    dispatcherProvider = TestDispatcherProvider(testDispatcher),
                 )
             val stateEmissions = mutableListOf<JournalUiState>()
             backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
@@ -1144,13 +1066,9 @@ class JournalViewModelTest {
 
             // Recreating ViewModel (app eviction / restart) restores the flushed draft quietly
             val restartedVm =
-                JournalViewModel(
-                    taskRepository = fakeTaskRepo,
-                    buildMonthFeedUseCase = BuildMonthFeedUseCase(),
-                    clockProvider = fakeClock,
+                createViewModel(
                     idGenerator = { "draft-task-2" },
                     quickCaptureDraftRepository = draftRepo,
-                    dispatcherProvider = TestDispatcherProvider(testDispatcher),
                 )
             backgroundScope.launch { restartedVm.uiState.collect {} }
             advanceUntilIdle()
@@ -1189,14 +1107,7 @@ class JournalViewModelTest {
                     }
                 }
 
-            val draftVm =
-                JournalViewModel(
-                    taskRepository = fakeTaskRepo,
-                    buildMonthFeedUseCase = BuildMonthFeedUseCase(),
-                    clockProvider = fakeClock,
-                    quickCaptureDraftRepository = slowDraftRepo,
-                    dispatcherProvider = TestDispatcherProvider(testDispatcher),
-                )
+            val draftVm = createViewModel(quickCaptureDraftRepository = slowDraftRepo)
             testScheduler.runCurrent()
             assertTrue(readStarted.isCompleted)
 
@@ -1226,13 +1137,10 @@ class JournalViewModelTest {
                 }
             val draftRepo = FakeQuickCaptureDraftRepository(initialDraft = "First task")
             val draftVm =
-                JournalViewModel(
+                createViewModel(
                     taskRepository = gatedTaskRepo,
-                    buildMonthFeedUseCase = BuildMonthFeedUseCase(),
-                    clockProvider = fakeClock,
                     idGenerator = { "in-flight-1" },
                     quickCaptureDraftRepository = draftRepo,
-                    dispatcherProvider = TestDispatcherProvider(testDispatcher),
                 )
             backgroundScope.launch { draftVm.uiState.collect {} }
             advanceUntilIdle()
@@ -1258,12 +1166,9 @@ class JournalViewModelTest {
                 }
             val failDraftRepo = FakeQuickCaptureDraftRepository()
             val failVm =
-                JournalViewModel(
+                createViewModel(
                     taskRepository = failingTaskRepo,
-                    buildMonthFeedUseCase = BuildMonthFeedUseCase(),
-                    clockProvider = fakeClock,
                     quickCaptureDraftRepository = failDraftRepo,
-                    dispatcherProvider = TestDispatcherProvider(testDispatcher),
                 )
             val effects = mutableListOf<JournalEffect>()
             backgroundScope.launch { failVm.uiState.collect {} }
@@ -1288,14 +1193,7 @@ class JournalViewModelTest {
             draftRepo.failNextRead = true
             val effects = mutableListOf<JournalEffect>()
 
-            val resilientVm =
-                JournalViewModel(
-                    taskRepository = fakeTaskRepo,
-                    buildMonthFeedUseCase = BuildMonthFeedUseCase(),
-                    clockProvider = fakeClock,
-                    quickCaptureDraftRepository = draftRepo,
-                    dispatcherProvider = TestDispatcherProvider(testDispatcher),
-                )
+            val resilientVm = createViewModel(quickCaptureDraftRepository = draftRepo)
             backgroundScope.launch { resilientVm.uiState.collect {} }
             backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
                 resilientVm.effects.collect { effects += it }
@@ -1323,24 +1221,11 @@ class JournalViewModelTest {
             assertTrue(effects.isEmpty())
         }
 
-    private class TestDispatcherProvider(
-        dispatcher: CoroutineDispatcher,
-    ) : DispatcherProvider {
-        override val default: CoroutineDispatcher = dispatcher
-    }
+    private class FakeConnectivityRepository(
+        private val offlineFlow: MutableStateFlow<Boolean> = MutableStateFlow(false),
+    ) : ConnectivityRepository {
+        override fun observeIsOffline(): Flow<Boolean> = offlineFlow
 
-    private class TrackingDispatcher(
-        private val delegate: CoroutineDispatcher,
-    ) : CoroutineDispatcher() {
-        var dispatchCount: Int = 0
-            private set
-
-        override fun dispatch(
-            context: CoroutineContext,
-            block: Runnable,
-        ) {
-            dispatchCount += 1
-            delegate.dispatch(context, block)
-        }
+        override fun isCurrentlyOffline(): Boolean = offlineFlow.value
     }
 }

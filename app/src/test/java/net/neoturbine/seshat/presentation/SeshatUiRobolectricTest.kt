@@ -462,35 +462,6 @@ class SeshatUiRobolectricTest {
     }
 
     @Test
-    fun `malformed archive month route safely pops back to previous screen`() {
-        val harness = SeshatUiTestHarness()
-        lateinit var navController: NavHostController
-
-        composeTestRule.setContent {
-            navController = rememberNavController()
-            SeshatTheme {
-                SeshatApp(
-                    viewModelFactory = harness.viewModelFactory,
-                    viewModel = harness.journalViewModel,
-                    navController = navController,
-                )
-            }
-        }
-        composeTestRule.waitForIdle()
-
-        // Navigate to Archive, then push a malformed ArchiveMonth route parameter
-        composeTestRule.runOnUiThread {
-            navController.navigate(SeshatRoute.Archive)
-            navController.navigate(SeshatRoute.ArchiveMonth("not-a-valid-month"))
-        }
-        composeTestRule.waitForIdle()
-
-        // Invalid-route guard pops malformed destination cleanly back to ArchiveListScreen
-        composeTestRule.onNodeWithTag("archive_list_screen").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("archive_month_screen").assertDoesNotExist()
-    }
-
-    @Test
     fun `daily reflection banner opens reflection tab marks read returns to feed and supports undo`() {
         val nov = YearMonth.of(2026, 11)
         val harness =

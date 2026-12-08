@@ -36,7 +36,7 @@ class MonthlyReflectionViewModel(
     private val buildRolloverQueueUseCase: BuildRolloverQueueUseCase,
     private val executeMonthlyReflectionUseCase: ExecuteMonthlyReflectionUseCase,
     private val clockProvider: ClockProvider,
-    private val rolloverDraftRepository: RolloverDraftRepository? = null,
+    private val rolloverDraftRepository: RolloverDraftRepository,
 ) : ViewModel() {
     private val _uiState =
         MutableStateFlow(
@@ -218,7 +218,7 @@ class MonthlyReflectionViewModel(
                     if (item.task.id == taskId) transform(item) else item
                 }
             val shouldClearNotice =
-                state.syncNotice != null && RolloverTriageSummary.from(updatedItems).allValid
+                state.syncNotice != null && updatedItems.all { it.isValidDecision }
             state.copy(
                 items = updatedItems,
                 syncNotice = if (shouldClearNotice) null else state.syncNotice,
@@ -323,7 +323,7 @@ class MonthlyReflectionViewModel(
     }
 
     private fun persistLatestDraftImmediately() {
-        if (!hasLoadedQueue || draftClearedAfterCompletion || rolloverDraftRepository == null) return
+        if (!hasLoadedQueue || draftClearedAfterCompletion) return
         pendingTitleSaveJob?.cancel()
         pendingTitleSaveJob = null
         viewModelScope.launch {
@@ -332,7 +332,7 @@ class MonthlyReflectionViewModel(
     }
 
     private fun scheduleDebouncedTitleDraftSave() {
-        if (!hasLoadedQueue || draftClearedAfterCompletion || rolloverDraftRepository == null) return
+        if (!hasLoadedQueue || draftClearedAfterCompletion) return
         pendingTitleSaveJob?.cancel()
         pendingTitleSaveJob =
             viewModelScope.launch {
@@ -342,7 +342,7 @@ class MonthlyReflectionViewModel(
     }
 
     private fun flushPendingTitleDraft() {
-        if (!hasLoadedQueue || draftClearedAfterCompletion || rolloverDraftRepository == null) return
+        if (!hasLoadedQueue || draftClearedAfterCompletion) return
         if (pendingTitleSaveJob?.isActive != true) return
         pendingTitleSaveJob?.cancel()
         pendingTitleSaveJob = null
@@ -352,13 +352,12 @@ class MonthlyReflectionViewModel(
     }
 
     private suspend fun persistLatestUiDraft() {
-        val repo = rolloverDraftRepository ?: return
         withContext(NonCancellable) {
             draftWriteMutex.withLock {
                 if (draftClearedAfterCompletion) return@withLock
                 val latestDraft = buildDraftFromItems(_uiState.value.items)
                 try {
-                    repo.saveDraft(latestDraft)
+                    rolloverDraftRepository.saveDraft(latestDraft)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
@@ -369,12 +368,11 @@ class MonthlyReflectionViewModel(
     }
 
     private suspend fun writeDraftSafely(draft: RolloverDraft) {
-        val repo = rolloverDraftRepository ?: return
         withContext(NonCancellable) {
             draftWriteMutex.withLock {
                 if (draftClearedAfterCompletion) return@withLock
                 try {
-                    repo.saveDraft(draft)
+                    rolloverDraftRepository.saveDraft(draft)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
@@ -385,7 +383,6 @@ class MonthlyReflectionViewModel(
     }
 
     private suspend fun clearDraftSafely(markCompleted: Boolean) {
-        val repo = rolloverDraftRepository ?: return
         pendingTitleSaveJob?.cancel()
         pendingTitleSaveJob = null
         withContext(NonCancellable) {
@@ -394,7 +391,7 @@ class MonthlyReflectionViewModel(
                     draftClearedAfterCompletion = true
                 }
                 try {
-                    repo.clearDraft()
+                    rolloverDraftRepository.clearDraft()
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
@@ -404,16 +401,14 @@ class MonthlyReflectionViewModel(
         }
     }
 
-    private suspend fun loadDraftSafely(): RolloverDraft {
-        val repo = rolloverDraftRepository ?: return RolloverDraft.EMPTY
-        return try {
-            repo.getDraft()
+    private suspend fun loadDraftSafely(): RolloverDraft =
+        try {
+            rolloverDraftRepository.getDraft()
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             RolloverDraft.EMPTY
         }
-    }
 
     private fun mergeQueueWithDraft(
         queue: List<Task>,

@@ -1,6 +1,5 @@
 package net.neoturbine.seshat.presentation
 
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.MaterialTheme
@@ -11,12 +10,10 @@ import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLocale
@@ -39,7 +36,6 @@ import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
-import androidx.navigation.toRoute
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
@@ -48,6 +44,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.neoturbine.seshat.R
 import net.neoturbine.seshat.presentation.archive.ArchiveIntent
+import net.neoturbine.seshat.presentation.archive.ArchiveMonthIntent
+import net.neoturbine.seshat.presentation.archive.ArchiveMonthViewModel
 import net.neoturbine.seshat.presentation.archive.ArchiveViewModel
 import net.neoturbine.seshat.presentation.components.formatMonthHeader
 import net.neoturbine.seshat.presentation.journal.JournalEffect
@@ -56,7 +54,6 @@ import net.neoturbine.seshat.presentation.journal.JournalUiState
 import net.neoturbine.seshat.presentation.journal.SnackbarKind
 import net.neoturbine.seshat.presentation.navigation.SeshatNavTransitions
 import net.neoturbine.seshat.presentation.navigation.SeshatRoute
-import net.neoturbine.seshat.presentation.navigation.parseArchiveYearMonthOrNull
 import net.neoturbine.seshat.presentation.navigation.popBackStackIfResumed
 import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionEffect
 import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionViewModel
@@ -343,10 +340,25 @@ internal fun SeshatNavigationGraph(
         modifier = Modifier.fillMaxSize(),
     ) {
         composable<SeshatRoute.Feed> {
-            FeedDestination(content, navigationActions)
+            FeedScreen(
+                uiState = content.journalUiState,
+                captureTextFlow = content.captureTextFlow,
+                onIntent = content.onJournalIntent,
+                onOpenRollover = navigationActions.navigateToRollover,
+                onOpenDailyReflection = navigationActions.navigateToDailyReflectionTab,
+                onOpenArchive = navigationActions.navigateToArchive,
+                onOpenSettings = navigationActions.navigateToSettings,
+                listState = content.feedListState,
+            )
         }
         composable<SeshatRoute.DailyReflection> {
-            DailyReflectionDestination(content, navigationActions)
+            DailyReflectionScreen(
+                uiState = content.journalUiState,
+                onIntent = content.onJournalIntent,
+                onOpenArchive = navigationActions.navigateToArchive,
+                onOpenSettings = navigationActions.navigateToSettings,
+                listState = content.reflectionListState,
+            )
         }
         composable<SeshatRoute.MonthlyReflection> { entry ->
             MonthlyReflectionDestination(
@@ -361,7 +373,7 @@ internal fun SeshatNavigationGraph(
             ArchiveListDestination(entry, viewModelFactory, navigationActions)
         }
         composable<SeshatRoute.ArchiveMonth> { entry ->
-            ArchiveMonthDestination(entry, viewModelFactory, navController, navigationActions)
+            ArchiveMonthDestination(entry, viewModelFactory, navigationActions)
         }
         composable<SeshatRoute.Settings> { entry ->
             SettingsDestination(
@@ -374,41 +386,6 @@ internal fun SeshatNavigationGraph(
                 navigationActions = navigationActions,
             )
         }
-    }
-}
-
-@Composable
-private fun FeedDestination(
-    content: JournalNavigationContent,
-    navigationActions: SeshatNavigationActions,
-) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        FeedScreen(
-            uiState = content.journalUiState,
-            captureTextFlow = content.captureTextFlow,
-            onIntent = content.onJournalIntent,
-            onOpenRollover = navigationActions.navigateToRollover,
-            onOpenDailyReflection = navigationActions.navigateToDailyReflectionTab,
-            onOpenArchive = navigationActions.navigateToArchive,
-            onOpenSettings = navigationActions.navigateToSettings,
-            listState = content.feedListState,
-        )
-    }
-}
-
-@Composable
-private fun DailyReflectionDestination(
-    content: JournalNavigationContent,
-    navigationActions: SeshatNavigationActions,
-) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        DailyReflectionScreen(
-            uiState = content.journalUiState,
-            onIntent = content.onJournalIntent,
-            onOpenArchive = navigationActions.navigateToArchive,
-            onOpenSettings = navigationActions.navigateToSettings,
-            listState = content.reflectionListState,
-        )
     }
 }
 
@@ -438,9 +415,7 @@ private fun MonthlyReflectionDestination(
             }
         }
     }
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        MonthlyReflectionScreen(rolloverState, rolloverViewModel::onIntent, navigationActions.navigateBack)
-    }
+    MonthlyReflectionScreen(rolloverState, rolloverViewModel::onIntent, navigationActions.navigateBack)
 }
 
 @Composable
@@ -451,60 +426,31 @@ private fun ArchiveListDestination(
     archiveViewModel: ArchiveViewModel = viewModel(viewModelStoreOwner = entry, factory = viewModelFactory),
 ) {
     val archiveState by archiveViewModel.uiState.collectAsStateWithLifecycle()
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        ArchiveListScreen(
-            uiState = archiveState,
-            onSelectMonth = navigationActions.navigateToArchiveMonth,
-            onNavigateBack = navigationActions.navigateBack,
-            onRetry = { archiveViewModel.onIntent(ArchiveIntent.RetryLoad) },
-        )
-    }
+    ArchiveListScreen(
+        uiState = archiveState,
+        onSelectMonth = navigationActions.navigateToArchiveMonth,
+        onNavigateBack = navigationActions.navigateBack,
+        onRetry = { archiveViewModel.onIntent(ArchiveIntent.RetryLoad) },
+    )
 }
 
 @Composable
 private fun ArchiveMonthDestination(
     entry: NavBackStackEntry,
     viewModelFactory: ViewModelProvider.Factory,
-    navController: NavHostController,
     navigationActions: SeshatNavigationActions,
-    archiveEntry: NavBackStackEntry =
-        remember(entry) {
-            runCatching { navController.getBackStackEntry<SeshatRoute.Archive>() }.getOrDefault(entry)
-        },
-    archiveViewModel: ArchiveViewModel = viewModel(viewModelStoreOwner = archiveEntry, factory = viewModelFactory),
+    archiveMonthViewModel: ArchiveMonthViewModel =
+        viewModel(viewModelStoreOwner = entry, factory = viewModelFactory),
 ) {
-    val route = entry.toRoute<SeshatRoute.ArchiveMonth>()
-    val parsedMonth = remember(route.yearMonth) { parseArchiveYearMonthOrNull(route.yearMonth) }
-    if (parsedMonth == null) {
-        SideEffect(entry.id) {
-            if (!navController.popBackStack()) {
-                navController.navigate(SeshatRoute.Feed) {
-                    popUpTo(0) { inclusive = true }
-                    launchSingleTop = true
-                }
-            }
-        }
-        return
-    }
-    val archiveState by archiveViewModel.uiState.collectAsStateWithLifecycle()
-    SideEffect(parsedMonth) { archiveViewModel.onIntent(ArchiveIntent.SelectMonth(parsedMonth)) }
-    DisposableEffect(archiveViewModel, parsedMonth) {
-        onDispose {
-            val stillOnArchiveMonth =
-                navController.currentBackStackEntry?.destination?.hasRoute<SeshatRoute.ArchiveMonth>() == true
-            if (!stillOnArchiveMonth) archiveViewModel.onIntent(ArchiveIntent.ClearSelectedMonth)
-        }
-    }
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        ArchiveMonthScreen(
-            yearMonth = parsedMonth,
-            detail = archiveState.selectedMonthDetail?.takeIf { it.yearMonth == parsedMonth },
-            isLoading = archiveState.isLoadingDetail,
-            hasLoadError = archiveState.hasDetailLoadError,
-            onRetry = { archiveViewModel.onIntent(ArchiveIntent.RetryLoad) },
-            onNavigateBack = navigationActions.navigateBack,
-        )
-    }
+    val monthState by archiveMonthViewModel.uiState.collectAsStateWithLifecycle()
+    ArchiveMonthScreen(
+        yearMonth = monthState.yearMonth,
+        detail = monthState.detail,
+        isLoading = monthState.isLoading,
+        hasLoadError = monthState.hasLoadError,
+        onRetry = { archiveMonthViewModel.onIntent(ArchiveMonthIntent.RetryLoad) },
+        onNavigateBack = navigationActions.navigateBack,
+    )
 }
 
 @Composable
@@ -519,15 +465,13 @@ private fun SettingsDestination(
     settingsViewModel: SettingsViewModel = viewModel(viewModelStoreOwner = entry, factory = viewModelFactory),
 ) {
     val settingsState by settingsViewModel.uiState.collectAsStateWithLifecycle()
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        SettingsScreen(
-            uiState = settingsState,
-            onIntent = settingsViewModel::onIntent,
-            onNavigateBack = navigationActions.navigateBack,
-            onSignOut = onSignOut,
-            accountDeletionState = accountDeletionState,
-            onDeleteAccount = onDeleteAccount,
-            onDismissDeleteAccountError = onDismissDeleteAccountError,
-        )
-    }
+    SettingsScreen(
+        uiState = settingsState,
+        onIntent = settingsViewModel::onIntent,
+        onNavigateBack = navigationActions.navigateBack,
+        onSignOut = onSignOut,
+        accountDeletionState = accountDeletionState,
+        onDeleteAccount = onDeleteAccount,
+        onDismissDeleteAccountError = onDismissDeleteAccountError,
+    )
 }

@@ -89,7 +89,7 @@ class SettingsViewModelTest {
         }
 
     @Test
-    fun `swallows preference write IO exceptions cleanly and tracks account sign-out or null optional repos`() =
+    fun `swallows preference write IO exceptions cleanly and tracks account sign-out`() =
         runTest {
             val prefs = FakeSettingsPrefsRepo().apply { failWrites = true }
             val sampleAccount =
@@ -99,12 +99,13 @@ class SettingsViewModelTest {
                     email = "example@example.com",
                 )
             val authRepo = FakeAuthSessionRepo(sampleAccount)
+            val connectivityRepo = FakeConnectivityRepo(initialOffline = false)
 
             val viewModel =
                 SettingsViewModel(
                     preferencesRepository = prefs,
                     authSessionRepository = authRepo,
-                    connectivityRepository = null,
+                    connectivityRepository = connectivityRepo,
                 )
 
             backgroundScope.launch { viewModel.uiState.collect {} }
@@ -122,13 +123,6 @@ class SettingsViewModelTest {
             authRepo.setAccount(null)
             advanceUntilIdle()
             assertNull(viewModel.uiState.value.userAccount)
-
-            // Null auth & connectivity repositories default safely
-            val minimalVm = SettingsViewModel(preferencesRepository = prefs)
-            backgroundScope.launch { minimalVm.uiState.collect {} }
-            advanceUntilIdle()
-            assertNull(minimalVm.uiState.value.userAccount)
-            assertFalse(minimalVm.uiState.value.isOffline)
         }
 
     private class FakeSettingsPrefsRepo : JournalPreferencesRepository {

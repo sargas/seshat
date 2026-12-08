@@ -17,12 +17,12 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import net.neoturbine.seshat.domain.model.RolloverDraftChoice
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.model.UserAccount
 import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionIntent
 import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionUiState
-import net.neoturbine.seshat.presentation.rollover.RolloverChoice
 import net.neoturbine.seshat.presentation.rollover.RolloverError
 import net.neoturbine.seshat.presentation.rollover.RolloverSyncNotice
 import net.neoturbine.seshat.presentation.rollover.RolloverTriageItem
@@ -231,7 +231,10 @@ class SeshatScreenStatesRobolectricTest {
                     targetYearMonth = dec,
                     today = today,
                     isLoading = false,
-                    items = listOf(RolloverTriageItem(task = sampleTask, selectedChoice = RolloverChoice.MARK_DONE)),
+                    items =
+                        listOf(
+                            RolloverTriageItem(task = sampleTask, selectedChoice = RolloverDraftChoice.MARK_DONE),
+                        ),
                     error = RolloverError.COMMIT_FAILED,
                     syncNotice = RolloverSyncNotice.NEW_TASKS_SYNCED,
                 )

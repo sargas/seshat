@@ -74,11 +74,12 @@ class MonthlyReflectionViewModelTest {
                     buildRolloverQueueUseCase = queueUseCase,
                     executeMonthlyReflectionUseCase = executeUseCase,
                     clockProvider = clock,
+                    rolloverDraftRepository = FakeRolloverDraftRepository(),
                 )
             advanceUntilIdle()
 
             // Commit without an active effects collector (simulating background/rotation mid-commit)
-            vm.onIntent(MonthlyReflectionIntent.SelectChoice("t-bg-1", RolloverChoice.MARK_DONE))
+            vm.onIntent(MonthlyReflectionIntent.SelectChoice("t-bg-1", RolloverDraftChoice.MARK_DONE))
             vm.onIntent(MonthlyReflectionIntent.CommitRollover)
             advanceUntilIdle()
 
@@ -152,6 +153,7 @@ class MonthlyReflectionViewModelTest {
                     buildRolloverQueueUseCase = queueUseCase,
                     executeMonthlyReflectionUseCase = executeUseCase,
                     clockProvider = clock,
+                    rolloverDraftRepository = FakeRolloverDraftRepository(),
                 )
 
             val effects = mutableListOf<MonthlyReflectionEffect>()
@@ -169,11 +171,10 @@ class MonthlyReflectionViewModelTest {
             assertNull(initial.items.first { it.task.id == "t-2" }.editedTargetDate)
 
             // Choose Edit & Carry for task1, clear text -> invalid so commit stays disabled
-            viewModel.onIntent(MonthlyReflectionIntent.SelectChoice("t-1", RolloverChoice.EDIT_AND_CARRY))
+            viewModel.onIntent(MonthlyReflectionIntent.SelectChoice("t-1", RolloverDraftChoice.EDIT_AND_CARRY))
             viewModel.onIntent(MonthlyReflectionIntent.UpdateEditedTitle("t-1", "   "))
-            viewModel.onIntent(MonthlyReflectionIntent.SelectChoice("t-2", RolloverChoice.MARK_DONE))
+            viewModel.onIntent(MonthlyReflectionIntent.SelectChoice("t-2", RolloverDraftChoice.MARK_DONE))
             assertFalse(viewModel.uiState.value.canCommit)
-            assertEquals(1, viewModel.uiState.value.decidedCount)
 
             // Enter valid edited title and update target date -> commit enables
             val updatedDate = LocalDate.of(2026, 12, 28)
@@ -181,10 +182,6 @@ class MonthlyReflectionViewModelTest {
             viewModel.onIntent(MonthlyReflectionIntent.UpdateEditedTargetDate("t-1", updatedDate))
             val ready = viewModel.uiState.value
             assertTrue(ready.canCommit)
-            assertEquals(2, ready.decidedCount)
-            assertEquals(1, ready.carryOverCount)
-            assertEquals(1, ready.markDoneCount)
-            assertEquals(0, ready.crossOutCount)
 
             // Commit rollover atomically
             viewModel.onIntent(MonthlyReflectionIntent.CommitRollover)
@@ -232,10 +229,11 @@ class MonthlyReflectionViewModelTest {
                     buildRolloverQueueUseCase = queueUseCase,
                     executeMonthlyReflectionUseCase = executeUseCase,
                     clockProvider = clock,
+                    rolloverDraftRepository = FakeRolloverDraftRepository(),
                 )
             advanceUntilIdle()
 
-            viewModel.onIntent(MonthlyReflectionIntent.SelectChoice("t-1", RolloverChoice.MARK_DONE))
+            viewModel.onIntent(MonthlyReflectionIntent.SelectChoice("t-1", RolloverDraftChoice.MARK_DONE))
             viewModel.onIntent(MonthlyReflectionIntent.CommitRollover)
             advanceUntilIdle()
 
@@ -288,6 +286,7 @@ class MonthlyReflectionViewModelTest {
                     buildRolloverQueueUseCase = queueUseCase,
                     executeMonthlyReflectionUseCase = executeUseCase,
                     clockProvider = clock,
+                    rolloverDraftRepository = FakeRolloverDraftRepository(),
                 )
             advanceUntilIdle()
 
@@ -353,6 +352,7 @@ class MonthlyReflectionViewModelTest {
                     buildRolloverQueueUseCase = queueUseCase,
                     executeMonthlyReflectionUseCase = executeUseCase,
                     clockProvider = clock,
+                    rolloverDraftRepository = FakeRolloverDraftRepository(),
                 )
             advanceUntilIdle()
 
@@ -384,6 +384,7 @@ class MonthlyReflectionViewModelTest {
                     buildRolloverQueueUseCase = queueUseCase,
                     executeMonthlyReflectionUseCase = executeUseCase,
                     clockProvider = clock,
+                    rolloverDraftRepository = FakeRolloverDraftRepository(),
                 )
             advanceUntilIdle()
 
@@ -437,7 +438,7 @@ class MonthlyReflectionViewModelTest {
                 )
             advanceUntilIdle()
 
-            firstVm.onIntent(MonthlyReflectionIntent.SelectChoice("t-1", RolloverChoice.EDIT_AND_CARRY))
+            firstVm.onIntent(MonthlyReflectionIntent.SelectChoice("t-1", RolloverDraftChoice.EDIT_AND_CARRY))
             firstVm.onIntent(MonthlyReflectionIntent.UpdateEditedTargetDate("t-1", null))
             firstVm.onIntent(MonthlyReflectionIntent.UpdateEditedTitle("t-1", "Book AWS exam"))
             firstVm.onIntent(MonthlyReflectionIntent.FlushDraft)
@@ -470,7 +471,7 @@ class MonthlyReflectionViewModelTest {
             val restoredItem =
                 resumedVm.uiState.value.items
                     .first { it.task.id == "t-1" }
-            assertEquals(RolloverChoice.EDIT_AND_CARRY, restoredItem.selectedChoice)
+            assertEquals(RolloverDraftChoice.EDIT_AND_CARRY, restoredItem.selectedChoice)
             assertEquals("Book AWS exam", restoredItem.editedTitle)
             assertNull(restoredItem.editedTargetDate)
             assertNull(
@@ -480,7 +481,7 @@ class MonthlyReflectionViewModelTest {
             )
 
             // Complete remaining item and commit -> local draft clears cleanly
-            resumedVm.onIntent(MonthlyReflectionIntent.SelectChoice("t-2", RolloverChoice.MARK_DONE))
+            resumedVm.onIntent(MonthlyReflectionIntent.SelectChoice("t-2", RolloverDraftChoice.MARK_DONE))
             resumedVm.onIntent(MonthlyReflectionIntent.CommitRollover)
             advanceUntilIdle()
 
@@ -560,7 +561,7 @@ class MonthlyReflectionViewModelTest {
                 viewModel.uiState.value.items
                     .associateBy { it.task.id }
             assertEquals(setOf("mar-open", "apr-open"), itemsById.keys)
-            assertEquals(RolloverChoice.CARRY_OVER, itemsById.getValue("mar-open").selectedChoice)
+            assertEquals(RolloverDraftChoice.CARRY_OVER, itemsById.getValue("mar-open").selectedChoice)
             assertNull(itemsById.getValue("apr-open").selectedChoice)
             // Resolved March task pruned from persisted draft
             assertEquals(setOf("mar-open"), draftRepo.currentDraft.entries.keys)
@@ -606,7 +607,7 @@ class MonthlyReflectionViewModelTest {
             advanceUntilIdle()
 
             // Decide t-1 with Edit & Carry
-            viewModel.onIntent(MonthlyReflectionIntent.SelectChoice("t-1", RolloverChoice.EDIT_AND_CARRY))
+            viewModel.onIntent(MonthlyReflectionIntent.SelectChoice("t-1", RolloverDraftChoice.EDIT_AND_CARRY))
             viewModel.onIntent(MonthlyReflectionIntent.UpdateEditedTitle("t-1", "Scan W-2 and 1099s"))
             advanceUntilIdle()
 
@@ -633,13 +634,13 @@ class MonthlyReflectionViewModelTest {
             assertEquals(listOf("t-1", "t-late"), refreshed.items.map { it.task.id })
             // Existing draft choice & edited title preserved
             val preserved = refreshed.items.first { it.task.id == "t-1" }
-            assertEquals(RolloverChoice.EDIT_AND_CARRY, preserved.selectedChoice)
+            assertEquals(RolloverDraftChoice.EDIT_AND_CARRY, preserved.selectedChoice)
             assertEquals("Scan W-2 and 1099s", preserved.editedTitle)
             assertNull(refreshed.items.first { it.task.id == "t-late" }.selectedChoice)
             assertEquals(nov, repo.currentMonth)
 
             // Deciding the late-synced task auto-clears the calm notice and enables commit
-            viewModel.onIntent(MonthlyReflectionIntent.SelectChoice("t-late", RolloverChoice.CROSS_OUT))
+            viewModel.onIntent(MonthlyReflectionIntent.SelectChoice("t-late", RolloverDraftChoice.CROSS_OUT))
             assertNull(viewModel.uiState.value.syncNotice)
             assertTrue(viewModel.uiState.value.canCommit)
 
@@ -686,7 +687,7 @@ class MonthlyReflectionViewModelTest {
                 )
             advanceUntilIdle()
 
-            viewModel.onIntent(MonthlyReflectionIntent.SelectChoice("t-1", RolloverChoice.MARK_DONE))
+            viewModel.onIntent(MonthlyReflectionIntent.SelectChoice("t-1", RolloverDraftChoice.MARK_DONE))
             advanceUntilIdle()
             assertFalse(draftRepo.currentDraft.isEmpty)
 

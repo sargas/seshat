@@ -21,7 +21,7 @@ import net.neoturbine.seshat.domain.port.QuickCaptureDraftRepository
  */
 internal class QuickCaptureDraftController(
     private val scope: CoroutineScope,
-    private val draftRepository: QuickCaptureDraftRepository?,
+    private val draftRepository: QuickCaptureDraftRepository,
 ) {
     private val _captureText = MutableStateFlow("")
     val captureText: StateFlow<String> = _captureText.asStateFlow()
@@ -63,7 +63,6 @@ internal class QuickCaptureDraftController(
     }
 
     fun flushPendingDraft() {
-        if (draftRepository == null) return
         if (pendingSaveJob?.isActive != true) return
         cancelPendingSave()
         scope.launch {
@@ -72,11 +71,10 @@ internal class QuickCaptureDraftController(
     }
 
     private fun restoreDraft() {
-        val repo = draftRepository ?: return
         scope.launch {
             val restored =
                 try {
-                    repo
+                    draftRepository
                         .getDraft()
                         .take(Task.MAX_TITLE_LENGTH)
                         .takeUnless { it.isBlank() }
@@ -98,7 +96,6 @@ internal class QuickCaptureDraftController(
     }
 
     private fun scheduleDebouncedSave() {
-        if (draftRepository == null) return
         cancelPendingSave()
         pendingSaveJob =
             scope.launch {
@@ -113,7 +110,6 @@ internal class QuickCaptureDraftController(
     }
 
     private suspend fun persistLatestDraft() {
-        val repo = draftRepository ?: return
         withContext(NonCancellable) {
             writeMutex.withLock {
                 val latest = _captureText.value.take(Task.MAX_TITLE_LENGTH)
@@ -121,9 +117,9 @@ internal class QuickCaptureDraftController(
                 if (normalized == lastPersistedDraft) return@withLock
                 try {
                     if (normalized.isEmpty()) {
-                        repo.clearDraft()
+                        draftRepository.clearDraft()
                     } else {
-                        repo.saveDraft(normalized)
+                        draftRepository.saveDraft(normalized)
                     }
                     lastPersistedDraft = normalized
                 } catch (e: CancellationException) {

@@ -37,6 +37,7 @@ import net.neoturbine.seshat.domain.model.ArchivedMonthSummary
 import net.neoturbine.seshat.domain.model.DailyLogSection
 import net.neoturbine.seshat.domain.model.DisplayPreferences
 import net.neoturbine.seshat.domain.model.MonthFeed
+import net.neoturbine.seshat.domain.model.RolloverDraftChoice
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.model.ThemePreference
@@ -53,7 +54,6 @@ import net.neoturbine.seshat.presentation.components.TaskEditorBottomSheet
 import net.neoturbine.seshat.presentation.components.TaskRow
 import net.neoturbine.seshat.presentation.journal.JournalUiState
 import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionUiState
-import net.neoturbine.seshat.presentation.rollover.RolloverChoice
 import net.neoturbine.seshat.presentation.rollover.RolloverError
 import net.neoturbine.seshat.presentation.rollover.RolloverSyncNotice
 import net.neoturbine.seshat.presentation.rollover.RolloverTriageItem
@@ -735,7 +735,7 @@ class SeshatAccessibilityRobolectricTest {
                                 listOf(
                                     RolloverTriageItem(
                                         task = triageTask,
-                                        selectedChoice = RolloverChoice.EDIT_AND_CARRY,
+                                        selectedChoice = RolloverDraftChoice.EDIT_AND_CARRY,
                                         editedTitle = triageTask.title,
                                         editedTargetDate = triageTask.targetDate,
                                     ),

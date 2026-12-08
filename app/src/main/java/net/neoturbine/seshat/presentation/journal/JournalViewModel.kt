@@ -11,15 +11,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
@@ -37,8 +33,6 @@ import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.port.ClockProvider
 import net.neoturbine.seshat.domain.port.ConnectivityRepository
-import net.neoturbine.seshat.domain.port.DefaultDispatcherProvider
-import net.neoturbine.seshat.domain.port.DispatcherProvider
 import net.neoturbine.seshat.domain.port.QuickCaptureDraftRepository
 import net.neoturbine.seshat.domain.port.RolloverDraftRepository
 import net.neoturbine.seshat.domain.port.TaskRepository
@@ -53,12 +47,11 @@ class JournalViewModel(
     private val taskRepository: TaskRepository,
     buildMonthFeedUseCase: BuildMonthFeedUseCase,
     private val clockProvider: ClockProvider,
+    private val connectivityRepository: ConnectivityRepository,
+    rolloverDraftRepository: RolloverDraftRepository,
+    quickCaptureDraftRepository: QuickCaptureDraftRepository,
+    private val savedStateHandle: SavedStateHandle,
     private val idGenerator: () -> String = { UUID.randomUUID().toString() },
-    private val connectivityRepository: ConnectivityRepository? = null,
-    rolloverDraftRepository: RolloverDraftRepository? = null,
-    quickCaptureDraftRepository: QuickCaptureDraftRepository? = null,
-    dispatcherProvider: DispatcherProvider = DefaultDispatcherProvider(),
-    private val savedStateHandle: SavedStateHandle? = null,
 ) : ViewModel() {
     // Kept outside `uiState`'s combine pipeline so typing in Quick Capture never re-runs
     // BuildMonthFeedUseCase or recomposes the Feed/Reflection LazyColumn.
@@ -69,10 +62,8 @@ class JournalViewModel(
         )
     val captureText: StateFlow<String> = captureDraftController.captureText
 
-    private val fallbackEditingTaskId = MutableStateFlow<String?>(null)
     private val editingTaskId: StateFlow<String?> =
-        savedStateHandle?.getStateFlow<String?>(KEY_EDITING_TASK_ID, null)
-            ?: fallbackEditingTaskId.asStateFlow()
+        savedStateHandle.getStateFlow<String?>(KEY_EDITING_TASK_ID, null)
     private val clockRefreshTick = MutableStateFlow(0L)
     private val retryTrigger = MutableStateFlow(0L)
     private val taskMutationMutexes = ConcurrentHashMap<String, Mutex>()
@@ -80,29 +71,11 @@ class JournalViewModel(
     private val _effects = Channel<JournalEffect>(Channel.BUFFERED)
     val effects: Flow<JournalEffect> = _effects.receiveAsFlow()
 
-    private val offlineFlow: Flow<Boolean> =
-        connectivityRepository?.observeIsOffline() ?: flowOf(false)
+    private val offlineFlow: Flow<Boolean> = connectivityRepository.observeIsOffline()
+    private val rolloverDraftFlow: Flow<RolloverDraft> = rolloverDraftRepository.observeDraft()
 
-    private val rolloverDraftFlow: Flow<RolloverDraft> =
-        rolloverDraftRepository?.observeDraft() ?: flowOf(RolloverDraft.EMPTY)
-
-    // Single shared metadata stream so both Feed/Reflection UI and mutations (Daily Reflection,
-    // Undo guards) reuse one Firestore snapshot listener instead of attaching transient `.first()` ones.
-    private val journalMetaFlow: SharedFlow<MetaEmission> =
-        retryTrigger
-            .flatMapLatest { attempt ->
-                taskRepository
-                    .observeJournalMeta()
-                    .map { meta -> MetaEmission(attempt = attempt, result = Result.success(meta)) }
-                    .catch { error ->
-                        rethrowIfPureCancellation(error)
-                        emit(MetaEmission(attempt = attempt, result = Result.failure(error)))
-                    }
-            }.shareIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(5_000),
-                replay = 1,
-            )
+    @Volatile
+    private var latestJournalMeta: JournalMeta? = null
 
     private val activeTasksById = MutableStateFlow<Map<String, Task>>(emptyMap())
 
@@ -126,7 +99,7 @@ class JournalViewModel(
             feed = emptyFeed,
             reflectionFeed = emptyFeed,
             isLoading = isLoading,
-            isOffline = connectivityRepository?.isCurrentlyOffline() ?: false,
+            isOffline = connectivityRepository.isCurrentlyOffline(),
             hasLoadError = hasLoadError,
         )
     }
@@ -134,10 +107,22 @@ class JournalViewModel(
     val uiState: StateFlow<JournalUiState> =
         retryTrigger
             .flatMapLatest { attempt ->
-                val attemptMetaFlow: Flow<JournalMeta> =
-                    journalMetaFlow
-                        .filter { it.attempt == attempt }
-                        .map { it.result.getOrThrow() }
+                // Share one metadata listener across Feed/Reflection projections and cache the latest
+                // emission so Daily Reflection and Undo guards reuse it without extra listeners.
+                val metaResultFlow: SharedFlow<Result<JournalMeta>> =
+                    taskRepository
+                        .observeJournalMeta()
+                        .onEach { meta -> latestJournalMeta = meta }
+                        .map { meta -> Result.success(meta) }
+                        .catch { error ->
+                            rethrowIfPureCancellation(error)
+                            emit(Result.failure(error))
+                        }.shareIn(
+                            scope = viewModelScope,
+                            started = SharingStarted.WhileSubscribed(),
+                            replay = 1,
+                        )
+                val attemptMetaFlow: Flow<JournalMeta> = metaResultFlow.map { it.getOrThrow() }
 
                 val builtFeedsFlow: Flow<BuiltFeeds> =
                     attemptMetaFlow
@@ -165,7 +150,7 @@ class JournalViewModel(
                                         ordering = FeedOrdering.OLDEST_FIRST,
                                     ),
                             )
-                        }.flowOn(dispatcherProvider.default)
+                        }
 
                 val reflectionMetaAndDraftFlow: Flow<ReflectionMetaAndDraft> =
                     combine(
@@ -214,6 +199,7 @@ class JournalViewModel(
                     }
                 }.catch { error ->
                     rethrowIfPureCancellation(error)
+                    latestJournalMeta = null
                     activeTasksById.value = emptyMap()
                     emit(initialUiState(isLoading = false, hasLoadError = true))
                 }
@@ -337,15 +323,11 @@ class JournalViewModel(
     }
 
     override fun onCleared() {
-        savedStateHandle?.remove<String>(KEY_EDITING_TASK_ID)
+        savedStateHandle.remove<String>(KEY_EDITING_TASK_ID)
     }
 
     private fun setEditingTaskId(taskId: String?) {
-        if (savedStateHandle != null) {
-            savedStateHandle[KEY_EDITING_TASK_ID] = taskId
-        } else {
-            fallbackEditingTaskId.value = taskId
-        }
+        savedStateHandle[KEY_EDITING_TASK_ID] = taskId
     }
 
     private suspend fun <T> withTaskLock(
@@ -604,13 +586,8 @@ class JournalViewModel(
         }
     }
 
-    private suspend fun currentJournalMeta(): JournalMeta {
-        val currentAttempt = retryTrigger.value
-        return journalMetaFlow
-            .first { it.attempt == currentAttempt }
-            .result
-            .getOrThrow()
-    }
+    private suspend fun currentJournalMeta(): JournalMeta =
+        latestJournalMeta ?: taskRepository.observeJournalMeta().first().also { latestJournalMeta = it }
 
     private suspend fun runMutation(block: suspend () -> Unit): Boolean =
         try {
@@ -629,11 +606,6 @@ class JournalViewModel(
                 .firstOrNull { it !is CancellationException }
         if (nonCancellationCause == null && error is CancellationException) throw error
     }
-
-    private data class MetaEmission(
-        val attempt: Long,
-        val result: Result<JournalMeta>,
-    )
 
     private data class BuiltFeeds(
         val activeMonth: YearMonth,

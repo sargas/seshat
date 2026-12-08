@@ -47,8 +47,6 @@ sealed interface SeshatRoute {
     data object Settings : SeshatRoute
 }
 
-internal fun parseArchiveYearMonthOrNull(raw: String): YearMonth? = runCatching { YearMonth.parse(raw) }.getOrNull()
-
 internal fun NavDestination?.isTopLevelTab(): Boolean {
     if (this == null) return false
     return hierarchy.any {
