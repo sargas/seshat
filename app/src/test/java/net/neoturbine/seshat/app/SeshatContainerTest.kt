@@ -46,9 +46,12 @@ class SeshatContainerTest {
         val aliceViewModel = createSpyViewModel(aliceSession.viewModelStoreOwner)
 
         assertSame(aliceSession, container.activeSession("alice_uid_123"))
+        assertFalse(aliceViewModel.cleared)
+
         val bobSession = container.activeSession("bob_uid_456")
         val bobViewModel = createSpyViewModel(bobSession.viewModelStoreOwner)
         assertTrue(aliceViewModel.cleared)
+        assertFalse(bobViewModel.cleared)
         assertNotSame(aliceSession.viewModelStoreOwner, bobSession.viewModelStoreOwner)
 
         container.clearActiveSession()
@@ -64,14 +67,14 @@ class SeshatContainerTest {
         val session = container.activeSession("alice_uid_123")
         val scope = session.scope
 
-        assertTrue(scope.signOutGuard.tryStart())
-        assertFalse(scope.signOutGuard.tryStart())
+        assertTrue(scope.isSigningOut.compareAndSet(false, true))
+        assertFalse(scope.isSigningOut.compareAndSet(false, true))
         scope.updateAccountDeletionState(AccountDeletionUiState(isDeleting = true))
         assertTrue(scope.sessionCoroutineScope.isActive)
 
         val reused = container.activeSession("alice_uid_123")
         assertTrue(reused.scope.accountDeletionState.value.isDeleting)
-        assertFalse(reused.scope.signOutGuard.tryStart())
+        assertFalse(reused.scope.isSigningOut.compareAndSet(false, true))
 
         container.markAccountDeleted()
         assertTrue(container.accountDeletedConfirmation.value)
@@ -82,5 +85,16 @@ class SeshatContainerTest {
 
         container.dismissAccountDeletedConfirmation()
         assertFalse(container.accountDeletedConfirmation.value)
+    }
+
+    @Test
+    fun `container accepts overridden authController`() {
+        val customController = object : GoogleCredentialAuthController() {}
+        val container =
+            SeshatContainer(
+                context = ApplicationProvider.getApplicationContext<Context>(),
+                overrides = SeshatContainerOverrides(authController = customController),
+            )
+        assertSame(customController, container.authController)
     }
 }

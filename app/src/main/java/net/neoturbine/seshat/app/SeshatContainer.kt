@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.lifecycle.SAVED_STATE_REGISTRY_OWNER_KEY
 import androidx.lifecycle.VIEW_MODEL_STORE_OWNER_KEY
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -44,6 +46,23 @@ import net.neoturbine.seshat.presentation.journal.JournalViewModel
 import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionViewModel
 import net.neoturbine.seshat.presentation.settings.AccountDeletionUiState
 import net.neoturbine.seshat.presentation.settings.SettingsViewModel
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Active authenticated session pairing a per-user dependency [scope] with a dedicated
+ * [ViewModelStoreOwner] so ViewModels and Firestore snapshot listeners survive configuration
+ * changes for the same user while tearing down immediately on sign-out or account switch.
+ */
+data class ActiveUserSession(
+    val userId: String,
+    val scope: SeshatContainer.UserSessionScope,
+    val viewModelStoreOwner: ViewModelStoreOwner,
+) {
+    internal fun clear() {
+        viewModelStoreOwner.viewModelStore.clear()
+        scope.clear()
+    }
+}
 
 /**
  * Process-scoped manual dependency container (Composition Root).
@@ -61,6 +80,8 @@ class SeshatContainer internal constructor(
 
     val clockProvider: ClockProvider = SystemClockProvider()
     val dispatcherProvider: DispatcherProvider = DefaultDispatcherProvider()
+    val authController: GoogleCredentialAuthController =
+        overrides.authController ?: GoogleCredentialAuthController()
 
     private val dataStorePreferencesRepository: DataStorePreferencesRepository by lazy {
         DataStorePreferencesRepository(context = appContext)
@@ -129,20 +150,37 @@ class SeshatContainer internal constructor(
         _accountDeletedConfirmation.value = false
     }
 
-    private val sessionManager =
-        UserSessionManager<UserSessionScope>(
-            onScopeCleared = { it.clear() },
-        )
+    private val sessionLock = Any()
+    private var currentSession: ActiveUserSession? = null
 
-    fun activeSession(userId: String): ActiveUserSession<UserSessionScope> =
-        sessionManager.getOrCreate(userId, ::UserSessionScope)
+    fun activeSession(userId: String): ActiveUserSession =
+        synchronized(sessionLock) {
+            val existing = currentSession
+            if (existing != null && existing.userId == userId) {
+                return existing
+            }
+            existing?.clear()
+            val store = ViewModelStore()
+            val owner =
+                object : ViewModelStoreOwner {
+                    override val viewModelStore: ViewModelStore = store
+                }
+            ActiveUserSession(
+                userId = userId,
+                scope = UserSessionScope(userId),
+                viewModelStoreOwner = owner,
+            ).also { currentSession = it }
+        }
 
     fun clearActiveSession() {
-        sessionManager.clear()
+        synchronized(sessionLock) {
+            currentSession?.clear()
+            currentSession = null
+        }
     }
 
     internal val activeSessionUserId: String?
-        get() = sessionManager.activeUserId()
+        get() = synchronized(sessionLock) { currentSession?.userId }
 
     internal fun createAuthSessionCleanup(onCleanupStateChanged: (Boolean) -> Unit = {}): AuthSessionCleanup =
         AuthSessionCleanup(
@@ -169,7 +207,7 @@ class SeshatContainer internal constructor(
             CoroutineScope(sessionJob + Dispatchers.Main.immediate)
         }
 
-        internal val signOutGuard: SignOutReentrancyGuard = SignOutReentrancyGuard()
+        internal val isSigningOut = AtomicBoolean(false)
 
         private val _accountDeletionState = MutableStateFlow(AccountDeletionUiState())
         val accountDeletionState: StateFlow<AccountDeletionUiState> = _accountDeletionState.asStateFlow()
@@ -270,6 +308,7 @@ class SeshatContainer internal constructor(
 }
 
 internal data class SeshatContainerOverrides(
+    val authController: GoogleCredentialAuthController? = null,
     val preferencesRepository: JournalPreferencesRepository? = null,
     val silentSignInSuppressionStore: SilentSignInSuppressionStore? = null,
     val authSessionRepository: AuthSessionRepository? = null,

@@ -7,6 +7,7 @@ import android.content.res.Resources
 import android.util.Log
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
+import androidx.credentials.CredentialOption
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.ClearCredentialException
@@ -20,6 +21,7 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Co
 import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseException
+import com.google.firebase.auth.AuthCredential
 import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
@@ -39,13 +41,11 @@ import net.neoturbine.seshat.domain.port.TaskRepository
  * per [GetCredentialRequest] for Android API 36 bottom-sheet responsiveness) and bridges
  * Google ID tokens into Firebase Authentication.
  */
-object GoogleCredentialAuthController {
-    private const val TAG = "Auth"
-
+open class GoogleCredentialAuthController {
     /**
      * Silent auto sign-in on startup for returning users who already authorized this app.
      */
-    suspend fun attemptAutoSignIn(
+    open suspend fun attemptAutoSignIn(
         context: Context,
         suppressionStore: SilentSignInSuppressionStore,
     ): Boolean {
@@ -53,7 +53,6 @@ object GoogleCredentialAuthController {
         if (suppressionStore.isSilentSignInSuppressed()) return false
         val clientId = resolveWebClientId(context) ?: return false
 
-        val credentialManager = CredentialManager.create(context)
         val googleIdOption =
             GetGoogleIdOption
                 .Builder()
@@ -61,21 +60,11 @@ object GoogleCredentialAuthController {
                 .setServerClientId(clientId)
                 .setAutoSelectEnabled(true)
                 .build()
-        val request =
-            GetCredentialRequest
-                .Builder()
-                .addCredentialOption(googleIdOption)
-                .build()
 
         return try {
-            val cred = credentialManager.getCredential(context, request).credential
-            if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-                val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
-                true
-            } else {
-                false
-            }
+            val authCredential = fetchGoogleAuthCredential(context, googleIdOption) ?: return false
+            Firebase.auth.signInWithCredential(authCredential).await()
+            true
         } catch (_: NoCredentialException) {
             false
         } catch (_: GetCredentialException) {
@@ -90,7 +79,7 @@ object GoogleCredentialAuthController {
     /**
      * Interactive "Continue with Google" flow triggered by an explicit user tap.
      */
-    suspend fun signInInteractively(
+    open suspend fun signInInteractively(
         activity: Activity,
         suppressionStore: SilentSignInSuppressionStore,
         onSuccess: () -> Unit,
@@ -103,19 +92,12 @@ object GoogleCredentialAuthController {
             return
         }
 
-        val credentialManager = CredentialManager.create(activity)
         val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
-        val request =
-            GetCredentialRequest
-                .Builder()
-                .addCredentialOption(signInOption)
-                .build()
 
         try {
-            val cred = credentialManager.getCredential(activity, request).credential
-            if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-                val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+            val authCredential = fetchGoogleAuthCredential(activity, signInOption)
+            if (authCredential != null) {
+                Firebase.auth.signInWithCredential(authCredential).await()
                 suppressionStore.setSilentSignInSuppressed(false)
                 onSuccess()
             } else {
@@ -143,7 +125,7 @@ object GoogleCredentialAuthController {
      * Clears Credential Manager state and signs out of Firebase Auth inside [NonCancellable]
      * so UI teardown cannot cancel sign-out cleanup or leave orphaned listeners.
      */
-    suspend fun signOut(
+    open suspend fun signOut(
         context: Context,
         suppressionStore: SilentSignInSuppressionStore,
     ) {
@@ -162,7 +144,7 @@ object GoogleCredentialAuthController {
      * Re-authentication runs *before* any Firestore mutations so cancelling or selecting a
      * mismatched Google account never leaves a partially wiped journal.
      */
-    suspend fun deleteAccount(
+    open suspend fun deleteAccount(
         activity: Activity,
         taskRepository: TaskRepository,
         isOffline: () -> Boolean,
@@ -189,28 +171,35 @@ object GoogleCredentialAuthController {
         )
     }
 
+    private suspend fun fetchGoogleAuthCredential(
+        context: Context,
+        option: CredentialOption,
+    ): AuthCredential? {
+        val request =
+            GetCredentialRequest
+                .Builder()
+                .addCredentialOption(option)
+                .build()
+        val credential = CredentialManager.create(context).getCredential(context, request).credential
+        if (credential !is CustomCredential || credential.type != TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+            return null
+        }
+        val token = GoogleIdTokenCredential.createFrom(credential.data).idToken
+        return GoogleAuthProvider.getCredential(token, null)
+    }
+
     private suspend fun reauthenticateInteractively(
         activity: Activity,
         currentUser: FirebaseUser,
     ): AccountDeletionOutcome {
         val clientId = resolveWebClientId(activity) ?: return AccountDeletionOutcome.FAILED
-        val credentialManager = CredentialManager.create(activity)
         val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
-        val request =
-            GetCredentialRequest
-                .Builder()
-                .addCredentialOption(signInOption)
-                .build()
 
         return try {
-            val cred = credentialManager.getCredential(activity, request).credential
-            if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
-                val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                currentUser.reauthenticate(GoogleAuthProvider.getCredential(token, null)).await()
-                AccountDeletionOutcome.SUCCESS
-            } else {
-                AccountDeletionOutcome.FAILED
-            }
+            val authCredential =
+                fetchGoogleAuthCredential(activity, signInOption) ?: return AccountDeletionOutcome.FAILED
+            currentUser.reauthenticate(authCredential).await()
+            AccountDeletionOutcome.SUCCESS
         } catch (e: CancellationException) {
             throw e
         } catch (e: GetCredentialCancellationException) {
@@ -326,8 +315,11 @@ object GoogleCredentialAuthController {
         }
     }
 
-    private const val DEFAULT_WEB_CLIENT_ID_RES_NAME = "default_web_client_id"
-    private const val ERROR_USER_MISMATCH = "ERROR_USER_MISMATCH"
+    private companion object {
+        const val TAG = "Auth"
+        const val DEFAULT_WEB_CLIENT_ID_RES_NAME = "default_web_client_id"
+        const val ERROR_USER_MISMATCH = "ERROR_USER_MISMATCH"
+    }
 }
 
 enum class AccountDeletionOutcome {

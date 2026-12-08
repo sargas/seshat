@@ -22,46 +22,32 @@ internal class AuthSessionCleanup(
                 previousUserId?.takeIf { it.isNotBlank() && userId == null }
             } ?: return
 
-        withContext(NonCancellable) {
-            onCleanupStateChanged(true)
-            try {
+        val firstFailure =
+            withContext(NonCancellable) {
+                onCleanupStateChanged(true)
                 try {
-                    clearActiveSession()
-                } finally {
-                    try {
-                        clearRolloverDraft(signedOutUserId)
-                    } finally {
-                        try {
-                            clearQuickCaptureDraft(signedOutUserId)
-                        } finally {
-                            clearFirestorePersistence()
+                    val cleanupSteps: List<suspend () -> Unit> =
+                        listOf(
+                            { clearActiveSession() },
+                            { clearRolloverDraft(signedOutUserId) },
+                            { clearQuickCaptureDraft(signedOutUserId) },
+                            { clearFirestorePersistence() },
+                        )
+                    var failure: Throwable? = null
+                    for (step in cleanupSteps) {
+                        runCatching { step() }.onFailure { error ->
+                            if (failure == null) {
+                                failure = error
+                            } else {
+                                failure.addSuppressed(error)
+                            }
                         }
                     }
+                    failure
+                } finally {
+                    onCleanupStateChanged(false)
                 }
-            } finally {
-                onCleanupStateChanged(false)
             }
-        }
-    }
-}
-
-internal class SignOutReentrancyGuard {
-    private val lock = Any()
-    private var isSigningOut = false
-
-    fun tryStart(): Boolean =
-        synchronized(lock) {
-            if (isSigningOut) {
-                false
-            } else {
-                isSigningOut = true
-                true
-            }
-        }
-
-    fun reset() {
-        synchronized(lock) {
-            isSigningOut = false
-        }
+        firstFailure?.let { throw it }
     }
 }

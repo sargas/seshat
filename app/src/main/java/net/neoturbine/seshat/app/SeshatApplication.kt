@@ -6,8 +6,6 @@ class SeshatApplication : Application() {
     lateinit var container: SeshatContainer
         internal set
 
-    internal var authActions: SeshatAuthActions = DefaultSeshatAuthActions
-
     override fun onCreate() {
         super.onCreate()
         container = SeshatContainer(this)

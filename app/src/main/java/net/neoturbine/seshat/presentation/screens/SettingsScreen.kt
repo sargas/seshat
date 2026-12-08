@@ -124,7 +124,15 @@ fun SettingsScreen(
         }
     }
 
-    if (showSignOutConfirm) SignOutConfirmationDialog(onDismiss = { showSignOutConfirm = false }, onConfirm = onSignOut)
+    if (showSignOutConfirm) {
+        SignOutConfirmationDialog(
+            onDismiss = { showSignOutConfirm = false },
+            onConfirm = {
+                showSignOutConfirm = false
+                onSignOut()
+            },
+        )
+    }
     if (showDeleteAccountConfirm) {
         DeleteAccountConfirmationDialog(
             onDismiss = { showDeleteAccountConfirm = false },

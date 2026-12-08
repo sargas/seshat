@@ -14,8 +14,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import net.neoturbine.seshat.app.AccountDeletionOutcome
+import net.neoturbine.seshat.app.GoogleCredentialAuthController
 import net.neoturbine.seshat.app.SeshatApplication
-import net.neoturbine.seshat.app.SeshatAuthActions
 import net.neoturbine.seshat.app.SeshatContainer
 import net.neoturbine.seshat.app.SeshatContainerOverrides
 import net.neoturbine.seshat.data.repository.SilentSignInSuppressionStore
@@ -55,26 +55,12 @@ class MainActivityRobolectricTest {
         val cleanupGate = CompletableDeferred<Unit>()
         var blockNextCleanup = false
 
-        val container =
-            createTestContainer(
-                app = app,
-                prefsFlow = prefsFlow,
-                authFlow = authFlow,
-                onClearPersistence = {
-                    if (blockNextCleanup) {
-                        blockNextCleanup = false
-                        cleanupGate.await()
-                    }
-                    clearPersistenceCalls += 1
-                },
-            )
-
         val autoSignInGate = CompletableDeferred<Boolean>()
         var autoSignInCalls = 0
         var failInteractiveOnce = true
 
-        val authActions =
-            fakeAuthActions(
+        val authController =
+            fakeAuthController(
                 onAttemptAutoSignIn = {
                     autoSignInCalls++
                     autoSignInGate.await()
@@ -95,6 +81,21 @@ class MainActivityRobolectricTest {
                 },
             )
 
+        val container =
+            createTestContainer(
+                app = app,
+                authController = authController,
+                prefsFlow = prefsFlow,
+                authFlow = authFlow,
+                onClearPersistence = {
+                    if (blockNextCleanup) {
+                        blockNextCleanup = false
+                        cleanupGate.await()
+                    }
+                    clearPersistenceCalls += 1
+                },
+            )
+
         try {
             composeTestRule.mainClock.autoAdvance = false
             composeTestRule.setContent {
@@ -102,7 +103,6 @@ class MainActivityRobolectricTest {
                     SeshatAuthenticatedRoot(
                         activity = composeTestRule.activity,
                         container = container,
-                        authActions = authActions,
                     )
                 }
             }
@@ -172,6 +172,7 @@ class MainActivityRobolectricTest {
 
     private fun createTestContainer(
         app: SeshatApplication,
+        authController: GoogleCredentialAuthController,
         prefsFlow: Flow<DisplayPreferences>,
         authFlow: MutableStateFlow<UserAccount?>,
         onClearPersistence: suspend () -> Unit = {},
@@ -180,6 +181,7 @@ class MainActivityRobolectricTest {
             context = app,
             overrides =
                 SeshatContainerOverrides(
+                    authController = authController,
                     preferencesRepository =
                         object : JournalPreferencesRepository {
                             override fun observeDisplayPreferences(): Flow<DisplayPreferences> = prefsFlow
@@ -217,11 +219,11 @@ class MainActivityRobolectricTest {
                 ),
         )
 
-    private fun fakeAuthActions(
+    private fun fakeAuthController(
         onAttemptAutoSignIn: suspend () -> Boolean = { false },
         onSignInInteractively: suspend (onSuccess: () -> Unit, onError: (String) -> Unit) -> Unit = { _, _ -> },
-    ): SeshatAuthActions =
-        object : SeshatAuthActions {
+    ): GoogleCredentialAuthController =
+        object : GoogleCredentialAuthController() {
             override suspend fun attemptAutoSignIn(
                 context: Context,
                 suppressionStore: SilentSignInSuppressionStore,

@@ -3,8 +3,6 @@ package net.neoturbine.seshat
 import android.app.Activity
 import android.graphics.Color
 import android.os.Bundle
-import android.view.View
-import android.view.ViewTreeObserver
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -14,7 +12,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -23,21 +20,19 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.HasDefaultViewModelProviderFactory
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import net.neoturbine.seshat.app.AccountDeletionOutcome
-import net.neoturbine.seshat.app.DefaultSeshatAuthActions
 import net.neoturbine.seshat.app.SeshatApplication
-import net.neoturbine.seshat.app.SeshatAuthActions
 import net.neoturbine.seshat.app.SeshatContainer
 import net.neoturbine.seshat.domain.model.DisplayPreferences
 import net.neoturbine.seshat.domain.model.ThemePreference
@@ -50,41 +45,24 @@ import net.neoturbine.seshat.ui.theme.SeshatTheme
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        val app = application as SeshatApplication
-        val container = app.container
-        val authActions = app.authActions
-        var isPreferencesGateOpen = false
-        val hasTimedOut = mutableStateOf(false)
-        installPreferencesPreDrawGate { isPreferencesGateOpen }
+        val container = (application as SeshatApplication).container
+        var displayPreferences by mutableStateOf<DisplayPreferences?>(null)
+        splashScreen.setKeepOnScreenCondition { displayPreferences == null }
 
-        // Ensure a stalled DataStore read never freezes the cold-start frame indefinitely.
         lifecycleScope.launch {
-            delay(PRE_DRAW_TIMEOUT_MILLIS)
-            if (!isPreferencesGateOpen) {
-                hasTimedOut.value = true
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                container.preferencesRepository.observeDisplayPreferences().collect { prefs ->
+                    displayPreferences = prefs
+                }
             }
         }
 
         setContent {
-            val displayPreferences by container.preferencesRepository
-                .observeDisplayPreferences()
-                .collectAsStateWithLifecycle(initialValue = null)
-
-            val loadedPreferences =
-                displayPreferences
-                    ?: if (hasTimedOut.value) {
-                        DisplayPreferences()
-                    } else {
-                        return@setContent
-                    }
-            SideEffect {
-                if (!isPreferencesGateOpen) {
-                    isPreferencesGateOpen = true
-                }
-            }
+            val loadedPreferences = displayPreferences ?: return@setContent
 
             val systemDark = isSystemInDarkTheme()
             val useDarkTheme =
@@ -103,37 +81,9 @@ class MainActivity : ComponentActivity() {
                 SeshatAuthenticatedRoot(
                     activity = this@MainActivity,
                     container = container,
-                    authActions = authActions,
                 )
             }
         }
-    }
-
-    // Hold the first frame on the native launch screen until DataStore emits the saved
-    // DisplayPreferences (or the timeout fallback fires) so explicit Dark or Light mode
-    // never flashes on cold start.
-    private fun installPreferencesPreDrawGate(isLoaded: () -> Boolean) {
-        val contentView = findViewById<View>(android.R.id.content)
-        val listener =
-            object : ViewTreeObserver.OnPreDrawListener {
-                override fun onPreDraw(): Boolean =
-                    if (isLoaded()) {
-                        if (contentView.viewTreeObserver.isAlive) {
-                            contentView.viewTreeObserver.removeOnPreDrawListener(this)
-                        }
-                        true
-                    } else {
-                        false
-                    }
-            }
-        contentView.viewTreeObserver.addOnPreDrawListener(listener)
-        lifecycle.addObserver(
-            LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_DESTROY && contentView.viewTreeObserver.isAlive) {
-                    contentView.viewTreeObserver.removeOnPreDrawListener(listener)
-                }
-            },
-        )
     }
 
     @Composable
@@ -149,17 +99,12 @@ class MainActivity : ComponentActivity() {
             onDispose {}
         }
     }
-
-    internal companion object {
-        const val PRE_DRAW_TIMEOUT_MILLIS = 500L
-    }
 }
 
 @Composable
 internal fun SeshatAuthenticatedRoot(
     activity: Activity,
     container: SeshatContainer,
-    authActions: SeshatAuthActions = DefaultSeshatAuthActions,
 ) {
     val signedInAccount by container.authSessionRepository
         .observeSignedInAccount()
@@ -183,7 +128,7 @@ internal fun SeshatAuthenticatedRoot(
                 isInitialAuthState = false
                 if (account == null && !hasAttemptedAutoSignIn) {
                     try {
-                        authActions.attemptAutoSignIn(
+                        container.authController.attemptAutoSignIn(
                             context = activity,
                             suppressionStore = container.silentSignInSuppressionStore,
                         )
@@ -205,11 +150,11 @@ internal fun SeshatAuthenticatedRoot(
         }
 
         account == null -> {
-            SeshatUnauthenticatedRoot(activity, container, authActions)
+            SeshatUnauthenticatedRoot(activity, container)
         }
 
         else -> {
-            SeshatSignedInRoot(activity, container, account.uid, authActions)
+            SeshatSignedInRoot(activity, container, account.uid)
         }
     }
 }
@@ -218,7 +163,6 @@ internal fun SeshatAuthenticatedRoot(
 private fun SeshatUnauthenticatedRoot(
     activity: Activity,
     container: SeshatContainer,
-    authActions: SeshatAuthActions,
 ) {
     val coroutineScope = rememberCoroutineScope()
     val showAccountDeletedBanner by container.accountDeletedConfirmation.collectAsStateWithLifecycle()
@@ -241,7 +185,7 @@ private fun SeshatUnauthenticatedRoot(
                 authErrorMessage = null
                 container.dismissAccountDeletedConfirmation()
                 coroutineScope.launch {
-                    authActions.signInInteractively(
+                    container.authController.signInInteractively(
                         activity = activity,
                         suppressionStore = container.silentSignInSuppressionStore,
                         onSuccess = {
@@ -269,7 +213,6 @@ private fun SeshatSignedInRoot(
     activity: Activity,
     container: SeshatContainer,
     userId: String,
-    authActions: SeshatAuthActions,
 ) {
     // Keep authenticated ViewModels and Firestore listeners scoped to this user.
     key(userId) {
@@ -300,7 +243,6 @@ private fun SeshatSignedInRoot(
                         activity = activity,
                         container = container,
                         userScope = userScope,
-                        authActions = authActions,
                     )
                 },
                 accountDeletionState = accountDeletionState,
@@ -309,7 +251,6 @@ private fun SeshatSignedInRoot(
                         activity = activity,
                         container = container,
                         userScope = userScope,
-                        authActions = authActions,
                     )
                 },
                 onDismissDeleteAccountError = userScope::dismissAccountDeletionError,
@@ -322,19 +263,18 @@ private fun launchSignOut(
     activity: Activity,
     container: SeshatContainer,
     userScope: SeshatContainer.UserSessionScope,
-    authActions: SeshatAuthActions,
 ) {
-    if (!userScope.signOutGuard.tryStart()) return
+    if (!userScope.isSigningOut.compareAndSet(false, true)) return
     val appContext = activity.applicationContext
     userScope.sessionCoroutineScope.launch {
         try {
-            authActions.signOut(
+            container.authController.signOut(
                 context = appContext,
                 suppressionStore = container.silentSignInSuppressionStore,
             )
         } finally {
             if (container.authSessionRepository.currentAccount() != null) {
-                userScope.signOutGuard.reset()
+                userScope.isSigningOut.set(false)
             }
         }
     }
@@ -344,14 +284,13 @@ private fun launchAccountDeletion(
     activity: Activity,
     container: SeshatContainer,
     userScope: SeshatContainer.UserSessionScope,
-    authActions: SeshatAuthActions,
 ) {
-    if (!userScope.signOutGuard.tryStart()) return
+    if (!userScope.isSigningOut.compareAndSet(false, true)) return
     userScope.updateAccountDeletionState(AccountDeletionUiState(isDeleting = true))
     userScope.sessionCoroutineScope.launch {
         val outcome =
             try {
-                authActions.deleteAccount(
+                container.authController.deleteAccount(
                     activity = activity,
                     taskRepository = userScope.taskRepository,
                     isOffline = container.connectivityRepository::isCurrentlyOffline,
@@ -360,7 +299,7 @@ private fun launchAccountDeletion(
                 )
             } finally {
                 if (container.authSessionRepository.currentAccount() != null) {
-                    userScope.signOutGuard.reset()
+                    userScope.isSigningOut.set(false)
                 }
             }
         userScope.updateAccountDeletionState(outcome.toUiState())

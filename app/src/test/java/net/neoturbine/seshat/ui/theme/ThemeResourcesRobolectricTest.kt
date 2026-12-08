@@ -18,24 +18,50 @@ class ThemeResourcesRobolectricTest {
     @Test
     @Config(sdk = [36], qualifiers = "notnight")
     fun `light theme windowBackground and splash screen match Archival Parchment`() {
-        val themedContext = ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_Seshat)
+        val app = RuntimeEnvironment.getApplication()
+        val themedContext = ContextThemeWrapper(app, R.style.Theme_Seshat)
         assertThemeColorAttr(themedContext, android.R.attr.windowBackground, ParchmentBackground.toArgb())
         assertThemeColorAttr(
             themedContext,
             android.R.attr.windowSplashScreenBackground,
             ParchmentBackground.toArgb(),
         )
+
+        val startingContext = ContextThemeWrapper(app, R.style.Theme_Seshat_Starting)
+        assertThemeColorAttr(
+            startingContext,
+            androidx.core.splashscreen.R.attr.windowSplashScreenBackground,
+            ParchmentBackground.toArgb(),
+        )
+        assertThemeResourceAttr(
+            startingContext,
+            androidx.core.splashscreen.R.attr.postSplashScreenTheme,
+            R.style.Theme_Seshat,
+        )
     }
 
     @Test
     @Config(sdk = [36], qualifiers = "night")
     fun `dark theme windowBackground and splash screen match Evening Desk`() {
-        val themedContext = ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_Seshat)
+        val app = RuntimeEnvironment.getApplication()
+        val themedContext = ContextThemeWrapper(app, R.style.Theme_Seshat)
         assertThemeColorAttr(themedContext, android.R.attr.windowBackground, ObsidianBackground.toArgb())
         assertThemeColorAttr(
             themedContext,
             android.R.attr.windowSplashScreenBackground,
             ObsidianBackground.toArgb(),
+        )
+
+        val startingContext = ContextThemeWrapper(app, R.style.Theme_Seshat_Starting)
+        assertThemeColorAttr(
+            startingContext,
+            androidx.core.splashscreen.R.attr.windowSplashScreenBackground,
+            ObsidianBackground.toArgb(),
+        )
+        assertThemeResourceAttr(
+            startingContext,
+            androidx.core.splashscreen.R.attr.postSplashScreenTheme,
+            R.style.Theme_Seshat,
         )
     }
 
@@ -48,5 +74,16 @@ class ThemeResourcesRobolectricTest {
         val resolved = context.theme.resolveAttribute(attrRes, typedValue, true)
         assertTrue("Expected theme attribute $attrRes to resolve", resolved)
         assertEquals(expectedArgb, typedValue.data)
+    }
+
+    private fun assertThemeResourceAttr(
+        context: Context,
+        attrRes: Int,
+        expectedResId: Int,
+    ) {
+        val typedValue = TypedValue()
+        val resolved = context.theme.resolveAttribute(attrRes, typedValue, true)
+        assertTrue("Expected theme attribute $attrRes to resolve", resolved)
+        assertEquals(expectedResId, typedValue.resourceId)
     }
 }

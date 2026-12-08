@@ -4,7 +4,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -92,16 +91,24 @@ class AuthSessionCleanupTest {
         }
 
     @Test
-    fun `sign out reentrancy guard accepts only one concurrent request`() {
-        val guard = SignOutReentrancyGuard()
+    fun `multiple cleanup failures preserve primary exception with suppressed follow-ups`() =
+        runTest {
+            val cleanupEvents = mutableListOf<String>()
+            val cleanup =
+                AuthSessionCleanup(
+                    initialUserId = "alice_uid_123",
+                    clearRolloverDraft = { throw IllegalStateException("Rollover failure") },
+                    clearQuickCaptureDraft = { throw IllegalArgumentException("Capture failure") },
+                    clearActiveSession = { cleanupEvents.add("session") },
+                    clearFirestorePersistence = { cleanupEvents.add("firestore") },
+                )
 
-        assertTrue(guard.tryStart())
-        assertFalse(guard.tryStart())
-
-        guard.reset()
-
-        assertTrue(guard.tryStart())
-    }
+            val failure = runCatching { cleanup.onAccountChanged(null) }.exceptionOrNull()
+            assertTrue(failure is IllegalStateException)
+            assertEquals(1, failure?.suppressedExceptions?.size)
+            assertTrue(failure?.suppressedExceptions?.first() is IllegalArgumentException)
+            assertEquals(listOf("session", "firestore"), cleanupEvents)
+        }
 
     private fun cleanup(
         initialUserId: String?,
