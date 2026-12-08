@@ -1,31 +1,19 @@
 package net.neoturbine.seshat.presentation.components
 
 import androidx.activity.ComponentActivity
-import androidx.compose.foundation.layout.Column
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.state.ToggleableState
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
-import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.tryPerformAccessibilityChecks
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.ui.theme.SeshatTheme
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -164,69 +152,5 @@ class TaskRowRobolectricTest {
         composeTestRule.onNodeWithText("Restore to open").assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
         assertEquals(1, crossOutCount)
-    }
-
-    @Test
-    fun `consolidates TalkBack focus stops to one per row and exposes status-specific semantics`() {
-        var toggledId: String? = null
-        var editedId: String? = null
-        val openTask = sampleTask(id = "open", title = "Open item", status = TaskStatus.OPEN, carryoverCount = 1)
-        val doneTask = sampleTask(id = "done", title = "Done item", status = TaskStatus.DONE)
-        val crossedTask = sampleTask(id = "cross", title = "Crossed item", status = TaskStatus.CROSSED_OUT)
-
-        composeTestRule.enableAccessibilityChecks()
-        composeTestRule.setContent {
-            SeshatTheme {
-                Column {
-                    listOf(openTask, doneTask, crossedTask).forEach { task ->
-                        TaskRow(
-                            task = task,
-                            today = today,
-                            onToggleComplete = { toggledId = task.id },
-                            onEditClick = { editedId = task.id },
-                            onToggleCrossOut = {},
-                            onDelete = {},
-                        )
-                    }
-                }
-            }
-        }
-        composeTestRule.waitForIdle()
-
-        // Single merged semantics node per row
-        val openNode = composeTestRule.onNodeWithTag("task_row_open").fetchSemanticsNode()
-        assertTrue(openNode.children.isEmpty())
-        assertEquals(Role.Checkbox, openNode.config[SemanticsProperties.Role])
-        assertEquals(ToggleableState.Off, openNode.config[SemanticsProperties.ToggleableState])
-        assertEquals("Open", openNode.config[SemanticsProperties.StateDescription])
-        assertEquals("Mark done", openNode.config[SemanticsActions.OnClick].label)
-        assertTrue(openNode.config[SemanticsActions.OnClick].action?.invoke() == true)
-        assertEquals("open", toggledId)
-        assertEquals(
-            listOf("Edit", "Cross out", "Delete"),
-            openNode.config[SemanticsActions.CustomActions].map { it.label },
-        )
-
-        val doneNode = composeTestRule.onNodeWithTag("task_row_done").fetchSemanticsNode()
-        assertTrue(doneNode.children.isEmpty())
-        composeTestRule
-            .onNodeWithTag("task_row_done")
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.On))
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Completed"))
-        assertEquals("Reopen", doneNode.config[SemanticsActions.OnClick].label)
-
-        val crossedNode = composeTestRule.onNodeWithTag("task_row_cross").fetchSemanticsNode()
-        assertTrue(crossedNode.children.isEmpty())
-        assertEquals(Role.Button, crossedNode.config[SemanticsProperties.Role])
-        assertFalse(SemanticsProperties.ToggleableState in crossedNode.config)
-        assertEquals("Edit", crossedNode.config[SemanticsActions.OnClick].label)
-        assertTrue(crossedNode.config[SemanticsActions.OnClick].action?.invoke() == true)
-        assertEquals("cross", editedId)
-        assertEquals(
-            listOf("Restore to open", "Delete"),
-            crossedNode.config[SemanticsActions.CustomActions].map { it.label },
-        )
-
-        composeTestRule.onRoot().tryPerformAccessibilityChecks()
     }
 }

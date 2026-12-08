@@ -57,6 +57,27 @@ naming:
     constantPattern: '[A-Z][A-Za-z0-9_]*'
 
 style:
+  ForbiddenMethodCall:
+    active: true
+    excludes:
+      - '**/test/**'
+      - '**/androidTest/**'
+      - '**/domain/port/ClockProvider.kt'
+    methods:
+      - value: 'java.time.LocalDate.now'
+        reason: 'Inject ClockProvider instead of calling LocalDate.now().'
+      - value: 'java.time.YearMonth.now'
+        reason: 'Inject ClockProvider instead of calling YearMonth.now().'
+      - value: 'java.time.Instant.now'
+        reason: 'Inject ClockProvider instead of calling Instant.now().'
+      - value: 'java.time.LocalDateTime.now'
+        reason: 'Inject ClockProvider instead of calling LocalDateTime.now().'
+      - value: 'java.time.ZonedDateTime.now'
+        reason: 'Inject ClockProvider instead of calling ZonedDateTime.now().'
+      - value: 'java.lang.System.currentTimeMillis'
+        reason: 'Inject ClockProvider instead of calling System.currentTimeMillis().'
+      - value: 'java.util.Locale.getDefault'
+        reason: 'Use LocaleListCompat or Compose LocalConfiguration locale instead of Locale.getDefault().'
   MagicNumber:
     active: true
     excludes:

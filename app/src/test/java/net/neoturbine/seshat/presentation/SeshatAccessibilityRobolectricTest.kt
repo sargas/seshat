@@ -206,6 +206,8 @@ class SeshatAccessibilityRobolectricTest {
         assertFalse(SemanticsProperties.ToggleableState in crossedRowConfig)
         assertEquals("Crossed out", crossedRowConfig[SemanticsProperties.StateDescription])
         assertEquals("Edit", crossedRowConfig[SemanticsActions.OnClick].label)
+        assertTrue(crossedRowConfig[SemanticsActions.OnClick].action?.invoke() == true)
+        assertEquals("t-crossed", editedId)
 
         // CustomAccessibilityActions on OPEN TaskRow expose Edit, Cross out, Delete
         val openRowActions = openRowNode.config[SemanticsActions.CustomActions]
@@ -226,6 +228,18 @@ class SeshatAccessibilityRobolectricTest {
 
     @Test
     fun `prompt banners and archive task row avoid duplicate merged announcements`() {
+        val archivedDone =
+            sampleTask(
+                id = "arch-done",
+                title = "File receipts",
+                status = TaskStatus.DONE,
+            )
+        val archivedCrossed =
+            sampleTask(
+                id = "arch-crossed",
+                title = "Drop old hobby",
+                status = TaskStatus.CROSSED_OUT,
+            )
         val archivedMigrated =
             sampleTask(
                 id = "arch-1",
@@ -233,6 +247,12 @@ class SeshatAccessibilityRobolectricTest {
                 status = TaskStatus.MIGRATED,
                 targetDate = LocalDate.of(2026, 11, 25),
                 carryoverCount = 1,
+            )
+        val archivedOpen =
+            sampleTask(
+                id = "arch-open",
+                title = "Legacy open note",
+                status = TaskStatus.OPEN,
             )
 
         composeTestRule.enableAccessibilityChecks()
@@ -244,7 +264,9 @@ class SeshatAccessibilityRobolectricTest {
                         onStartRollover = {},
                     )
                     DailyReflectionBanner(onStartDailyReflection = {})
-                    ArchiveTaskRow(task = archivedMigrated)
+                    listOf(archivedDone, archivedCrossed, archivedMigrated, archivedOpen).forEach { task ->
+                        ArchiveTaskRow(task = task)
+                    }
                 }
             }
         }
@@ -265,12 +287,30 @@ class SeshatAccessibilityRobolectricTest {
         )
         assertFalse(SemanticsProperties.Text in dailyNode.config)
 
+        val doneConfig = composeTestRule.onNodeWithTag("archive_task_row_arch-done").fetchSemanticsNode().config
+        assertFalse(SemanticsActions.OnClick in doneConfig)
+        assertFalse(SemanticsProperties.Text in doneConfig)
+        assertTrue(doneConfig[SemanticsProperties.ContentDescription].single().contains("Completed: File receipts"))
+
+        val crossedConfig = composeTestRule.onNodeWithTag("archive_task_row_arch-crossed").fetchSemanticsNode().config
+        assertFalse(SemanticsActions.OnClick in crossedConfig)
+        assertFalse(SemanticsProperties.Text in crossedConfig)
+        assertTrue(
+            crossedConfig[SemanticsProperties.ContentDescription].single().contains("Crossed out: Drop old hobby"),
+        )
+
         val archiveNode = composeTestRule.onNodeWithTag("archive_task_row_arch-1").fetchSemanticsNode()
         val archiveDesc = archiveNode.config[SemanticsProperties.ContentDescription].single()
+        assertFalse(SemanticsActions.OnClick in archiveNode.config)
         assertTrue(archiveDesc.contains("Carried over: Draft architecture notes"))
         assertTrue(archiveDesc.contains("by Nov 25"))
         assertTrue(archiveDesc.contains("Carried over 1 month"))
         assertFalse(SemanticsProperties.Text in archiveNode.config)
+
+        val openConfig = composeTestRule.onNodeWithTag("archive_task_row_arch-open").fetchSemanticsNode().config
+        assertFalse(SemanticsActions.OnClick in openConfig)
+        assertFalse(SemanticsProperties.Text in openConfig)
+        assertTrue(openConfig[SemanticsProperties.ContentDescription].single().contains("Open: Legacy open note"))
 
         composeTestRule.onRoot().tryPerformAccessibilityChecks()
     }

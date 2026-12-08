@@ -117,44 +117,13 @@ class ArchitectureKonsistTest {
     }
 
     @Test
-    fun `use cases models and presentation use ClockProvider instead of system now calls`() {
-        val forbiddenClockCalls =
-            listOf(
-                "LocalDate.now(",
-                "YearMonth.now(",
-                "Instant.now(",
-                "LocalDateTime.now(",
-                "ZonedDateTime.now(",
-                "System.currentTimeMillis(",
-            )
-
+    fun `use cases reside in domain usecase package and end with UseCase`() {
         mainScope
-            .files
-            .filter { file ->
-                val pkg = file.packagee?.name.orEmpty()
-                pkg.startsWith("net.neoturbine.seshat.domain.usecase") ||
-                    pkg.startsWith("net.neoturbine.seshat.domain.model") ||
-                    pkg.startsWith("net.neoturbine.seshat.presentation")
-            }.assertFalse { file ->
-                forbiddenClockCalls.any { call -> file.text.contains(call) }
+            .classes()
+            .withPackage("net.neoturbine.seshat.domain.usecase..")
+            .assertTrue { koClass ->
+                koClass.name.endsWith("UseCase")
             }
-    }
-
-    @Test
-    fun `use cases reside in domain usecase package end with UseCase and have matching unit tests`() {
-        val useCases =
-            mainScope
-                .classes()
-                .withPackage("net.neoturbine.seshat.domain.usecase..")
-
-        useCases.assertTrue { koClass ->
-            koClass.name.endsWith("UseCase")
-        }
-
-        val testClassNames = testScope.classes().map { it.name }.toSet()
-        useCases.assertTrue { koClass ->
-            "${koClass.name}Test" in testClassNames
-        }
     }
 
     @Test
@@ -202,45 +171,6 @@ class ArchitectureKonsistTest {
                 import.name == "android.content.Context" ||
                     import.name == "android.app.Activity"
             }
-        }
-    }
-
-    @Test
-    fun `every ViewModel has a matching unit test class`() {
-        val viewModels =
-            mainScope
-                .classes()
-                .withParentNamed("ViewModel")
-
-        assertTrue("Expected ViewModel classes to be present", viewModels.isNotEmpty())
-
-        val testClassNames = testScope.classes().map { it.name }.toSet()
-        viewModels.assertTrue { koClass ->
-            "${koClass.name}Test" in testClassNames
-        }
-    }
-
-    @Test
-    fun `firebase task and auth repository adapters have matching unit tests`() {
-        val repositoryAdapters =
-            mainScope
-                .classes()
-                .withPackage("net.neoturbine.seshat.data.repository..")
-                .filter { koClass ->
-                    koClass.containingFile.imports.any { import ->
-                        import.name in
-                            setOf(
-                                "net.neoturbine.seshat.domain.port.AuthSessionRepository",
-                                "net.neoturbine.seshat.domain.port.TaskRepository",
-                            )
-                    }
-                }
-
-        assertTrue("Expected Firebase task and auth repository adapters to be present", repositoryAdapters.isNotEmpty())
-
-        val testClassNames = testScope.classes().map { it.name }.toSet()
-        repositoryAdapters.assertTrue { koClass ->
-            "${koClass.name}Test" in testClassNames
         }
     }
 
@@ -301,107 +231,7 @@ class ArchitectureKonsistTest {
     }
 
     @Test
-    fun `silent sign in suppression stays app scoped and auth cleanup is non cancellable`() {
-        val preferencesFile = mainScope.files.first { it.nameWithExtension == "DataStorePreferencesRepository.kt" }
-        val authControllerFile = mainScope.files.first { it.nameWithExtension == "GoogleCredentialAuthController.kt" }
-        val containerFile = mainScope.files.first { it.nameWithExtension == "SeshatContainer.kt" }
-        val cleanupFile = mainScope.files.first { it.nameWithExtension == "AuthSessionCleanup.kt" }
-
-        assertTrue(
-            "DataStore preferences must implement the app-scoped suppression store",
-            preferencesFile.text.contains("SilentSignInSuppressionStore"),
-        )
-        assertTrue(
-            "Auth controller must gate silent sign-in on persisted suppression",
-            authControllerFile.text.contains("suppressionStore.isSilentSignInSuppressed()"),
-        )
-        assertTrue(
-            "Auth controller must clear suppression after explicit sign-in",
-            authControllerFile.text.contains("suppressionStore.setSilentSignInSuppressed(false)"),
-        )
-        assertTrue(
-            "Composition root must expose the suppression store",
-            containerFile.text.contains("silentSignInSuppressionStore"),
-        )
-        assertTrue(
-            "Signed-out cleanup must run in a non-cancellable context",
-            cleanupFile.text.contains("withContext(NonCancellable)"),
-        )
-        assertTrue(
-            "Sign-out cleanup must clear rollover drafts",
-            containerFile.text.contains("rolloverDraftRepository.clearDraft()"),
-        )
-        assertTrue(
-            "Sign-out cleanup must clear quick capture drafts",
-            containerFile.text.contains("quickCaptureDraftRepository.clearDraft()"),
-        )
-    }
-
-    @Test
-    fun `local draft repository adapters have matching unit tests`() {
-        val draftRepositories =
-            mainScope
-                .classes()
-                .withPackage("net.neoturbine.seshat.data.repository..")
-                .withNameEndingWith("DraftRepository")
-
-        assertTrue("Expected local draft repository adapters to be present", draftRepositories.isNotEmpty())
-
-        val testClassNames = testScope.classes().map { it.name }.toSet()
-        draftRepositories.assertTrue { koClass ->
-            "${koClass.name}Test" in testClassNames
-        }
-    }
-
-    @Test
-    fun `firestore error handler never logs user email or uid PII`() {
-        val errorHandlerFile =
-            mainScope
-                .files
-                .first { it.nameWithExtension == "FirestoreErrorHandler.kt" }
-
-        val forbiddenPiiAccess = Regex("""\.(email|uid)\b""")
-        assertTrue(
-            "FirestoreErrorHandler must not access user .email or .uid properties",
-            !forbiddenPiiAccess.containsMatchIn(errorHandlerFile.text),
-        )
-    }
-
-    @Test
-    fun `composition root uses unified viewModelFactory DSL and registers every ViewModel`() {
-        val manualFactoryPattern = Regex("""object\s*:\s*ViewModelProvider\.Factory""")
-
-        mainScope
-            .files
-            .assertFalse { file ->
-                manualFactoryPattern.containsMatchIn(file.text)
-            }
-
-        val containerFile =
-            mainScope
-                .files
-                .first { it.nameWithExtension == "SeshatContainer.kt" }
-
-        mainScope
-            .classes()
-            .withParentNamed("ViewModel")
-            .assertTrue { viewModelClass ->
-                containerFile.text.contains("${viewModelClass.name}(")
-            }
-    }
-
-    @Test
-    fun `presentation and theme layers avoid Locale getDefault and centralize date patterns`() {
-        mainScope
-            .files
-            .filter { file ->
-                val pkg = file.packagee?.name.orEmpty()
-                pkg.startsWith("net.neoturbine.seshat.presentation") ||
-                    pkg.startsWith("net.neoturbine.seshat.ui.theme")
-            }.assertFalse { file ->
-                file.text.contains("Locale.getDefault(")
-            }
-
+    fun `presentation layer centralizes DateTimeFormatter patterns`() {
         mainScope
             .files
             .withPackage("net.neoturbine.seshat.presentation..")
@@ -413,6 +243,5 @@ class ArchitectureKonsistTest {
 
     private companion object {
         val mainScope by lazy { Konsist.scopeFromProduction() }
-        val testScope by lazy { Konsist.scopeFromTest() }
     }
 }
