@@ -8,10 +8,6 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.onStart
-import net.neoturbine.seshat.data.remote.buildFirestoreTaskUpdateMap
-import net.neoturbine.seshat.data.remote.buildRolloverCloseUpdateMap
-import net.neoturbine.seshat.data.remote.requireValidFirestoreDocumentId
-import net.neoturbine.seshat.data.remote.toFirestoreCreateMap
 import net.neoturbine.seshat.domain.model.JournalMeta
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
@@ -102,12 +98,12 @@ class FakeTaskRepository(
     }
 
     override suspend fun getTaskById(id: String): Task? {
-        requireValidFirestoreDocumentId(id)
+        require(Task.isValidId(id)) { "Invalid task ID: $id" }
         return store.value[id]
     }
 
     override suspend fun createTask(task: Task) {
-        task.toFirestoreCreateMap()
+        require(task.status != TaskStatus.MIGRATED) { "Cannot create a task directly in MIGRATED status" }
         if (failNextWrite) {
             failNextWrite = false
             error("Simulated disk failure")
@@ -120,7 +116,8 @@ class FakeTaskRepository(
         existing: Task,
         updated: Task,
     ) {
-        buildFirestoreTaskUpdateMap(existing, updated)
+        require(updated.id == existing.id) { "Updated task ID must match the existing task ID" }
+        require(existing.status != TaskStatus.MIGRATED) { "Cannot update a terminal MIGRATED task" }
         if (failNextWrite) {
             failNextWrite = false
             error("Simulated disk failure")
@@ -132,9 +129,9 @@ class FakeTaskRepository(
     override suspend fun upsertTask(task: Task) {
         val existing = store.value[task.id]
         if (existing == null) {
-            task.toFirestoreCreateMap()
+            require(task.status != TaskStatus.MIGRATED) { "Cannot create a task directly in MIGRATED status" }
         } else {
-            buildFirestoreTaskUpdateMap(existing, task)
+            require(existing.status != TaskStatus.MIGRATED) { "Cannot update a terminal MIGRATED task" }
         }
         if (failNextWrite) {
             failNextWrite = false
@@ -145,7 +142,7 @@ class FakeTaskRepository(
     }
 
     override suspend fun deleteTask(id: String) {
-        requireValidFirestoreDocumentId(id)
+        require(Task.isValidId(id)) { "Invalid task ID: $id" }
         if (failNextWrite) {
             failNextWrite = false
             error("Simulated disk failure")
@@ -159,8 +156,9 @@ class FakeTaskRepository(
         insertedTargetTasks: List<Task>,
         dailyReflectionDate: LocalDate,
     ) {
-        updatedClosingTasks.forEach(::buildRolloverCloseUpdateMap)
-        insertedTargetTasks.forEach(Task::toFirestoreCreateMap)
+        insertedTargetTasks.forEach { task ->
+            require(task.status != TaskStatus.MIGRATED) { "Cannot create a task directly in MIGRATED status" }
+        }
         if (failNextCommit) {
             failNextCommit = false
             error("Simulated transaction error")

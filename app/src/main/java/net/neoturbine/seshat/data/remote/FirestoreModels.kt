@@ -72,10 +72,8 @@ fun FirestoreTaskDto.toDomainOrNull(): Task? {
     }.getOrNull()
 }
 
-private val FIRESTORE_DOCUMENT_ID_PATTERN = Regex("""^[a-zA-Z0-9_-]{1,128}$""")
-
 internal fun requireValidFirestoreDocumentId(id: String) {
-    require(FIRESTORE_DOCUMENT_ID_PATTERN.matches(id)) {
+    require(Task.isValidId(id)) {
         "Firestore document IDs must contain 1-128 letters, digits, underscores, or hyphens"
     }
 }

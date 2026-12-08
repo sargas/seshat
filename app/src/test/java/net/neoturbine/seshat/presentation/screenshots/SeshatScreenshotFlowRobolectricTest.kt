@@ -19,6 +19,7 @@ import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.model.ThemePreference
 import net.neoturbine.seshat.presentation.journal.JournalIntent
+import net.neoturbine.seshat.testutil.SeshatUiTestHarness
 import org.junit.AfterClass
 import org.junit.Assert.assertTrue
 import org.junit.BeforeClass
@@ -103,8 +104,8 @@ class SeshatScreenshotFlowRobolectricTest {
         composeTestRule.enableAccessibilityChecks()
 
         val harness =
-            TimeTravelTestHarness(
-                initialDate = LocalDate.of(2026, 10, 12),
+            SeshatUiTestHarness(
+                today = LocalDate.of(2026, 10, 12),
                 initialTheme = themePreference,
                 initialDynamicColor = false,
                 initialSignedIn = false,

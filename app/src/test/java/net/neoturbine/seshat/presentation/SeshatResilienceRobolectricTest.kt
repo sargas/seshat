@@ -21,40 +21,13 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.SavedStateHandle
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import net.neoturbine.seshat.domain.model.DisplayPreferences
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
-import net.neoturbine.seshat.domain.model.ThemePreference
-import net.neoturbine.seshat.domain.model.UserAccount
-import net.neoturbine.seshat.domain.port.AuthSessionRepository
-import net.neoturbine.seshat.domain.port.ConnectivityRepository
-import net.neoturbine.seshat.domain.port.DispatcherProvider
-import net.neoturbine.seshat.domain.port.JournalPreferencesRepository
-import net.neoturbine.seshat.domain.usecase.BuildArchiveUseCase
-import net.neoturbine.seshat.domain.usecase.BuildMonthFeedUseCase
-import net.neoturbine.seshat.domain.usecase.BuildRolloverQueueUseCase
-import net.neoturbine.seshat.domain.usecase.ExecuteMonthlyReflectionUseCase
-import net.neoturbine.seshat.presentation.archive.ArchiveViewModel
 import net.neoturbine.seshat.presentation.journal.JournalEffect
 import net.neoturbine.seshat.presentation.journal.JournalIntent
-import net.neoturbine.seshat.presentation.journal.JournalViewModel
 import net.neoturbine.seshat.presentation.journal.UndoAction
-import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionViewModel
-import net.neoturbine.seshat.presentation.settings.SettingsViewModel
-import net.neoturbine.seshat.testutil.FakeClockProvider
-import net.neoturbine.seshat.testutil.FakeQuickCaptureDraftRepository
-import net.neoturbine.seshat.testutil.FakeRolloverDraftRepository
-import net.neoturbine.seshat.testutil.FakeTaskRepository
+import net.neoturbine.seshat.testutil.SeshatUiTestHarness
 import net.neoturbine.seshat.ui.theme.SeshatTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -67,152 +40,18 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 
-@OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class SeshatResilienceRobolectricTest {
     @get:Rule
     val composeTestRule = createComposeRule()
 
-    private class ResilienceHarness(
-        initialActiveMonth: YearMonth = YearMonth.of(2026, 11),
-        today: LocalDate = LocalDate.of(2026, 11, 27),
-        initialTasks: List<Task> = emptyList(),
-        initialSavedStateHandle: SavedStateHandle = SavedStateHandle(),
-    ) {
-        val taskRepo =
-            FakeTaskRepository(
-                initialMonth = initialActiveMonth,
-                initialTasks = initialTasks,
-            )
-        val rolloverDraftRepo = FakeRolloverDraftRepository()
-        val quickCaptureDraftRepo = FakeQuickCaptureDraftRepository()
-        val displayPrefs = MutableStateFlow(DisplayPreferences())
-        val isOffline = MutableStateFlow(false)
-        val signedInAccount =
-            MutableStateFlow<UserAccount?>(
-                UserAccount(
-                    uid = "test-uid-1",
-                    displayName = "Example User",
-                    email = "example@example.com",
-                ),
-            )
-        private var nextId = 1
-
-        val prefsRepo: JournalPreferencesRepository =
-            object : JournalPreferencesRepository {
-                override fun observeDisplayPreferences(): Flow<DisplayPreferences> = displayPrefs
-
-                override suspend fun setThemePreference(preference: ThemePreference) {
-                    displayPrefs.value = displayPrefs.value.copy(themePreference = preference)
-                }
-
-                override suspend fun setDynamicColor(enabled: Boolean) {
-                    displayPrefs.value = displayPrefs.value.copy(dynamicColor = enabled)
-                }
-            }
-
-        val clock =
-            FakeClockProvider(
-                today = today,
-                now = Instant.parse("2026-12-01T18:00:00Z"),
-            )
-
-        val authSessionRepo: AuthSessionRepository =
-            object : AuthSessionRepository {
-                override fun observeSignedInAccount(): Flow<UserAccount?> = signedInAccount
-
-                override fun currentAccount(): UserAccount? = signedInAccount.value
-            }
-
-        val connectivityRepo: ConnectivityRepository =
-            object : ConnectivityRepository {
-                override fun observeIsOffline(): Flow<Boolean> = isOffline
-
-                override fun isCurrentlyOffline(): Boolean = isOffline.value
-            }
-
-        val dispatchers =
-            object : DispatcherProvider {
-                override val default: CoroutineDispatcher = UnconfinedTestDispatcher()
-            }
-
-        var journalSavedStateHandle: SavedStateHandle = initialSavedStateHandle
-            private set
-
-        var journalViewModel: JournalViewModel = createJournalViewModel(journalSavedStateHandle)
-            private set
-
-        fun createJournalViewModel(savedStateHandle: SavedStateHandle): JournalViewModel =
-            JournalViewModel(
-                taskRepository = taskRepo,
-                buildMonthFeedUseCase = BuildMonthFeedUseCase(),
-                clockProvider = clock,
-                connectivityRepository = connectivityRepo,
-                rolloverDraftRepository = rolloverDraftRepo,
-                quickCaptureDraftRepository = quickCaptureDraftRepo,
-                idGenerator = { "ui-${nextId++}" },
-                dispatcherProvider = dispatchers,
-                savedStateHandle = savedStateHandle,
-            )
-
-        fun simulateProcessDeathForJournalViewModel() {
-            val savedEditingId = journalSavedStateHandle.get<String>(JournalViewModel.KEY_EDITING_TASK_ID)
-            journalSavedStateHandle =
-                SavedStateHandle(
-                    buildMap {
-                        if (savedEditingId != null) {
-                            put(JournalViewModel.KEY_EDITING_TASK_ID, savedEditingId)
-                        }
-                    },
-                )
-            journalViewModel = createJournalViewModel(journalSavedStateHandle)
-        }
-
-        val viewModelFactory: ViewModelProvider.Factory =
-            viewModelFactory {
-                initializer { journalViewModel }
-                initializer {
-                    val queueUseCase = BuildRolloverQueueUseCase()
-                    val executeUseCase =
-                        ExecuteMonthlyReflectionUseCase(
-                            taskRepository = taskRepo,
-                            buildRolloverQueueUseCase = queueUseCase,
-                            clockProvider = clock,
-                            idGenerator = { "carried-${nextId++}" },
-                        )
-                    MonthlyReflectionViewModel(
-                        taskRepository = taskRepo,
-                        buildRolloverQueueUseCase = queueUseCase,
-                        executeMonthlyReflectionUseCase = executeUseCase,
-                        clockProvider = clock,
-                        rolloverDraftRepository = rolloverDraftRepo,
-                    )
-                }
-                initializer {
-                    ArchiveViewModel(
-                        taskRepository = taskRepo,
-                        buildArchiveUseCase = BuildArchiveUseCase(),
-                        clockProvider = clock,
-                        dispatcherProvider = dispatchers,
-                    )
-                }
-                initializer {
-                    SettingsViewModel(
-                        preferencesRepository = prefsRepo,
-                        authSessionRepository = authSessionRepo,
-                        connectivityRepository = connectivityRepo,
-                    )
-                }
-            }
-    }
-
     @Test
     @Config(qualifiers = "w411dp-h915dp")
     fun `rapid multi-tap snackbar replacement shows latest snackbar and dismisses on navigation`() {
         val nov = YearMonth.of(2026, 11)
         val harness =
-            ResilienceHarness(
+            SeshatUiTestHarness(
                 initialActiveMonth = nov,
                 today = LocalDate.of(2026, 11, 27),
                 initialTasks =
@@ -262,12 +101,12 @@ class SeshatResilienceRobolectricTest {
 
         assertEquals(
             TaskStatus.DONE,
-            harness.taskRepo.store.value["task-1"]
+            harness.taskRepository.store.value["task-1"]
                 ?.status,
         )
         assertEquals(
             TaskStatus.DONE,
-            harness.taskRepo.store.value["task-2"]
+            harness.taskRepository.store.value["task-2"]
                 ?.status,
         )
 
@@ -335,7 +174,7 @@ class SeshatResilienceRobolectricTest {
     fun `daily reflection completion keeps undo snackbar on feed and dismisses it when leaving feed`() {
         val nov = YearMonth.of(2026, 11)
         val harness =
-            ResilienceHarness(
+            SeshatUiTestHarness(
                 initialActiveMonth = nov,
                 today = LocalDate.of(2026, 11, 27),
                 initialTasks =
@@ -387,7 +226,7 @@ class SeshatResilienceRobolectricTest {
         val oct = YearMonth.of(2026, 10)
         val nov = YearMonth.of(2026, 11)
         val harness =
-            ResilienceHarness(
+            SeshatUiTestHarness(
                 initialActiveMonth = nov,
                 today = LocalDate.of(2026, 12, 2),
                 initialTasks =
@@ -477,7 +316,7 @@ class SeshatResilienceRobolectricTest {
         composeTestRule.onNodeWithTag("archive_month_screen").assertIsDisplayed()
         composeTestRule.onNodeWithTag("archive_detail_month_header").assertTextContains("October 2026")
         composeTestRule.onNodeWithText("Archived October entry", useUnmergedTree = true).assertIsDisplayed()
-        assertEquals(1, harness.taskRepo.activeMonthDetailSubscriptions)
+        assertEquals(1, harness.taskRepository.activeMonthDetailSubscriptions)
 
         // Return to Feed before visiting Settings
         composeTestRule.onNodeWithTag("archive_detail_back_button").performClick()
@@ -527,7 +366,7 @@ class SeshatResilienceRobolectricTest {
                 )
             }
         val harness =
-            ResilienceHarness(
+            SeshatUiTestHarness(
                 initialActiveMonth = activeMonth,
                 today = LocalDate.of(2026, 11, 27),
                 initialTasks = multiYearTasks,
@@ -570,12 +409,12 @@ class SeshatResilienceRobolectricTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("archive_detail_month_header").assertTextContains("November 2024")
         composeTestRule.onNodeWithText("Completed entry for 2024-11", useUnmergedTree = true).assertIsDisplayed()
-        assertEquals(1, harness.taskRepo.activeMonthDetailSubscriptions)
+        assertEquals(1, harness.taskRepository.activeMonthDetailSubscriptions)
 
         composeTestRule.onNodeWithTag("archive_detail_back_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("archive_list_screen").assertIsDisplayed()
-        assertEquals(0, harness.taskRepo.activeMonthDetailSubscriptions)
+        assertEquals(0, harness.taskRepository.activeMonthDetailSubscriptions)
 
         // Scroll to mid-2025 month and verify it opens cleanly too
         composeTestRule
@@ -592,7 +431,7 @@ class SeshatResilienceRobolectricTest {
     fun `process death restores open task editor with unsaved draft via SavedStateHandle and StateRestorationTester`() {
         val nov = YearMonth.of(2026, 11)
         val harness =
-            ResilienceHarness(
+            SeshatUiTestHarness(
                 initialActiveMonth = nov,
                 today = LocalDate.of(2026, 11, 27),
                 initialTasks =
@@ -643,7 +482,7 @@ class SeshatResilienceRobolectricTest {
         composeTestRule.onNodeWithText("Unsaved draft across process death").assertIsDisplayed()
         assertEquals(
             "Unsaved draft across process death",
-            harness.taskRepo.store.value["edit-1"]
+            harness.taskRepository.store.value["edit-1"]
                 ?.title,
         )
     }
@@ -652,7 +491,7 @@ class SeshatResilienceRobolectricTest {
     fun `process death restores unfinished quick capture draft quietly and clears it after submit`() {
         val nov = YearMonth.of(2026, 11)
         val harness =
-            ResilienceHarness(
+            SeshatUiTestHarness(
                 initialActiveMonth = nov,
                 today = LocalDate.of(2026, 11, 27),
             )
@@ -674,7 +513,7 @@ class SeshatResilienceRobolectricTest {
             .performTextInput("Call pharmacy before 5pm")
         harness.journalViewModel.onIntent(JournalIntent.FlushCaptureDraft)
         composeTestRule.waitForIdle()
-        assertEquals("Call pharmacy before 5pm", harness.quickCaptureDraftRepo.currentDraft)
+        assertEquals("Call pharmacy before 5pm", harness.quickCaptureDraftRepository.currentDraft)
 
         // Simulate full process death: fresh JournalViewModel + Compose restoration
         harness.simulateProcessDeathForJournalViewModel()
@@ -691,7 +530,7 @@ class SeshatResilienceRobolectricTest {
         composeTestRule.onNodeWithTag("quick_capture_submit_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("Call pharmacy before 5pm", useUnmergedTree = true).assertIsDisplayed()
-        assertEquals("", harness.quickCaptureDraftRepo.currentDraft)
+        assertEquals("", harness.quickCaptureDraftRepository.currentDraft)
     }
 
     private companion object {

@@ -24,7 +24,7 @@ data class Task(
     val sortOrder: Int = 0,
 ) {
     init {
-        require(FIRESTORE_DOCUMENT_ID_PATTERN.matches(id)) {
+        require(isValidId(id)) {
             "Task IDs must contain 1-128 letters, digits, underscores, or hyphens"
         }
         require(title.isNotBlank()) { "Task title must not be blank" }
@@ -36,7 +36,7 @@ data class Task(
             require(originTaskId == null) { "Tasks with carryoverCount == 0 must not set originTaskId" }
         } else {
             val originId = requireNotNull(originTaskId) { "Carried-over tasks must include an originTaskId" }
-            require(FIRESTORE_DOCUMENT_ID_PATTERN.matches(originId)) {
+            require(isValidId(originId)) {
                 "Task originTaskId must contain 1-128 letters, digits, underscores, or hyphens"
             }
             require(originId != id) { "Task originTaskId must differ from task id" }
@@ -58,6 +58,8 @@ data class Task(
         const val MAX_CARRYOVER_COUNT: Int = 1000
         const val MAX_SORT_ORDER: Int = 1_000_000
 
-        private val FIRESTORE_DOCUMENT_ID_PATTERN = Regex("""^[a-zA-Z0-9_-]{1,128}$""")
+        private val DOCUMENT_ID_PATTERN = Regex("""^[a-zA-Z0-9_-]{1,128}$""")
+
+        fun isValidId(id: String): Boolean = DOCUMENT_ID_PATTERN.matches(id)
     }
 }

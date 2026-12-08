@@ -1,12 +1,14 @@
-package net.neoturbine.seshat.presentation.screenshots
+package net.neoturbine.seshat.testutil
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -16,7 +18,6 @@ import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.ThemePreference
 import net.neoturbine.seshat.domain.model.UserAccount
 import net.neoturbine.seshat.domain.port.AuthSessionRepository
-import net.neoturbine.seshat.domain.port.ClockProvider
 import net.neoturbine.seshat.domain.port.ConnectivityRepository
 import net.neoturbine.seshat.domain.port.DispatcherProvider
 import net.neoturbine.seshat.domain.port.JournalPreferencesRepository
@@ -31,74 +32,25 @@ import net.neoturbine.seshat.presentation.journal.JournalViewModel
 import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionViewModel
 import net.neoturbine.seshat.presentation.screens.AuthScreen
 import net.neoturbine.seshat.presentation.settings.SettingsViewModel
-import net.neoturbine.seshat.testutil.FakeRolloverDraftRepository
-import net.neoturbine.seshat.testutil.FakeTaskRepository
 import net.neoturbine.seshat.ui.theme.SeshatTheme
-import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneOffset
 
 /**
- * Deterministic, mutable [ClockProvider] that allows user-flow tests to advance days or jump
- * across multiple calendar months mid-journey while keeping `now()` strictly monotonic.
+ * Full-app in-memory harness wired with real Seshat UseCases, ViewModels, and a [FakeClockProvider]
+ * for Robolectric UI, resilience, accessibility, and multi-month screenshot tests.
  */
-class MutableTestClock(
-    initialDate: LocalDate,
-) : ClockProvider {
-    private var currentDate: LocalDate = initialDate
-    private var secondOffsetOnCurrentDate: Long = 9 * 3600L // 09:00 UTC baseline
-
-    override fun today(): LocalDate = currentDate
-
-    override fun currentYearMonth(): YearMonth = YearMonth.from(currentDate)
-
-    override fun now(): Instant {
-        val instant =
-            currentDate
-                .atStartOfDay(ZoneOffset.UTC)
-                .plusSeconds(secondOffsetOnCurrentDate)
-                .toInstant()
-        secondOffsetOnCurrentDate += 60L
-        return instant
-    }
-
-    fun jumpTo(date: LocalDate) {
-        require(!date.isBefore(currentDate)) {
-            "Test clock only moves forward: attempted jump from $currentDate to $date"
-        }
-        if (date != currentDate) {
-            currentDate = date
-            secondOffsetOnCurrentDate = 9 * 3600L
-        }
-    }
-
-    fun advanceDays(days: Long) {
-        require(days >= 0) { "Days to advance must be non-negative" }
-        jumpTo(currentDate.plusDays(days))
-    }
-
-    fun advanceMonths(
-        months: Long,
-        dayOfMonth: Int = currentDate.dayOfMonth,
-    ) {
-        require(months >= 0) { "Months to advance must be non-negative" }
-        val targetMonth = YearMonth.from(currentDate).plusMonths(months)
-        val clampedDay = dayOfMonth.coerceIn(1, targetMonth.lengthOfMonth())
-        jumpTo(targetMonth.atDay(clampedDay))
-    }
-}
-
-/**
- * Full-app in-memory harness wired with real Seshat UseCases, ViewModels, and a [MutableTestClock]
- * so a single Compose flow test can live through multiple months and capture live UI states.
- */
-class TimeTravelTestHarness(
-    initialDate: LocalDate,
-    initialTheme: ThemePreference,
+@OptIn(ExperimentalCoroutinesApi::class)
+class SeshatUiTestHarness(
+    today: LocalDate = LocalDate.of(2026, 11, 27),
+    initialActiveMonth: YearMonth = YearMonth.from(today),
+    initialTasks: List<Task> = emptyList(),
+    initialTheme: ThemePreference = ThemePreference.SYSTEM,
     initialDynamicColor: Boolean = false,
     initialSignedIn: Boolean = true,
-    initialTasks: List<Task> = emptyList(),
+    initialSavedStateHandle: SavedStateHandle = SavedStateHandle(),
+    monotonicIncrementSeconds: Long = 60L,
 ) {
     val defaultAccount =
         UserAccount(
@@ -106,13 +58,19 @@ class TimeTravelTestHarness(
             displayName = "Example User",
             email = "example@example.com",
         )
-    val clock = MutableTestClock(initialDate)
+    val clock =
+        FakeClockProvider(
+            today = today,
+            now = today.atStartOfDay(ZoneOffset.UTC).plusHours(9).toInstant(),
+            monotonicIncrementSeconds = monotonicIncrementSeconds,
+        )
     val taskRepository =
         FakeTaskRepository(
-            initialMonth = YearMonth.from(initialDate),
+            initialMonth = initialActiveMonth,
             initialTasks = initialTasks,
         )
     val rolloverDraftRepository = FakeRolloverDraftRepository()
+    val quickCaptureDraftRepository = FakeQuickCaptureDraftRepository()
     val store: MutableStateFlow<Map<String, Task>> get() = taskRepository.store
     val activeMonth: MutableStateFlow<YearMonth> get() = taskRepository.activeMonth
     val lastDailyReflectionDate: MutableStateFlow<LocalDate?> get() = taskRepository.lastDailyReflectionDate
@@ -165,16 +123,37 @@ class TimeTravelTestHarness(
             override val default: CoroutineDispatcher = UnconfinedTestDispatcher()
         }
 
-    val journalViewModel =
+    var journalSavedStateHandle: SavedStateHandle = initialSavedStateHandle
+        private set
+
+    var journalViewModel: JournalViewModel = createJournalViewModel(journalSavedStateHandle)
+        private set
+
+    fun createJournalViewModel(savedStateHandle: SavedStateHandle): JournalViewModel =
         JournalViewModel(
             taskRepository = taskRepository,
             buildMonthFeedUseCase = BuildMonthFeedUseCase(),
             clockProvider = clock,
             connectivityRepository = connectivityRepository,
             rolloverDraftRepository = rolloverDraftRepository,
+            quickCaptureDraftRepository = quickCaptureDraftRepository,
             idGenerator = { "task-${nextTaskNumber++}" },
             dispatcherProvider = dispatchers,
+            savedStateHandle = savedStateHandle,
         )
+
+    fun simulateProcessDeathForJournalViewModel() {
+        val savedEditingId = journalSavedStateHandle.get<String>(JournalViewModel.KEY_EDITING_TASK_ID)
+        journalSavedStateHandle =
+            SavedStateHandle(
+                buildMap {
+                    if (savedEditingId != null) {
+                        put(JournalViewModel.KEY_EDITING_TASK_ID, savedEditingId)
+                    }
+                },
+            )
+        journalViewModel = createJournalViewModel(journalSavedStateHandle)
+    }
 
     val viewModelFactory: ViewModelProvider.Factory =
         viewModelFactory {
@@ -236,7 +215,7 @@ class TimeTravelTestHarness(
     }
 
     @Composable
-    fun AppContent(defaultDarkTheme: Boolean) {
+    fun AppContent(defaultDarkTheme: Boolean = false) {
         val prefs by displayPrefs.collectAsStateWithLifecycle()
         val account by signedInAccount.collectAsStateWithLifecycle()
         val authError by authErrorMessage.collectAsStateWithLifecycle()

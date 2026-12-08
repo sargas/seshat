@@ -65,8 +65,8 @@ import net.neoturbine.seshat.presentation.screens.DailyReflectionScreen
 import net.neoturbine.seshat.presentation.screens.FeedScreen
 import net.neoturbine.seshat.presentation.screens.MonthlyReflectionScreen
 import net.neoturbine.seshat.presentation.screens.SettingsScreen
-import net.neoturbine.seshat.presentation.screenshots.TimeTravelTestHarness
 import net.neoturbine.seshat.presentation.settings.SettingsUiState
+import net.neoturbine.seshat.testutil.SeshatUiTestHarness
 import net.neoturbine.seshat.ui.theme.SeshatTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -318,8 +318,8 @@ class SeshatAccessibilityRobolectricTest {
     @Test
     fun `screen titles section headers live regions bottom nav and progress indicators satisfy semantics contracts`() {
         val harness =
-            TimeTravelTestHarness(
-                initialDate = sampleToday,
+            SeshatUiTestHarness(
+                today = sampleToday,
                 initialTheme = ThemePreference.LIGHT,
                 initialSignedIn = true,
                 initialTasks =
@@ -797,8 +797,8 @@ class SeshatAccessibilityRobolectricTest {
     fun `keyboard focus traverses logically across quick capture and task row controls`() {
         lateinit var focusManager: FocusManager
         val harness =
-            TimeTravelTestHarness(
-                initialDate = sampleToday,
+            SeshatUiTestHarness(
+                today = sampleToday,
                 initialTheme = ThemePreference.LIGHT,
                 initialSignedIn = true,
                 initialTasks = listOf(sampleTask(id = "focus-1", title = "Review PR comments")),
