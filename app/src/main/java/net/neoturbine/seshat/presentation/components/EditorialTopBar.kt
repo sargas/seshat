@@ -2,6 +2,8 @@ package net.neoturbine.seshat.presentation.components
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -19,14 +21,12 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
-private const val LARGE_FONT_SCALE_THRESHOLD = 1.5f
-
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EditorialTopBar(
     title: String,
@@ -39,7 +39,6 @@ fun EditorialTopBar(
     trailingContent: (@Composable RowScope.() -> Unit)? = null,
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val isLargeFont = LocalDensity.current.fontScale >= LARGE_FONT_SCALE_THRESHOLD
 
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
@@ -65,37 +64,40 @@ fun EditorialTopBar(
 
             Spacer(modifier = Modifier.width(4.dp))
 
-            Column(
+            FlowRow(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = colorScheme.onSurface,
-                    modifier =
-                        Modifier
-                            .semantics { heading() }
-                            .then(if (titleTestTag != null) Modifier.testTag(titleTestTag) else Modifier),
-                )
-                if (subtitle != null) {
+                Column(
+                    modifier = if (trailingContent != null) Modifier.padding(end = 12.dp) else Modifier,
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
                     Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colorScheme.onSurfaceVariant,
+                        text = title,
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = colorScheme.onSurface,
+                        modifier =
+                            Modifier
+                                .semantics { heading() }
+                                .then(if (titleTestTag != null) Modifier.testTag(titleTestTag) else Modifier),
                     )
+                    if (subtitle != null) {
+                        Text(
+                            text = subtitle,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
-                if (isLargeFont && trailingContent != null) {
+
+                if (trailingContent != null) {
                     Row(
-                        modifier = Modifier.padding(top = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         content = trailingContent,
                     )
                 }
-            }
-
-            if (!isLargeFont && trailingContent != null) {
-                trailingContent()
             }
         }
 

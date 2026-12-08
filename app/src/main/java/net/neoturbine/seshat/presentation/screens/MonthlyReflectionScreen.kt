@@ -14,14 +14,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -46,14 +41,12 @@ import net.neoturbine.seshat.presentation.components.EmptyJournalState
 import net.neoturbine.seshat.presentation.components.LoadErrorState
 import net.neoturbine.seshat.presentation.components.RolloverCommitBar
 import net.neoturbine.seshat.presentation.components.RolloverTriageCard
+import net.neoturbine.seshat.presentation.components.TargetDatePickerDialog
 import net.neoturbine.seshat.presentation.components.formatMonthHeader
 import net.neoturbine.seshat.presentation.components.formatMonthName
 import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionIntent
 import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionUiState
 import net.neoturbine.seshat.presentation.rollover.RolloverError
-import net.neoturbine.seshat.presentation.rollover.RolloverTriageItem
-import java.time.Instant
-import java.time.ZoneOffset
 
 @Composable
 fun MonthlyReflectionScreen(
@@ -109,14 +102,18 @@ fun MonthlyReflectionScreen(
         datePickerTaskId?.let { activeId ->
             uiState.items.firstOrNull { it.task.id == activeId }
         }
-    MonthlyReflectionDatePicker(
-        activeItem = activeDatePickerItem,
-        today = uiState.today,
-        onSelectDate = { taskId, targetDate ->
-            onIntent(MonthlyReflectionIntent.UpdateEditedTargetDate(taskId, targetDate))
-        },
-        onDismiss = { datePickerTaskId = null },
-    )
+    if (activeDatePickerItem != null) {
+        TargetDatePickerDialog(
+            initialSelectedDate = activeDatePickerItem.editedTargetDate,
+            initialDisplayedDate = uiState.today,
+            onSelectDate = { targetDate ->
+                onIntent(MonthlyReflectionIntent.UpdateEditedTargetDate(activeDatePickerItem.task.id, targetDate))
+            },
+            onDismiss = { datePickerTaskId = null },
+            confirmButtonTestTag = "rollover_date_picker_confirm_button",
+            cancelButtonTestTag = "rollover_date_picker_cancel_button",
+        )
+    }
 }
 
 @Composable
@@ -257,53 +254,5 @@ private fun RolloverUniversalNudge() {
             color = colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
         )
-    }
-}
-
-@Composable
-@OptIn(ExperimentalMaterial3Api::class)
-private fun MonthlyReflectionDatePicker(
-    activeItem: RolloverTriageItem?,
-    today: java.time.LocalDate,
-    onSelectDate: (String, java.time.LocalDate?) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    if (activeItem == null) return
-    val initialSelectedMillis =
-        activeItem.editedTargetDate
-            ?.atStartOfDay(ZoneOffset.UTC)
-            ?.toInstant()
-            ?.toEpochMilli()
-    val initialDisplayedMonthMillis =
-        (activeItem.editedTargetDate ?: today).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
-    val datePickerState =
-        rememberDatePickerState(
-            initialSelectedDateMillis = initialSelectedMillis,
-            initialDisplayedMonthMillis = initialDisplayedMonthMillis,
-        )
-    DatePickerDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    val selectedDate =
-                        datePickerState.selectedDateMillis?.let { millis ->
-                            Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
-                        }
-                    onSelectDate(activeItem.task.id, selectedDate)
-                    onDismiss()
-                },
-                modifier = Modifier.testTag("rollover_date_picker_confirm_button"),
-            ) {
-                Text(stringResource(R.string.target_date_picker_confirm))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss, modifier = Modifier.testTag("rollover_date_picker_cancel_button")) {
-                Text(stringResource(R.string.action_cancel))
-            }
-        },
-    ) {
-        DatePicker(state = datePickerState)
     }
 }

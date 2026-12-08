@@ -19,8 +19,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -31,13 +29,11 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -54,17 +50,9 @@ import androidx.compose.ui.unit.dp
 import net.neoturbine.seshat.R
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
-import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneOffset
 
 private const val LARGE_FONT_SCALE_THRESHOLD = 1.5f
-
-private val NullableLocalDateSaver: Saver<LocalDate?, String> =
-    Saver(
-        save = { date -> date?.toString().orEmpty() },
-        restore = { raw -> raw.takeIf { it.isNotEmpty() }?.let { runCatching { LocalDate.parse(it) }.getOrNull() } },
-    )
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -77,9 +65,7 @@ fun TaskEditorBottomSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var titleDraft by rememberSaveable(task.id) { mutableStateOf(task.title) }
-    var targetDateDraft by rememberSaveable(task.id, stateSaver = NullableLocalDateSaver) {
-        mutableStateOf(task.targetDate)
-    }
+    var targetDateDraft by rememberSaveable(task.id) { mutableStateOf(task.targetDate) }
     var showDatePicker by rememberSaveable(task.id) { mutableStateOf(false) }
 
     val colorScheme = MaterialTheme.colorScheme
@@ -125,8 +111,8 @@ fun TaskEditorBottomSheet(
     }
 
     if (showDatePicker) {
-        TaskEditorDatePicker(
-            targetDate = targetDateDraft,
+        TargetDatePickerDialog(
+            initialSelectedDate = targetDateDraft,
             onSelectDate = { targetDateDraft = it },
             onDismiss = { showDatePicker = false },
         )
@@ -270,42 +256,6 @@ private fun TaskEditorSaveActions(
         ) {
             Text(stringResource(R.string.action_save))
         }
-    }
-}
-
-@Composable
-@OptIn(ExperimentalMaterial3Api::class)
-private fun TaskEditorDatePicker(
-    targetDate: LocalDate?,
-    onSelectDate: (LocalDate?) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val initialMillis = targetDate?.atStartOfDay(ZoneOffset.UTC)?.toInstant()?.toEpochMilli()
-    val datePickerState = rememberDatePickerState(initialSelectedDateMillis = initialMillis)
-    DatePickerDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    onSelectDate(
-                        datePickerState.selectedDateMillis?.let { millis ->
-                            Instant.ofEpochMilli(millis).atZone(ZoneOffset.UTC).toLocalDate()
-                        },
-                    )
-                    onDismiss()
-                },
-                modifier = Modifier.testTag("date_picker_confirm_button"),
-            ) {
-                Text(stringResource(R.string.target_date_picker_confirm))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss, modifier = Modifier.testTag("date_picker_cancel_button")) {
-                Text(stringResource(R.string.action_cancel))
-            }
-        },
-    ) {
-        DatePicker(state = datePickerState)
     }
 }
 

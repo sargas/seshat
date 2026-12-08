@@ -2,7 +2,8 @@ package net.neoturbine.seshat.presentation.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,7 +22,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -31,8 +31,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
-private const val LARGE_FONT_SCALE_THRESHOLD = 1.5f
-
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun JournalPromptBanner(
     leadingIcon: ImageVector,
@@ -46,7 +45,6 @@ internal fun JournalPromptBanner(
     actionTestTag: String? = null,
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val isLargeFont = LocalDensity.current.fontScale >= LARGE_FONT_SCALE_THRESHOLD
 
     Surface(
         onClick = onClick,
@@ -62,49 +60,26 @@ internal fun JournalPromptBanner(
                     role = Role.Button
                 }.testTag(bannerTestTag),
     ) {
-        if (isLargeFont) {
-            Column(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .clearAndSetSemantics {}
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                BannerTitleContent(
-                    leadingIcon = leadingIcon,
-                    title = title,
-                    titleTestTag = titleTestTag,
-                )
-                BannerActionContent(
-                    actionLabel = actionLabel,
-                    actionTestTag = actionTestTag,
-                )
-            }
-        } else {
-            Row(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .clearAndSetSemantics {}
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                BannerTitleContent(
-                    leadingIcon = leadingIcon,
-                    title = title,
-                    titleTestTag = titleTestTag,
-                    modifier = Modifier.weight(1f),
-                )
-
-                Spacer(modifier = Modifier.width(12.dp))
-
-                BannerActionContent(
-                    actionLabel = actionLabel,
-                    actionTestTag = actionTestTag,
-                )
-            }
+        FlowRow(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .clearAndSetSemantics {}
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
+            BannerTitleContent(
+                leadingIcon = leadingIcon,
+                title = title,
+                titleTestTag = titleTestTag,
+                modifier = Modifier.padding(end = 12.dp),
+            )
+            BannerActionContent(
+                actionLabel = actionLabel,
+                actionTestTag = actionTestTag,
+            )
         }
     }
 }

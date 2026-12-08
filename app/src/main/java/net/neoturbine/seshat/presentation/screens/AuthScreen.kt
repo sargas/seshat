@@ -10,6 +10,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -43,7 +45,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -56,8 +57,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import net.neoturbine.seshat.R
 import net.neoturbine.seshat.presentation.components.SeshatTriadMark
-
-private const val LARGE_FONT_SCALE_THRESHOLD = 1.5f
 
 /**
  * Calm editorial loading screen shown briefly while silent Google auto sign-in restores
@@ -140,7 +139,6 @@ fun AuthScreen(
     val colorScheme = MaterialTheme.colorScheme
     val ruleColor = colorScheme.outlineVariant.copy(alpha = 0.35f)
     val privacyPolicyUrl = stringResource(R.string.privacy_policy_url)
-    val isLargeFont = LocalDensity.current.fontScale >= LARGE_FONT_SCALE_THRESHOLD
 
     Box(
         modifier =
@@ -177,8 +175,8 @@ fun AuthScreen(
             AuthMasthead()
 
             HorizontalDivider(color = colorScheme.outlineVariant, thickness = 1.dp)
-            AuthStatusBanner(statusMessage = statusMessage, isLargeFont = isLargeFont, onDismiss = onDismissStatus)
-            AuthErrorBanner(errorMessage = errorMessage, isLargeFont = isLargeFont, onDismiss = onDismissError)
+            AuthStatusBanner(statusMessage = statusMessage, onDismiss = onDismissStatus)
+            AuthErrorBanner(errorMessage = errorMessage, onDismiss = onDismissError)
             GoogleSignInButton(isLoading = isLoading, onClick = onContinueWithGoogle)
             AuthPrivacyActions(privacyPolicyUrl = privacyPolicyUrl, onOpenPrivacyPolicy = onOpenPrivacyPolicy)
 
@@ -233,10 +231,10 @@ private fun AuthMasthead() {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AuthStatusBanner(
     statusMessage: String?,
-    isLargeFont: Boolean,
     onDismiss: () -> Unit,
 ) {
     AnimatedVisibility(
@@ -254,58 +252,31 @@ private fun AuthStatusBanner(
                     "auth_status_banner",
                 ),
         ) {
-            if (isLargeFont) {
-                LargeFontAuthStatus(statusMessage.orEmpty(), onDismiss)
-            } else {
-                CompactAuthStatus(statusMessage.orEmpty(), onDismiss)
+            FlowRow(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                AuthErrorText(
+                    message = statusMessage.orEmpty(),
+                    contentColor = colorScheme.onSurface,
+                    modifier = Modifier.padding(end = 10.dp),
+                )
+                AuthDismissButton(
+                    onDismiss = onDismiss,
+                    contentColor = colorScheme.onSurface,
+                    modifier = Modifier.testTag("auth_status_dismiss_button"),
+                )
             }
         }
     }
 }
 
-@Composable
-private fun LargeFontAuthStatus(
-    statusMessage: String,
-    onDismiss: () -> Unit,
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    Column(
-        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        AuthErrorText(statusMessage, colorScheme.onSurface)
-        AuthDismissButton(
-            onDismiss = onDismiss,
-            contentColor = colorScheme.onSurface,
-            modifier = Modifier.align(Alignment.End).testTag("auth_status_dismiss_button"),
-        )
-    }
-}
-
-@Composable
-private fun CompactAuthStatus(
-    statusMessage: String,
-    onDismiss: () -> Unit,
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        AuthErrorText(statusMessage, colorScheme.onSurface, Modifier.weight(1f))
-        AuthDismissButton(
-            onDismiss = onDismiss,
-            contentColor = colorScheme.onSurface,
-            modifier = Modifier.testTag("auth_status_dismiss_button"),
-        )
-    }
-}
-
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AuthErrorBanner(
     errorMessage: String?,
-    isLargeFont: Boolean,
     onDismiss: () -> Unit,
 ) {
     AnimatedVisibility(
@@ -322,47 +293,23 @@ private fun AuthErrorBanner(
                     "auth_error_banner",
                 ),
         ) {
-            if (isLargeFont) {
-                LargeFontAuthError(errorMessage.orEmpty(), onDismiss)
-            } else {
-                CompactAuthError(errorMessage.orEmpty(), onDismiss)
+            FlowRow(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(end = 10.dp),
+                ) {
+                    AuthErrorIcon(colorScheme.onErrorContainer)
+                    AuthErrorText(errorMessage.orEmpty(), colorScheme.onErrorContainer)
+                }
+                AuthDismissButton(onDismiss, colorScheme.onErrorContainer)
             }
         }
-    }
-}
-
-@Composable
-private fun LargeFontAuthError(
-    errorMessage: String,
-    onDismiss: () -> Unit,
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    Column(
-        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            AuthErrorIcon(colorScheme.onErrorContainer)
-            AuthErrorText(errorMessage, colorScheme.onErrorContainer, Modifier.weight(1f))
-        }
-        AuthDismissButton(onDismiss, colorScheme.onErrorContainer, Modifier.align(Alignment.End))
-    }
-}
-
-@Composable
-private fun CompactAuthError(
-    errorMessage: String,
-    onDismiss: () -> Unit,
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        AuthErrorIcon(colorScheme.onErrorContainer)
-        AuthErrorText(errorMessage, colorScheme.onErrorContainer, Modifier.weight(1f))
-        AuthDismissButton(onDismiss, colorScheme.onErrorContainer)
     }
 }
 
