@@ -1,0 +1,178 @@
+# Pull request preview deployments are intentionally omitted: this Hosting site is
+# small and mostly static, and the interactive account-deletion page depends on
+# Google Sign-In (which should not be authorized on arbitrary PR preview domains).
+# There is no hard technical blocker to adding preview channels later if the site
+# grows; PRs still run the JS syntax validation job below.
+name: Firebase Hosting
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  hosting-validate:
+    name: Validate Firebase Hosting
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      deploy: ${{ steps.check_deploy.outputs.deploy }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+
+      - name: Check account-deletion script syntax
+        run: node --check hosting/public/delete-account.js
+
+      - name: Determine whether Firebase Hosting should be deployed
+        id: check_deploy
+        if: ${{ success() && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          TARGET_SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+            echo "Manual dispatch requested — proceeding with Firebase Hosting deployment." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          BASE_SHA="$(
+            gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/firebase-hosting.yml/runs?branch=main&status=success&per_page=1" \
+              --jq '.workflow_runs[0].head_sha // ""' 2>/dev/null || true
+          )"
+
+          if [ -z "$BASE_SHA" ] || ! git merge-base --is-ancestor "$BASE_SHA" HEAD 2>/dev/null; then
+            if ! git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+              echo "deploy=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            BASE_SHA="$(git rev-parse HEAD~1)"
+          fi
+
+          CHANGED_HOSTING_FILES="$(
+            git diff --name-only "$BASE_SHA" HEAD | grep -E \
+              '^(hosting/|firebase\.json$|\.firebaserc$|\.github/workflows/firebase-hosting\.yml$)' \
+              || true
+          )"
+
+          if [ -n "$CHANGED_HOSTING_FILES" ]; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+            {
+              echo "Hosting files changed in \`${TARGET_SHA:0:7}\` — proceeding with Firebase Hosting deployment."
+              echo ""
+              echo "Changed files triggering deploy:"
+              echo '```text'
+              echo "$CHANGED_HOSTING_FILES"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "deploy=false" >> "$GITHUB_OUTPUT"
+            echo "No Hosting files changed in \`${TARGET_SHA:0:7}\` — skipping Firebase Hosting deployment." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  deploy-hosting:
+    name: Deploy Firebase Hosting (live)
+    needs: hosting-validate
+    if: ${{ needs.hosting-validate.outputs.deploy == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: hosting-deploy
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Validate Workload Identity Federation variables
+        env:
+          GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          GCP_FIREBASE_HOSTING_SERVICE_ACCOUNT: ${{ vars.GCP_FIREBASE_HOSTING_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$GCP_WORKLOAD_IDENTITY_PROVIDER" ]; then
+            echo "::error::Missing GCP_WORKLOAD_IDENTITY_PROVIDER variable in the hosting-deploy environment."
+            exit 1
+          fi
+          if [ -z "$GCP_FIREBASE_HOSTING_SERVICE_ACCOUNT" ]; then
+            echo "::error::Missing GCP_FIREBASE_HOSTING_SERVICE_ACCOUNT variable in the hosting-deploy environment."
+            exit 1
+          fi
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+
+      - name: Cache npm packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.npm
+          key: ${{ runner.os }}-npm-firebase-deploy-${{ hashFiles('.github/firebase-deploy/package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-npm-firebase-deploy-
+
+      - name: Install lockfile-pinned Firebase CLI in runner temp
+        run: |
+          DEPS_DIR="$RUNNER_TEMP/firebase-deploy-deps"
+          mkdir -p "$DEPS_DIR"
+          cp .github/firebase-deploy/package.json .github/firebase-deploy/package-lock.json "$DEPS_DIR/"
+          cd "$DEPS_DIR"
+          npm ci --ignore-scripts --no-audit --no-fund --prefer-offline
+
+      - name: Authenticate to Google Cloud (Workload Identity Federation)
+        id: auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_FIREBASE_HOSTING_SERVICE_ACCOUNT }}
+          create_credentials_file: true
+
+      - name: Deploy Firebase Hosting
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ steps.auth.outputs.credentials_file_path }}
+        run: |
+          "$RUNNER_TEMP/firebase-deploy-deps/node_modules/.bin/firebase" deploy \
+            --project seshat-neoturbine \
+            --only hosting \
+            --non-interactive
+
+      - name: Publish Firebase Hosting deployment summary
+        if: success()
+        env:
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          {
+            echo "## Firebase Hosting Deployment"
+            echo ""
+            echo "| Field | Value |"
+            echo "| :--- | :--- |"
+            echo "| **Firebase Project** | \`seshat-neoturbine\` |"
+            echo "| **Channel** | \`live\` |"
+            echo "| **Target** | \`hosting\` |"
+            echo "| **Commit** | \`${TARGET_SHA:0:7}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"

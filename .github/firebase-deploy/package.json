@@ -2,7 +2,7 @@
   "name": "seshat-firestore-deploy",
   "version": "1.0.0",
   "private": true,
-  "description": "Pinned Firebase CLI dependencies for Firestore deployment.",
+  "description": "Pinned Firebase CLI dependencies for Firestore and Hosting deployment.",
   "dependencies": {
     "firebase-tools": "15.38.1"
   },
