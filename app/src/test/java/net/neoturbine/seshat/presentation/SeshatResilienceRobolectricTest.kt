@@ -183,7 +183,7 @@ class SeshatResilienceRobolectricTest {
                             id = "nov-1",
                             title = "Review weekly notes",
                             status = TaskStatus.OPEN,
-                            loggedDate = LocalDate.of(2026, 11, 27),
+                            loggedDate = LocalDate.of(2026, 11, 26),
                             activeMonth = nov,
                             createdAt = Instant.ofEpochMilli(100L),
                         ),

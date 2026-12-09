@@ -164,12 +164,17 @@ class JournalViewModelTest {
             viewModel.onIntent(JournalIntent.RefreshClock)
             advanceUntilIdle()
 
+            // Empty prior month does not show a rollover banner on Dec 1
             assertEquals(YearMonth.of(2026, 11), viewModel.uiState.value.activeYearMonth)
-            assertEquals(YearMonth.of(2026, 12), viewModel.uiState.value.pendingRolloverTarget)
+            assertNull(viewModel.uiState.value.pendingRolloverTarget)
 
             viewModel.onIntent(JournalIntent.CaptureTextChanged("Book holiday train"))
             viewModel.onIntent(JournalIntent.SubmitCapture)
             advanceUntilIdle()
+
+            // A task captured today (Dec 1) still does not trigger the rollover or daily banner
+            assertNull(viewModel.uiState.value.pendingRolloverTarget)
+            assertFalse(viewModel.uiState.value.isDailyReflectionPending)
 
             val created =
                 viewModel.uiState.value.feed.dailyLogs
@@ -365,14 +370,29 @@ class JournalViewModelTest {
         }
 
     @Test
-    fun `detects pending rollover when clock advances into a new calendar month`() =
+    fun `detects pending rollover only when clock advances into a new calendar month with entries from another day`() =
         runTest {
             collectUiState()
             advanceUntilIdle()
 
             assertNull(viewModel.uiState.value.pendingRolloverTarget)
 
+            // Advancing into December with an empty November suppresses the rollover banner
             fakeClock.today = LocalDate.of(2026, 12, 2)
+            viewModel.onIntent(JournalIntent.RefreshClock)
+            advanceUntilIdle()
+            assertNull(viewModel.uiState.value.pendingRolloverTarget)
+            assertFalse(viewModel.uiState.value.hasPendingRollover)
+
+            // Capturing a task on Dec 2 (same day) still suppresses the rollover banner
+            viewModel.onIntent(JournalIntent.CaptureTextChanged("Same-day December task"))
+            viewModel.onIntent(JournalIntent.SubmitCapture)
+            advanceUntilIdle()
+            assertNull(viewModel.uiState.value.pendingRolloverTarget)
+            assertFalse(viewModel.uiState.value.hasPendingRollover)
+
+            // Advancing to Dec 3 means the Dec 2 task is now from a prior day -> rollover banner appears
+            fakeClock.today = LocalDate.of(2026, 12, 3)
             viewModel.onIntent(JournalIntent.RefreshClock)
             advanceUntilIdle()
 
@@ -381,24 +401,40 @@ class JournalViewModelTest {
         }
 
     @Test
-    fun `daily reflection stays hidden on empty journal and appears once any entry exists including completed ones`() =
+    fun `daily reflection stays hidden on empty journal and same-day tasks and appears on another day`() =
         runTest {
             collectUiState()
+            val effects = mutableListOf<JournalEffect>()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                viewModel.effects.collect { effects += it }
+            }
             advanceUntilIdle()
 
             // Empty journal skips daily reflection prompt
             assertFalse(viewModel.uiState.value.isDailyReflectionPending)
 
-            // Adding a task makes daily reflection pending
+            // Adding a task today does not show the daily reflection prompt on the same day
             viewModel.onIntent(JournalIntent.CaptureTextChanged("Check tire pressure"))
             viewModel.onIntent(JournalIntent.SubmitCapture)
             advanceUntilIdle()
-            assertTrue(viewModel.uiState.value.isDailyReflectionPending)
+            assertFalse(viewModel.uiState.value.isDailyReflectionPending)
 
-            // Even when all entries are completed, reviewing the month's state still prompts daily reflection
+            // Completing DailyReflection programmatically with only same-day entries is a no-op
+            viewModel.onIntent(JournalIntent.CompleteDailyReflection)
+            advanceUntilIdle()
+            assertNull(viewModel.uiState.value.lastDailyReflectionDate)
+            assertTrue(effects.none { it is JournalEffect.DailyReflectionCompleted })
+
+            // Completing today's task still keeps daily reflection hidden on the same day
             viewModel.onIntent(JournalIntent.ToggleTaskDone("task-1"))
             advanceUntilIdle()
             assertEquals(0, viewModel.uiState.value.feed.openTaskCount)
+            assertFalse(viewModel.uiState.value.isDailyReflectionPending)
+
+            // Advancing to the next day makes daily reflection pending even when all prior-day entries are completed
+            fakeClock.today = LocalDate.of(2026, 11, 28)
+            viewModel.onIntent(JournalIntent.RefreshClock)
+            advanceUntilIdle()
             assertTrue(viewModel.uiState.value.isDailyReflectionPending)
         }
 
@@ -415,16 +451,22 @@ class JournalViewModelTest {
             viewModel.onIntent(JournalIntent.CaptureTextChanged("Plan weekend hike"))
             viewModel.onIntent(JournalIntent.SubmitCapture)
             advanceUntilIdle()
+            assertFalse(viewModel.uiState.value.isDailyReflectionPending)
+
+            // Advance to Nov 28 so the Nov 27 task is from a prior day
+            fakeClock.today = LocalDate.of(2026, 11, 28)
+            viewModel.onIntent(JournalIntent.RefreshClock)
+            advanceUntilIdle()
             assertTrue(viewModel.uiState.value.isDailyReflectionPending)
 
             viewModel.onIntent(JournalIntent.CompleteDailyReflection)
             advanceUntilIdle()
 
-            assertEquals(LocalDate.of(2026, 11, 27), viewModel.uiState.value.lastDailyReflectionDate)
+            assertEquals(LocalDate.of(2026, 11, 28), viewModel.uiState.value.lastDailyReflectionDate)
             assertFalse(viewModel.uiState.value.isDailyReflectionPending)
 
             val completedEffect = effects.last() as JournalEffect.DailyReflectionCompleted
-            assertEquals(LocalDate.of(2026, 11, 27), completedEffect.undoAction.markedDate)
+            assertEquals(LocalDate.of(2026, 11, 28), completedEffect.undoAction.markedDate)
             assertNull(completedEffect.undoAction.previousDate)
 
             // Pressing Undo restores previous null date and brings prompt back for today
@@ -449,22 +491,26 @@ class JournalViewModelTest {
             viewModel.onIntent(JournalIntent.SubmitCapture)
             advanceUntilIdle()
 
-            // Complete on Nov 27
+            // Advance to Nov 28 and complete daily reflection
+            fakeClock.today = LocalDate.of(2026, 11, 28)
+            viewModel.onIntent(JournalIntent.RefreshClock)
+            advanceUntilIdle()
+
             viewModel.onIntent(JournalIntent.CompleteDailyReflection)
             advanceUntilIdle()
-            val nov27Undo = (effects.last() as JournalEffect.DailyReflectionCompleted).undoAction
+            val nov28Undo = (effects.last() as JournalEffect.DailyReflectionCompleted).undoAction
             assertFalse(viewModel.uiState.value.isDailyReflectionPending)
 
-            // Advance to Nov 28 -> prompt reappears cleanly
-            fakeClock.today = LocalDate.of(2026, 11, 28)
+            // Advance to Nov 29 -> prompt reappears cleanly
+            fakeClock.today = LocalDate.of(2026, 11, 29)
             viewModel.onIntent(JournalIntent.RefreshClock)
             advanceUntilIdle()
             assertTrue(viewModel.uiState.value.isDailyReflectionPending)
 
-            // Stale Undo from Nov 27 must NOT erase Nov 27 record on Nov 28
-            viewModel.onIntent(JournalIntent.PerformUndo(nov27Undo))
+            // Stale Undo from Nov 28 must NOT erase Nov 28 record on Nov 29
+            viewModel.onIntent(JournalIntent.PerformUndo(nov28Undo))
             advanceUntilIdle()
-            assertEquals(LocalDate.of(2026, 11, 27), viewModel.uiState.value.lastDailyReflectionDate)
+            assertEquals(LocalDate.of(2026, 11, 28), viewModel.uiState.value.lastDailyReflectionDate)
         }
 
     @Test
@@ -479,6 +525,11 @@ class JournalViewModelTest {
 
             viewModel.onIntent(JournalIntent.CaptureTextChanged("November entry"))
             viewModel.onIntent(JournalIntent.SubmitCapture)
+            advanceUntilIdle()
+
+            // Next day within November -> Daily Reflection is pending
+            fakeClock.today = LocalDate.of(2026, 11, 28)
+            viewModel.onIntent(JournalIntent.RefreshClock)
             advanceUntilIdle()
             assertTrue(viewModel.uiState.value.isDailyReflectionPending)
 
@@ -532,6 +583,9 @@ class JournalViewModelTest {
             assertEquals(0, fakeTaskRepo.upsertTaskCalls)
 
             // Daily reflection completion + Undo reuse the existing shared metadata subscription
+            fakeClock.today = LocalDate.of(2026, 11, 28)
+            viewModel.onIntent(JournalIntent.RefreshClock)
+            advanceUntilIdle()
             viewModel.onIntent(JournalIntent.CompleteDailyReflection)
             advanceUntilIdle()
             val reflectionEffect = effects.filterIsInstance<JournalEffect.DailyReflectionCompleted>().single()

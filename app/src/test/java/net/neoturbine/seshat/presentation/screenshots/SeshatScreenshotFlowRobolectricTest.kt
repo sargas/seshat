@@ -236,9 +236,13 @@ class SeshatScreenshotFlowRobolectricTest {
         quickCapture("Draft Q4 research summary") // task-2 (Oct 12)
         quickCapture("Cancel unused gym membership") // task-3 (Oct 12)
 
+        // Same-day captures alone do not prompt Daily Reflection yet
+        composeTestRule.onNodeWithTag("daily_reflection_banner").assertDoesNotExist()
+
         // Jump clock +4 days so Feed groups Today (Oct 16) above Oct 12
         harness.advanceDays(4) // Oct 16, 2026
         composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("daily_reflection_banner").assertIsDisplayed()
 
         quickCapture("Book dentist cleaning") // task-4 (Oct 16)
         quickCapture("Buy pour-over filters") // task-5 (Oct 16)

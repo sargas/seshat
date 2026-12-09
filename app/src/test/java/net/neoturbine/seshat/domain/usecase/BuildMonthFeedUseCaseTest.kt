@@ -4,6 +4,7 @@ import net.neoturbine.seshat.domain.model.FeedOrdering
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
@@ -111,5 +112,39 @@ class BuildMonthFeedUseCaseTest {
         assertEquals(listOf("newer_month_capture"), feed.dailyLogs[0].tasks.map { it.id })
         assertEquals(3, feed.dailyLogs[1].tasks.size)
         assertEquals(1, feed.monthlySpread.size)
+    }
+
+    @Test
+    fun `hasEntriesOutsideDate ignores empty feeds and same-day entries while matching prior days and spread`() {
+        val today = LocalDate.of(2026, 11, 27)
+        val emptyFeed = useCase(nov2026, emptyList(), FeedOrdering.OLDEST_FIRST)
+        assertFalse(emptyFeed.hasEntriesOutsideDate(today))
+
+        val sameDayOnlyFeed =
+            useCase(
+                nov2026,
+                listOf(task("today_task", today, 100)),
+                FeedOrdering.OLDEST_FIRST,
+            )
+        assertFalse(sameDayOnlyFeed.hasEntriesOutsideDate(today))
+
+        val priorDayFeed =
+            useCase(
+                nov2026,
+                listOf(
+                    task("yesterday_task", LocalDate.of(2026, 11, 26), 100),
+                    task("today_task", today, 200),
+                ),
+                FeedOrdering.OLDEST_FIRST,
+            )
+        assertTrue(priorDayFeed.hasEntriesOutsideDate(today))
+
+        val spreadOnlyFeed =
+            useCase(
+                nov2026,
+                listOf(task("spread_task", LocalDate.of(2026, 10, 15), 100, carryoverCount = 1)),
+                FeedOrdering.OLDEST_FIRST,
+            )
+        assertTrue(spreadOnlyFeed.hasEntriesOutsideDate(today))
     }
 }

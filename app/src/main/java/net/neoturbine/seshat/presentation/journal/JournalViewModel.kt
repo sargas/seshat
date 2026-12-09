@@ -171,7 +171,14 @@ class JournalViewModel(
                 ) { builtFeeds, metaAndDraft, _, isOffline ->
                     val today = clockProvider.today()
                     val currentMonth = YearMonth.from(today)
-                    val pendingTarget = if (currentMonth.isAfter(builtFeeds.activeMonth)) currentMonth else null
+                    val pendingTarget =
+                        if (currentMonth.isAfter(builtFeeds.activeMonth) &&
+                            builtFeeds.feed.hasEntriesOutsideDate(today)
+                        ) {
+                            currentMonth
+                        } else {
+                            null
+                        }
                     val hasDraftInProgress =
                         pendingTarget != null &&
                             !metaAndDraft.rolloverDraft.isEmpty &&
@@ -500,6 +507,15 @@ class JournalViewModel(
                 val meta = currentJournalMeta()
                 // Monthly Reflection takes precedence and covers that day's reflection.
                 if (YearMonth.from(today).isAfter(meta.activeYearMonth)) {
+                    return@runMutation
+                }
+                val hasReviewableEntries =
+                    activeTasksById.value.values.any { task ->
+                        !task.activeMonth.isBefore(meta.activeYearMonth) &&
+                            task.status != TaskStatus.MIGRATED &&
+                            task.loggedDate != today
+                    }
+                if (!hasReviewableEntries) {
                     return@runMutation
                 }
                 val previousDate = meta.lastDailyReflectionDate

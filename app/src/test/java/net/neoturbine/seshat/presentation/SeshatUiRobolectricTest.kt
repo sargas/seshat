@@ -581,6 +581,46 @@ class SeshatUiRobolectricTest {
     }
 
     @Test
+    fun `same-day tasks do not show daily or monthly reflection banners until another day`() {
+        val nov = YearMonth.of(2026, 11)
+        val harness =
+            SeshatUiTestHarness(
+                initialActiveMonth = nov,
+                today = LocalDate.of(2026, 11, 27),
+            )
+
+        composeTestRule.setContent {
+            SeshatTheme {
+                SeshatApp(
+                    viewModelFactory = harness.viewModelFactory,
+                    viewModel = harness.journalViewModel,
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Adding a task today keeps both reflection banners hidden
+        composeTestRule.onNodeWithTag("quick_capture_input").performTextInput("First journal entry")
+        composeTestRule.onNodeWithTag("quick_capture_submit_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("daily_reflection_banner").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("rollover_banner").assertDoesNotExist()
+
+        // Daily Reflection tab also omits the completion footer while only same-day entries exist
+        composeTestRule.onNodeWithTag("nav_tab_reflection").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("daily_reflection_complete_button").assertDoesNotExist()
+
+        // Returning to Feed and advancing to the next day surfaces the Daily Reflection banner
+        composeTestRule.onNodeWithTag("nav_tab_feed").performClick()
+        composeTestRule.waitForIdle()
+        harness.advanceDays(1)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("daily_reflection_banner").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("rollover_banner").assertDoesNotExist()
+    }
+
+    @Test
     fun `monthly reflection quietly saves draft updates banner to continue and auto-refreshes on sync conflict`() {
         val nov = YearMonth.of(2026, 11)
         val harness =

@@ -35,7 +35,8 @@ data class JournalUiState(
      * True when today's Daily Reflection can be prompted and marked read:
      * - Suppressed while loading or when a Monthly Reflection rollover is pending
      *   (Monthly Reflection takes precedence and covers that day's reflection).
-     * - Suppressed on an empty journal (nothing in the current month to review yet).
+     * - Suppressed when the active month has no entries logged outside [today]
+     *   (e.g., an empty journal or a new user who has only captured tasks today).
      * - Identical whether 1 day or many days have elapsed since [lastDailyReflectionDate].
      */
     val isDailyReflectionPending: Boolean
@@ -43,7 +44,7 @@ data class JournalUiState(
             !isLoading &&
                 !hasLoadError &&
                 !hasPendingRollover &&
-                !reflectionFeed.isEmpty &&
+                reflectionFeed.hasEntriesOutsideDate(today) &&
                 (lastDailyReflectionDate == null || lastDailyReflectionDate.isBefore(today))
 }
 

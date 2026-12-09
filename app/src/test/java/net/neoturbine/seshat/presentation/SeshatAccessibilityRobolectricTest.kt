@@ -915,11 +915,12 @@ class SeshatAccessibilityRobolectricTest {
 
     @Test
     fun `dark theme daily reflection completion footer passes compose accessibility checks`() {
-        val task = sampleTask(id = "dark-1", title = "Read two chapters")
+        val priorDay = sampleToday.minusDays(1)
+        val task = sampleTask(id = "dark-1", title = "Read two chapters").copy(loggedDate = priorDay)
         val feed =
             MonthFeed(
                 activeMonth = sampleMonth,
-                dailyLogs = listOf(DailyLogSection(sampleToday, listOf(task))),
+                dailyLogs = listOf(DailyLogSection(priorDay, listOf(task))),
                 monthlySpread = emptyList(),
                 openTaskCount = 1,
             )

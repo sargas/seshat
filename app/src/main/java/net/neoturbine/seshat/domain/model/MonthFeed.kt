@@ -21,4 +21,8 @@ data class MonthFeed(
 ) {
     val isEmpty: Boolean
         get() = dailyLogs.isEmpty() && monthlySpread.isEmpty()
+
+    fun hasEntriesOutsideDate(date: LocalDate): Boolean =
+        monthlySpread.any { it.loggedDate != date } ||
+            dailyLogs.any { it.date != date && it.tasks.isNotEmpty() }
 }
