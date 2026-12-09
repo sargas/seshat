@@ -11,17 +11,11 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
 import net.neoturbine.seshat.domain.model.DisplayPreferences
 import net.neoturbine.seshat.domain.model.ThemePreference
@@ -36,7 +30,6 @@ import org.robolectric.annotation.Config
 import java.io.File
 import java.io.IOException
 
-@OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class DataStorePreferencesRepositoryRobolectricTest {
@@ -152,7 +145,7 @@ class DataStorePreferencesRepositoryRobolectricTest {
         }
 
     @Test
-    fun `recovers from IOException on read stream by emitting default preferences`() =
+    fun `recovers from IOException on read stream by emitting default preferences and unsuppressed sign-in`() =
         runTest {
             val failingDataStore =
                 object : DataStore<Preferences> {
@@ -170,64 +163,7 @@ class DataStorePreferencesRepositoryRobolectricTest {
                 DisplayPreferences(ThemePreference.SYSTEM, dynamicColor = false),
                 repo.observeDisplayPreferences().first(),
             )
-        }
-
-    @Test
-    fun `transient IOException emits defaults then retries and continues streaming live updates`() =
-        runTest {
-            val backingFlow =
-                MutableStateFlow(
-                    androidx.datastore.preferences.core.preferencesOf(
-                        stringPreferencesKey("theme_preference") to ThemePreference.DARK.name,
-                        booleanPreferencesKey("dynamic_color") to true,
-                    ),
-                )
-            var attempts = 0
-            val flakyDataStore =
-                object : DataStore<Preferences> {
-                    override val data: Flow<Preferences> =
-                        flow {
-                            if (attempts++ == 0) {
-                                throw IOException("Transient disk read error")
-                            }
-                            emitAll(backingFlow)
-                        }
-
-                    override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences =
-                        transform(backingFlow.value).also { backingFlow.value = it }
-                }
-
-            val repo = DataStorePreferencesRepository(dataStore = flakyDataStore)
-            val emissions = mutableListOf<DisplayPreferences>()
-            val job =
-                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                    repo.observeDisplayPreferences().collect { emissions += it }
-                }
-
-            // Immediate fallback emission on first IOException
-            assertEquals(listOf(DisplayPreferences(ThemePreference.SYSTEM, dynamicColor = false)), emissions)
-
-            // After backoff delay, retries and emits persisted preferences
-            advanceTimeBy(300L)
-            assertEquals(
-                listOf(
-                    DisplayPreferences(ThemePreference.SYSTEM, dynamicColor = false),
-                    DisplayPreferences(ThemePreference.DARK, dynamicColor = true),
-                ),
-                emissions,
-            )
-
-            // Stream remains alive for subsequent preference updates
-            repo.setThemePreference(ThemePreference.LIGHT)
-            assertEquals(
-                listOf(
-                    DisplayPreferences(ThemePreference.SYSTEM, dynamicColor = false),
-                    DisplayPreferences(ThemePreference.DARK, dynamicColor = true),
-                    DisplayPreferences(ThemePreference.LIGHT, dynamicColor = true),
-                ),
-                emissions,
-            )
-            job.cancel()
+            assertEquals(false, repo.isSilentSignInSuppressed())
         }
 
     @Test

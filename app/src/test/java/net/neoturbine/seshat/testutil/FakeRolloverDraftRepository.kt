@@ -4,6 +4,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import net.neoturbine.seshat.domain.model.RolloverDraft
 import net.neoturbine.seshat.domain.port.RolloverDraftRepository
+import java.io.IOException
 
 /**
  * Shared in-memory [RolloverDraftRepository] fake for unit, ViewModel, Robolectric UI, and screenshot tests.
@@ -28,7 +29,7 @@ class FakeRolloverDraftRepository(
     override suspend fun getDraft(): RolloverDraft {
         if (failNextRead) {
             failNextRead = false
-            throw IllegalStateException("Simulated draft read failure")
+            throw IOException("Simulated draft read failure")
         }
         return draftFlow.value
     }
@@ -36,7 +37,7 @@ class FakeRolloverDraftRepository(
     override suspend fun saveDraft(draft: RolloverDraft) {
         if (failNextWrite) {
             failNextWrite = false
-            throw IllegalStateException("Simulated draft write failure")
+            throw IOException("Simulated draft write failure")
         }
         saveCalls++
         draftFlow.value = draft
@@ -45,7 +46,7 @@ class FakeRolloverDraftRepository(
     override suspend fun clearDraft() {
         if (failNextWrite) {
             failNextWrite = false
-            throw IllegalStateException("Simulated draft clear failure")
+            throw IOException("Simulated draft clear failure")
         }
         clearCalls++
         draftFlow.value = RolloverDraft.EMPTY

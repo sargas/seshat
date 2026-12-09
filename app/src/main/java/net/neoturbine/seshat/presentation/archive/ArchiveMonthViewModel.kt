@@ -2,7 +2,6 @@ package net.neoturbine.seshat.presentation.archive
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -48,8 +47,7 @@ class ArchiveMonthViewModel(
                                 hasLoadError = false,
                             ),
                         )
-                    }.catch { error ->
-                        rethrowIfPureCancellation(error)
+                    }.catch { _ ->
                         emit(
                             ArchiveMonthUiState(
                                 yearMonth = yearMonth,
@@ -76,12 +74,5 @@ class ArchiveMonthViewModel(
                 }
             }
         }
-    }
-
-    private fun rethrowIfPureCancellation(error: Throwable) {
-        val nonCancellationCause =
-            generateSequence(error) { it.cause }
-                .firstOrNull { it !is CancellationException }
-        if (nonCancellationCause == null && error is CancellationException) throw error
     }
 }

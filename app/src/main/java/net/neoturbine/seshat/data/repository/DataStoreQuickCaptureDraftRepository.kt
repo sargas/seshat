@@ -3,34 +3,32 @@ package net.neoturbine.seshat.data.repository
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
-import androidx.datastore.dataStore
-import kotlinx.coroutines.flow.catch
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-import net.neoturbine.seshat.data.local.QuickCaptureDraftStoreDto
-import net.neoturbine.seshat.data.local.QuickCaptureDraftStoreSerializer
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.port.QuickCaptureDraftRepository
-import java.io.IOException
 
-private const val QUICK_CAPTURE_DRAFT_STORE_FILE = "seshat_quick_capture_drafts.json"
-
-private val Context.quickCaptureDraftDataStore: DataStore<QuickCaptureDraftStoreDto> by dataStore(
-    fileName = QUICK_CAPTURE_DRAFT_STORE_FILE,
-    serializer = QuickCaptureDraftStoreSerializer,
-    // Unfinished capture drafts are ephemeral local scratchpad state; recover cleanly if corrupted.
-    corruptionHandler = ReplaceFileCorruptionHandler { QuickCaptureDraftStoreDto() },
+internal val Context.seshatDraftsDataStore: DataStore<Preferences> by preferencesDataStore(
+    name = "seshat_drafts",
+    // Unfinished drafts are ephemeral local scratchpad state; recover cleanly if corrupted.
+    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
 )
 
 /**
- * Local per-user [QuickCaptureDraftRepository] backed by a typed Jetpack [DataStore].
+ * Local per-user [QuickCaptureDraftRepository] backed by the shared local drafts Preferences
+ * [DataStore].
  *
- * Stored in a dedicated file excluded from Android Auto Backup and device-to-device transfers,
+ * Excluded from Android Auto Backup and device-to-device transfers by `data_extraction_rules.xml`,
  * keeping unfinished Quick Capture text isolated by signed-in user ID and separate from
  * cold-start appearance preferences.
  */
 class DataStoreQuickCaptureDraftRepository(
-    private val dataStore: DataStore<QuickCaptureDraftStoreDto>,
+    private val dataStore: DataStore<Preferences>,
     private val userId: String,
 ) : QuickCaptureDraftRepository {
     init {
@@ -41,20 +39,17 @@ class DataStoreQuickCaptureDraftRepository(
         context: Context,
         userId: String,
     ) : this(
-        dataStore = context.applicationContext.quickCaptureDraftDataStore,
+        dataStore = context.applicationContext.seshatDraftsDataStore,
         userId = userId,
     )
 
+    private val draftKey = stringPreferencesKey("quick_capture_$userId")
+
     override suspend fun getDraft(): String =
         dataStore.data
-            .catch { exception ->
-                if (exception is IOException) {
-                    emit(QuickCaptureDraftStoreDto())
-                } else {
-                    throw exception
-                }
-            }.map { store ->
-                store.draftsByUser[userId]
+            .catchIoAsEmpty()
+            .map { preferences ->
+                preferences[draftKey]
                     ?.take(Task.MAX_TITLE_LENGTH)
                     ?.takeUnless { it.isBlank() }
                     .orEmpty()
@@ -62,28 +57,18 @@ class DataStoreQuickCaptureDraftRepository(
 
     override suspend fun saveDraft(text: String) {
         val sanitized = text.take(Task.MAX_TITLE_LENGTH)
-        dataStore.updateData { current ->
+        dataStore.edit { preferences ->
             if (sanitized.isBlank()) {
-                if (userId !in current.draftsByUser) {
-                    current
-                } else {
-                    current.copy(draftsByUser = current.draftsByUser - userId)
-                }
-            } else if (current.draftsByUser[userId] == sanitized) {
-                current
-            } else {
-                current.copy(draftsByUser = current.draftsByUser + (userId to sanitized))
+                preferences.remove(draftKey)
+            } else if (preferences[draftKey] != sanitized) {
+                preferences[draftKey] = sanitized
             }
         }
     }
 
     override suspend fun clearDraft() {
-        dataStore.updateData { current ->
-            if (userId !in current.draftsByUser) {
-                current
-            } else {
-                current.copy(draftsByUser = current.draftsByUser - userId)
-            }
+        dataStore.edit { preferences ->
+            preferences.remove(draftKey)
         }
     }
 }

@@ -10,12 +10,14 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import net.neoturbine.seshat.domain.model.DisplayPreferences
 import net.neoturbine.seshat.domain.model.ThemePreference
 import net.neoturbine.seshat.domain.port.JournalPreferencesRepository
+import java.io.IOException
 
 private val Context.seshatDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "seshat_preferences",
@@ -23,20 +25,24 @@ private val Context.seshatDataStore: DataStore<Preferences> by preferencesDataSt
     corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
 )
 
+internal fun Flow<Preferences>.catchIoAsEmpty(): Flow<Preferences> =
+    catch { exception ->
+        if (exception is IOException) {
+            emit(emptyPreferences())
+        } else {
+            throw exception
+        }
+    }
+
 class DataStorePreferencesRepository(
     private val dataStore: DataStore<Preferences>,
-    retryDelayMillis: (attempt: Long) -> Long = ::defaultDataStoreRetryDelayMillis,
 ) : JournalPreferencesRepository,
     SilentSignInSuppressionStore {
     constructor(context: Context) : this(
         dataStore = context.applicationContext.seshatDataStore,
     )
 
-    private val safePreferencesFlow: Flow<Preferences> =
-        dataStore.data.recoverFromTransientIo(
-            defaultValue = ::emptyPreferences,
-            retryDelayMillis = retryDelayMillis,
-        )
+    private val safePreferencesFlow: Flow<Preferences> = dataStore.data.catchIoAsEmpty()
 
     override fun observeDisplayPreferences(): Flow<DisplayPreferences> =
         safePreferencesFlow
@@ -65,7 +71,7 @@ class DataStorePreferencesRepository(
     }
 
     override suspend fun isSilentSignInSuppressed(): Boolean =
-        dataStore.data
+        safePreferencesFlow
             .map { preferences -> preferences[SILENT_SIGN_IN_SUPPRESSED_KEY] ?: false }
             .first()
 

@@ -1,13 +1,18 @@
 package net.neoturbine.seshat.data.repository
 
 import androidx.datastore.core.DataStore
-import androidx.datastore.core.DataStoreFactory
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.runTest
-import net.neoturbine.seshat.data.local.QuickCaptureDraftStoreDto
-import net.neoturbine.seshat.data.local.QuickCaptureDraftStoreSerializer
+import net.neoturbine.seshat.domain.model.RolloverDraft
+import net.neoturbine.seshat.domain.model.RolloverDraftChoice
+import net.neoturbine.seshat.domain.model.RolloverDraftEntry
 import net.neoturbine.seshat.domain.model.Task
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
@@ -24,11 +29,10 @@ class DataStoreQuickCaptureDraftRepositoryTest {
     @Test
     fun `round-trips draft text including trailing spaces and clears cleanly on blank or clearDraft`() =
         runTest {
-            val file = File(tempFolder.newFolder(), "quick_capture_drafts.json")
+            val file = File(tempFolder.newFolder(), "seshat_drafts.preferences_pb")
             val dataStore =
-                DataStoreFactory.create(
-                    serializer = QuickCaptureDraftStoreSerializer,
-                    corruptionHandler = ReplaceFileCorruptionHandler { QuickCaptureDraftStoreDto() },
+                PreferenceDataStoreFactory.create(
+                    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
                     scope = backgroundScope,
                     produceFile = { file },
                 )
@@ -53,11 +57,10 @@ class DataStoreQuickCaptureDraftRepositoryTest {
     @Test
     fun `clamps oversized draft text to Task MAX_TITLE_LENGTH on write and read`() =
         runTest {
-            val file = File(tempFolder.newFolder(), "quick_capture_clamped.json")
+            val file = File(tempFolder.newFolder(), "quick_capture_clamped.preferences_pb")
             val dataStore =
-                DataStoreFactory.create(
-                    serializer = QuickCaptureDraftStoreSerializer,
-                    corruptionHandler = ReplaceFileCorruptionHandler { QuickCaptureDraftStoreDto() },
+                PreferenceDataStoreFactory.create(
+                    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
                     scope = backgroundScope,
                     produceFile = { file },
                 )
@@ -67,29 +70,21 @@ class DataStoreQuickCaptureDraftRepositoryTest {
             repo.saveDraft(oversized)
             assertEquals(Task.MAX_TITLE_LENGTH, repo.getDraft().length)
 
-            // Also verify direct oversized payload on disk is clamped on read.
-            val rawOversizedFile = File(tempFolder.newFolder(), "quick_capture_raw_oversized.json")
+            // Also verify direct oversized payload in preferences is clamped on read.
             val bOversized = "b".repeat(Task.MAX_TITLE_LENGTH + 25)
-            rawOversizedFile.writeText("""{"draftsByUser":{"alice_uid_123":"$bOversized"}}""")
-            val rawStore =
-                DataStoreFactory.create(
-                    serializer = QuickCaptureDraftStoreSerializer,
-                    corruptionHandler = ReplaceFileCorruptionHandler { QuickCaptureDraftStoreDto() },
-                    scope = backgroundScope,
-                    produceFile = { rawOversizedFile },
-                )
-            val rawRepo = DataStoreQuickCaptureDraftRepository(dataStore = rawStore, userId = "alice_uid_123")
-            assertEquals(Task.MAX_TITLE_LENGTH, rawRepo.getDraft().length)
+            dataStore.edit { preferences ->
+                preferences[stringPreferencesKey("quick_capture_alice_uid_123")] = bOversized
+            }
+            assertEquals(Task.MAX_TITLE_LENGTH, repo.getDraft().length)
         }
 
     @Test
-    fun `isolates drafts strictly per signed-in user id and rejects blank user id`() =
+    fun `isolates drafts per user and shares store cleanly with rollover drafts`() =
         runTest {
-            val file = File(tempFolder.newFolder(), "quick_capture_users.json")
+            val file = File(tempFolder.newFolder(), "shared_drafts.preferences_pb")
             val dataStore =
-                DataStoreFactory.create(
-                    serializer = QuickCaptureDraftStoreSerializer,
-                    corruptionHandler = ReplaceFileCorruptionHandler { QuickCaptureDraftStoreDto() },
+                PreferenceDataStoreFactory.create(
+                    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
                     scope = backgroundScope,
                     produceFile = { file },
                 )
@@ -98,30 +93,38 @@ class DataStoreQuickCaptureDraftRepositoryTest {
                 DataStoreQuickCaptureDraftRepository(dataStore = dataStore, userId = "   ")
             }
 
-            val aliceRepo = DataStoreQuickCaptureDraftRepository(dataStore = dataStore, userId = "alice_uid_123")
-            val bobRepo = DataStoreQuickCaptureDraftRepository(dataStore = dataStore, userId = "bob_uid_456")
+            val aliceCapture = DataStoreQuickCaptureDraftRepository(dataStore = dataStore, userId = "alice_uid_123")
+            val bobCapture = DataStoreQuickCaptureDraftRepository(dataStore = dataStore, userId = "bob_uid_456")
+            val aliceRollover = DataStoreRolloverDraftRepository(dataStore = dataStore, userId = "alice_uid_123")
 
-            aliceRepo.saveDraft("Alice unfinished note")
-            bobRepo.saveDraft("Bob unfinished note")
+            val rolloverDraft =
+                RolloverDraft(
+                    mapOf("t-1" to RolloverDraftEntry(choice = RolloverDraftChoice.CARRY_OVER)),
+                )
 
-            assertEquals("Alice unfinished note", aliceRepo.getDraft())
-            assertEquals("Bob unfinished note", bobRepo.getDraft())
+            aliceCapture.saveDraft("Alice unfinished note")
+            bobCapture.saveDraft("Bob unfinished note")
+            aliceRollover.saveDraft(rolloverDraft)
 
-            aliceRepo.clearDraft()
-            assertEquals("", aliceRepo.getDraft())
-            assertEquals("Bob unfinished note", bobRepo.getDraft())
+            assertEquals("Alice unfinished note", aliceCapture.getDraft())
+            assertEquals("Bob unfinished note", bobCapture.getDraft())
+            assertEquals(rolloverDraft, aliceRollover.getDraft())
+
+            aliceCapture.clearDraft()
+            assertEquals("", aliceCapture.getDraft())
+            assertEquals("Bob unfinished note", bobCapture.getDraft())
+            assertEquals(rolloverDraft, aliceRollover.getDraft())
         }
 
     @Test
-    fun `recovers cleanly from corrupted json and blank files`() =
+    fun `recovers cleanly from corrupted preferences file`() =
         runTest {
-            val corruptedFile = File(tempFolder.newFolder(), "corrupted.json")
-            corruptedFile.writeText("{not-valid-json")
+            val corruptedFile = File(tempFolder.newFolder(), "corrupted.preferences_pb")
+            corruptedFile.writeBytes(byteArrayOf(0x01, 0x02, 0x03, 0x7F, -0x01, 0x55))
 
             val corruptedStore =
-                DataStoreFactory.create(
-                    serializer = QuickCaptureDraftStoreSerializer,
-                    corruptionHandler = ReplaceFileCorruptionHandler { QuickCaptureDraftStoreDto() },
+                PreferenceDataStoreFactory.create(
+                    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
                     scope = backgroundScope,
                     produceFile = { corruptedFile },
                 )
@@ -131,37 +134,20 @@ class DataStoreQuickCaptureDraftRepositoryTest {
                     userId = "alice_uid_123",
                 )
             assertEquals("", corruptedRepo.getDraft())
-
-            val blankFile = File(tempFolder.newFolder(), "blank.json")
-            blankFile.writeText("   ")
-            val blankStore =
-                DataStoreFactory.create(
-                    serializer = QuickCaptureDraftStoreSerializer,
-                    corruptionHandler = ReplaceFileCorruptionHandler { QuickCaptureDraftStoreDto() },
-                    scope = backgroundScope,
-                    produceFile = { blankFile },
-                )
-            val blankRepo =
-                DataStoreQuickCaptureDraftRepository(
-                    dataStore = blankStore,
-                    userId = "alice_uid_123",
-                )
-            assertEquals("", blankRepo.getDraft())
         }
 
     @Test
     fun `recovers from IOException on read stream by returning empty draft`() =
         runTest {
             val failingDataStore =
-                object : DataStore<QuickCaptureDraftStoreDto> {
-                    override val data: Flow<QuickCaptureDraftStoreDto> =
+                object : DataStore<Preferences> {
+                    override val data: Flow<Preferences> =
                         flow {
                             throw IOException("Simulated disk read error")
                         }
 
-                    override suspend fun updateData(
-                        transform: suspend (t: QuickCaptureDraftStoreDto) -> QuickCaptureDraftStoreDto,
-                    ): QuickCaptureDraftStoreDto = transform(QuickCaptureDraftStoreDto())
+                    override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences =
+                        transform(emptyPreferences())
                 }
 
             val repo =
@@ -171,4 +157,29 @@ class DataStoreQuickCaptureDraftRepositoryTest {
                 )
             assertEquals("", repo.getDraft())
         }
+
+    @Test
+    fun `rethrows non-IOException failures from quick capture draft read stream`() {
+        val failingDataStore =
+            object : DataStore<Preferences> {
+                override val data: Flow<Preferences> =
+                    flow {
+                        throw IllegalStateException("Unexpected read failure")
+                    }
+
+                override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences =
+                    transform(emptyPreferences())
+            }
+
+        val repo =
+            DataStoreQuickCaptureDraftRepository(
+                dataStore = failingDataStore,
+                userId = "alice_uid_123",
+            )
+        assertThrows(IllegalStateException::class.java) {
+            runTest {
+                repo.getDraft()
+            }
+        }
+    }
 }

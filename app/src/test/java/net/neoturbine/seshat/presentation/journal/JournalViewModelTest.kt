@@ -37,6 +37,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.io.IOException
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -1185,7 +1186,7 @@ class JournalViewModelTest {
                     override suspend fun createTask(task: Task) {
                         createStarted.complete(Unit)
                         releaseCreate.await()
-                        if (failCreate) throw IllegalStateException("Simulated create failure")
+                        if (failCreate) throw IOException("Simulated create failure")
                         fakeTaskRepo.createTask(task)
                     }
                 }
@@ -1216,7 +1217,7 @@ class JournalViewModelTest {
             // Now fail a submission before debounce has persisted the text -> restored AND saved to disk
             val failingTaskRepo =
                 object : TaskRepository by fakeTaskRepo {
-                    override suspend fun createTask(task: Task): Unit = throw IllegalStateException("Simulated failure")
+                    override suspend fun createTask(task: Task): Unit = throw IOException("Simulated failure")
                 }
             val failDraftRepo = FakeQuickCaptureDraftRepository()
             val failVm =
@@ -1274,6 +1275,29 @@ class JournalViewModelTest {
             assertEquals("", draftRepo.currentDraft)
             assertTrue(effects.isEmpty())
         }
+
+    @Test
+    fun `runMutation rethrows RuntimeException loudly instead of emitting ShowStorageError`() {
+        val crashingTaskRepo =
+            object : TaskRepository by fakeTaskRepo {
+                override suspend fun createTask(task: Task): Unit =
+                    throw IllegalStateException("Unexpected invariant violation")
+            }
+        val crashingVm = createViewModel(taskRepository = crashingTaskRepo)
+
+        val thrown =
+            org.junit.Assert.assertThrows(IllegalStateException::class.java) {
+                runTest(testDispatcher) {
+                    backgroundScope.launch { crashingVm.uiState.collect {} }
+                    advanceUntilIdle()
+
+                    crashingVm.onIntent(JournalIntent.CaptureTextChanged("Trigger bug"))
+                    crashingVm.onIntent(JournalIntent.SubmitCapture)
+                    advanceUntilIdle()
+                }
+            }
+        assertEquals("Unexpected invariant violation", thrown.message)
+    }
 
     private class FakeConnectivityRepository(
         private val offlineFlow: MutableStateFlow<Boolean> = MutableStateFlow(false),

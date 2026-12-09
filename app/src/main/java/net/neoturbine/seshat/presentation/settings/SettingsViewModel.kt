@@ -2,7 +2,6 @@ package net.neoturbine.seshat.presentation.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -42,25 +41,13 @@ class SettingsViewModel(
         when (intent) {
             is SettingsIntent.SelectThemePreference -> {
                 viewModelScope.launch {
-                    try {
-                        preferencesRepository.setThemePreference(intent.preference)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        // DataStore IO failures keep current preference active rather than crashing.
-                    }
+                    preferencesRepository.setThemePreference(intent.preference)
                 }
             }
 
             is SettingsIntent.SetDynamicColor -> {
                 viewModelScope.launch {
-                    try {
-                        preferencesRepository.setDynamicColor(intent.enabled)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        // DataStore IO failures keep current preference active rather than crashing.
-                    }
+                    preferencesRepository.setDynamicColor(intent.enabled)
                 }
             }
         }

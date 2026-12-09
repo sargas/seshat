@@ -20,6 +20,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -89,9 +90,9 @@ class SettingsViewModelTest {
         }
 
     @Test
-    fun `swallows preference write IO exceptions cleanly and tracks account sign-out`() =
+    fun `tracks account sign-out cleanly`() =
         runTest {
-            val prefs = FakeSettingsPrefsRepo().apply { failWrites = true }
+            val prefs = FakeSettingsPrefsRepo()
             val sampleAccount =
                 UserAccount(
                     uid = "uid-123",
@@ -110,20 +111,37 @@ class SettingsViewModelTest {
 
             backgroundScope.launch { viewModel.uiState.collect {} }
             advanceUntilIdle()
+            assertEquals(sampleAccount, viewModel.uiState.value.userAccount)
 
-            // Failing writes do not crash and leave existing preferences intact
-            viewModel.onIntent(SettingsIntent.SelectThemePreference(ThemePreference.DARK))
-            viewModel.onIntent(SettingsIntent.SetDynamicColor(true))
-            advanceUntilIdle()
-            assertEquals(ThemePreference.SYSTEM, viewModel.uiState.value.displayPreferences.themePreference)
-            assertFalse(viewModel.uiState.value.displayPreferences.dynamicColor)
-            assertFalse(viewModel.uiState.value.isOffline)
-
-            // Account sign-out updates UI state cleanly
             authRepo.setAccount(null)
             advanceUntilIdle()
             assertNull(viewModel.uiState.value.userAccount)
         }
+
+    @Test
+    fun `propagates preference write IO exceptions loudly`() {
+        val prefs = FakeSettingsPrefsRepo().apply { failWrites = true }
+        val viewModel =
+            SettingsViewModel(
+                preferencesRepository = prefs,
+                authSessionRepository = FakeAuthSessionRepo(null),
+                connectivityRepository = FakeConnectivityRepo(initialOffline = false),
+            )
+
+        assertThrows(IOException::class.java) {
+            runTest(testDispatcher) {
+                viewModel.onIntent(SettingsIntent.SelectThemePreference(ThemePreference.DARK))
+                advanceUntilIdle()
+            }
+        }
+
+        assertThrows(IOException::class.java) {
+            runTest(testDispatcher) {
+                viewModel.onIntent(SettingsIntent.SetDynamicColor(true))
+                advanceUntilIdle()
+            }
+        }
+    }
 
     private class FakeSettingsPrefsRepo : JournalPreferencesRepository {
         private val displayFlow = MutableStateFlow(DisplayPreferences())

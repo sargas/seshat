@@ -1,21 +1,16 @@
 package net.neoturbine.seshat.data.repository
 
 import androidx.datastore.core.DataStore
-import androidx.datastore.core.DataStoreFactory
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
-import kotlinx.coroutines.ExperimentalCoroutinesApi
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runTest
-import net.neoturbine.seshat.data.local.RolloverDraftStoreDto
-import net.neoturbine.seshat.data.local.RolloverDraftStoreSerializer
-import net.neoturbine.seshat.data.local.toDtoMap
 import net.neoturbine.seshat.domain.model.RolloverDraft
 import net.neoturbine.seshat.domain.model.RolloverDraftChoice
 import net.neoturbine.seshat.domain.model.RolloverDraftEntry
@@ -30,7 +25,6 @@ import java.io.File
 import java.io.IOException
 import java.time.LocalDate
 
-@OptIn(ExperimentalCoroutinesApi::class)
 class DataStoreRolloverDraftRepositoryTest {
     @get:Rule
     val tempFolder = TemporaryFolder()
@@ -38,11 +32,10 @@ class DataStoreRolloverDraftRepositoryTest {
     @Test
     fun `round-trips all choice types including blank edited title and cleared target date`() =
         runTest {
-            val file = File(tempFolder.newFolder(), "rollover_drafts.json")
+            val file = File(tempFolder.newFolder(), "rollover_drafts.preferences_pb")
             val dataStore =
-                DataStoreFactory.create(
-                    serializer = RolloverDraftStoreSerializer,
-                    corruptionHandler = ReplaceFileCorruptionHandler { RolloverDraftStoreDto() },
+                PreferenceDataStoreFactory.create(
+                    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
                     scope = backgroundScope,
                     produceFile = { file },
                 )
@@ -82,16 +75,20 @@ class DataStoreRolloverDraftRepositoryTest {
         }
 
     @Test
-    fun `isolates drafts strictly per signed-in user id`() =
+    fun `isolates drafts strictly per signed-in user id and rejects blank user id`() =
         runTest {
-            val file = File(tempFolder.newFolder(), "rollover_drafts_users.json")
+            val file = File(tempFolder.newFolder(), "rollover_drafts_users.preferences_pb")
             val dataStore =
-                DataStoreFactory.create(
-                    serializer = RolloverDraftStoreSerializer,
-                    corruptionHandler = ReplaceFileCorruptionHandler { RolloverDraftStoreDto() },
+                PreferenceDataStoreFactory.create(
+                    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
                     scope = backgroundScope,
                     produceFile = { file },
                 )
+
+            assertThrows(IllegalArgumentException::class.java) {
+                DataStoreRolloverDraftRepository(dataStore = dataStore, userId = "   ")
+            }
+
             val aliceRepo = DataStoreRolloverDraftRepository(dataStore = dataStore, userId = "alice_uid_123")
             val bobRepo = DataStoreRolloverDraftRepository(dataStore = dataStore, userId = "bob_uid_456")
 
@@ -116,55 +113,36 @@ class DataStoreRolloverDraftRepositoryTest {
         }
 
     @Test
-    fun `recovers cleanly from corrupted json file and unknown enum choices`() =
+    fun `recovers cleanly from malformed json and unknown enum choices`() =
         runTest {
-            val corruptedFile = File(tempFolder.newFolder(), "corrupted.json")
-            corruptedFile.writeText("{not-valid-json")
-
-            val corruptedStore =
-                DataStoreFactory.create(
-                    serializer = RolloverDraftStoreSerializer,
-                    corruptionHandler = ReplaceFileCorruptionHandler { RolloverDraftStoreDto() },
+            val file = File(tempFolder.newFolder(), "rollover_malformed.preferences_pb")
+            val dataStore =
+                PreferenceDataStoreFactory.create(
+                    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
                     scope = backgroundScope,
-                    produceFile = { corruptedFile },
+                    produceFile = { file },
                 )
-            val corruptedRepo =
-                DataStoreRolloverDraftRepository(
-                    dataStore = corruptedStore,
-                    userId = "alice_uid_123",
-                )
-            assertEquals(RolloverDraft.EMPTY, corruptedRepo.getDraft())
+            val repo = DataStoreRolloverDraftRepository(dataStore = dataStore, userId = "alice_uid_123")
 
-            val unknownChoiceFile = File(tempFolder.newFolder(), "unknown_choice.json")
-            unknownChoiceFile.writeText(
-                """
-                {
-                  "draftsByUser": {
-                    "alice_uid_123": {
+            dataStore.edit { preferences ->
+                preferences[stringPreferencesKey("rollover_alice_uid_123")] = "{not-valid-json"
+            }
+            assertEquals(RolloverDraft.EMPTY, repo.getDraft())
+
+            dataStore.edit { preferences ->
+                preferences[stringPreferencesKey("rollover_alice_uid_123")] =
+                    """
+                    {
                       "t-valid": { "choice": "MARK_DONE" },
                       "t-unknown": { "choice": "FUTURE_CHOICE" }
                     }
-                  }
-                }
-                """.trimIndent(),
-            )
-            val unknownChoiceStore =
-                DataStoreFactory.create(
-                    serializer = RolloverDraftStoreSerializer,
-                    corruptionHandler = ReplaceFileCorruptionHandler { RolloverDraftStoreDto() },
-                    scope = backgroundScope,
-                    produceFile = { unknownChoiceFile },
-                )
-            val unknownChoiceRepo =
-                DataStoreRolloverDraftRepository(
-                    dataStore = unknownChoiceStore,
-                    userId = "alice_uid_123",
-                )
+                    """.trimIndent()
+            }
             assertEquals(
                 RolloverDraft(
                     mapOf("t-valid" to RolloverDraftEntry(choice = RolloverDraftChoice.MARK_DONE)),
                 ),
-                unknownChoiceRepo.getDraft(),
+                repo.getDraft(),
             )
         }
 
@@ -172,15 +150,14 @@ class DataStoreRolloverDraftRepositoryTest {
     fun `recovers from IOException on read stream by emitting empty draft`() =
         runTest {
             val failingDataStore =
-                object : DataStore<RolloverDraftStoreDto> {
-                    override val data: Flow<RolloverDraftStoreDto> =
+                object : DataStore<Preferences> {
+                    override val data: Flow<Preferences> =
                         flow {
                             throw IOException("Simulated disk read error")
                         }
 
-                    override suspend fun updateData(
-                        transform: suspend (t: RolloverDraftStoreDto) -> RolloverDraftStoreDto,
-                    ): RolloverDraftStoreDto = transform(RolloverDraftStoreDto())
+                    override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences =
+                        transform(emptyPreferences())
                 }
 
             val repo =
@@ -192,71 +169,16 @@ class DataStoreRolloverDraftRepositoryTest {
         }
 
     @Test
-    fun `transient IOException emits empty draft then retries and continues streaming live updates`() =
-        runTest {
-            val savedDraft =
-                RolloverDraft(
-                    mapOf("t-1" to RolloverDraftEntry(choice = RolloverDraftChoice.CARRY_OVER)),
-                )
-            val backingFlow =
-                MutableStateFlow(
-                    RolloverDraftStoreDto(
-                        draftsByUser = mapOf("alice_uid_123" to savedDraft.toDtoMap()),
-                    ),
-                )
-            var attempts = 0
-            val flakyDataStore =
-                object : DataStore<RolloverDraftStoreDto> {
-                    override val data: Flow<RolloverDraftStoreDto> =
-                        flow {
-                            if (attempts++ == 0) {
-                                throw IOException("Transient rollover draft disk read error")
-                            }
-                            emitAll(backingFlow)
-                        }
-
-                    override suspend fun updateData(
-                        transform: suspend (t: RolloverDraftStoreDto) -> RolloverDraftStoreDto,
-                    ): RolloverDraftStoreDto = transform(backingFlow.value).also { backingFlow.value = it }
-                }
-
-            val repo =
-                DataStoreRolloverDraftRepository(
-                    dataStore = flakyDataStore,
-                    userId = "alice_uid_123",
-                )
-            val emissions = mutableListOf<RolloverDraft>()
-            val job =
-                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                    repo.observeDraft().collect { emissions += it }
-                }
-
-            assertEquals(listOf(RolloverDraft.EMPTY), emissions)
-
-            advanceTimeBy(300L)
-            assertEquals(listOf(RolloverDraft.EMPTY, savedDraft), emissions)
-
-            val updatedDraft =
-                RolloverDraft(
-                    mapOf("t-1" to RolloverDraftEntry(choice = RolloverDraftChoice.MARK_DONE)),
-                )
-            repo.saveDraft(updatedDraft)
-            assertEquals(listOf(RolloverDraft.EMPTY, savedDraft, updatedDraft), emissions)
-            job.cancel()
-        }
-
-    @Test
     fun `rethrows non-IOException failures from rollover draft read stream`() {
         val failingDataStore =
-            object : DataStore<RolloverDraftStoreDto> {
-                override val data: Flow<RolloverDraftStoreDto> =
+            object : DataStore<Preferences> {
+                override val data: Flow<Preferences> =
                     flow {
                         throw IllegalStateException("Unexpected draft serializer error")
                     }
 
-                override suspend fun updateData(
-                    transform: suspend (t: RolloverDraftStoreDto) -> RolloverDraftStoreDto,
-                ): RolloverDraftStoreDto = transform(RolloverDraftStoreDto())
+                override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences =
+                    transform(emptyPreferences())
             }
 
         val repo =

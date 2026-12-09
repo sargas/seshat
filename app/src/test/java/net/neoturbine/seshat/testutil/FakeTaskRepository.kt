@@ -12,6 +12,7 @@ import net.neoturbine.seshat.domain.model.JournalMeta
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.port.TaskRepository
+import java.io.IOException
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -56,7 +57,7 @@ class FakeTaskRepository(
             metaSubscriptionCount++
             if (failNextMetaStream) {
                 failNextMetaStream = false
-                error("Simulated metadata stream failure")
+                throw IOException("Simulated metadata stream failure")
             }
             emitAll(
                 combine(activeMonth, lastDailyReflectionDate) { month, reflectionDate ->
@@ -71,7 +72,7 @@ class FakeTaskRepository(
     override suspend fun setLastDailyReflectionDate(date: LocalDate?) {
         if (failNextWrite) {
             failNextWrite = false
-            error("Simulated disk failure")
+            throw IOException("Simulated disk failure")
         }
         lastDailyReflectionDate.value = date
     }
@@ -80,7 +81,7 @@ class FakeTaskRepository(
         flow {
             if (failNextActiveMonthStream) {
                 failNextActiveMonthStream = false
-                error("Simulated active month stream failure")
+                throw IOException("Simulated active month stream failure")
             }
             emitAll(
                 store.map { map ->
@@ -92,7 +93,7 @@ class FakeTaskRepository(
     override suspend fun getOpenTasksBeforeMonth(beforeMonth: YearMonth): List<Task> {
         if (failNextLoad) {
             failNextLoad = false
-            error("Simulated load error")
+            throw IOException("Simulated load error")
         }
         return store.value.values.filter { it.activeMonth.isBefore(beforeMonth) && it.status == TaskStatus.OPEN }
     }
@@ -106,7 +107,7 @@ class FakeTaskRepository(
         require(task.status != TaskStatus.MIGRATED) { "Cannot create a task directly in MIGRATED status" }
         if (failNextWrite) {
             failNextWrite = false
-            error("Simulated disk failure")
+            throw IOException("Simulated disk failure")
         }
         createTaskCalls++
         store.value = store.value + (task.id to task)
@@ -120,7 +121,7 @@ class FakeTaskRepository(
         require(existing.status != TaskStatus.MIGRATED) { "Cannot update a terminal MIGRATED task" }
         if (failNextWrite) {
             failNextWrite = false
-            error("Simulated disk failure")
+            throw IOException("Simulated disk failure")
         }
         updateTaskCalls++
         store.value = store.value + (updated.id to updated)
@@ -135,7 +136,7 @@ class FakeTaskRepository(
         }
         if (failNextWrite) {
             failNextWrite = false
-            error("Simulated disk failure")
+            throw IOException("Simulated disk failure")
         }
         upsertTaskCalls++
         store.value = store.value + (task.id to task)
@@ -145,7 +146,7 @@ class FakeTaskRepository(
         require(Task.isValidId(id)) { "Invalid task ID: $id" }
         if (failNextWrite) {
             failNextWrite = false
-            error("Simulated disk failure")
+            throw IOException("Simulated disk failure")
         }
         store.value = store.value - id
     }
@@ -161,7 +162,7 @@ class FakeTaskRepository(
         }
         if (failNextCommit) {
             failNextCommit = false
-            error("Simulated transaction error")
+            throw IOException("Simulated transaction error")
         }
         rolloverCalls++
         val next = store.value.toMutableMap()
@@ -176,7 +177,7 @@ class FakeTaskRepository(
         flow {
             if (failNextClosedMonthsStream) {
                 failNextClosedMonthsStream = false
-                error("Simulated closed months stream failure")
+                throw IOException("Simulated closed months stream failure")
             }
             emitAll(store.map { map -> map.values.filter { it.activeMonth.isBefore(beforeMonth) } })
         }
@@ -185,7 +186,7 @@ class FakeTaskRepository(
         flow {
             if (failNextMonthDetailStream) {
                 failNextMonthDetailStream = false
-                error("Simulated archive month detail stream failure")
+                throw IOException("Simulated archive month detail stream failure")
             }
             emitAll(store.map { map -> map.values.filter { it.activeMonth == yearMonth } })
         }.onStart { activeMonthDetailSubscriptions++ }
@@ -194,7 +195,7 @@ class FakeTaskRepository(
     override suspend fun deleteAllUserData() {
         if (failNextDeleteAllUserData) {
             failNextDeleteAllUserData = false
-            error("Simulated account data wipe error")
+            throw IOException("Simulated account data wipe error")
         }
         deleteAllUserDataCalls++
         store.value = emptyMap()

@@ -1,6 +1,5 @@
 package net.neoturbine.seshat.presentation.journal
 
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -14,6 +13,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.port.QuickCaptureDraftRepository
+import net.neoturbine.seshat.presentation.runDraftIo
 
 /**
  * Manages live Quick Capture text and quiet debounced local persistence via
@@ -73,17 +73,13 @@ internal class QuickCaptureDraftController(
     private fun restoreDraft() {
         scope.launch {
             val restored =
-                try {
+                runDraftIo<String?>(fallback = null) {
                     draftRepository
                         .getDraft()
                         .take(Task.MAX_TITLE_LENGTH)
                         .takeUnless { it.isBlank() }
                         .orEmpty()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    return@launch
-                }
+                } ?: return@launch
             writeMutex.withLock {
                 if (lastPersistedDraft == null) {
                     lastPersistedDraft = restored
@@ -115,17 +111,13 @@ internal class QuickCaptureDraftController(
                 val latest = _captureText.value.take(Task.MAX_TITLE_LENGTH)
                 val normalized = latest.takeUnless { it.isBlank() }.orEmpty()
                 if (normalized == lastPersistedDraft) return@withLock
-                try {
+                runDraftIo {
                     if (normalized.isEmpty()) {
                         draftRepository.clearDraft()
                     } else {
                         draftRepository.saveDraft(normalized)
                     }
                     lastPersistedDraft = normalized
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    // Ephemeral local draft persistence never blocks or disrupts Quick Capture UX.
                 }
             }
         }

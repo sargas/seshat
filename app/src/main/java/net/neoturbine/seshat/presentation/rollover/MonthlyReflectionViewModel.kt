@@ -28,6 +28,7 @@ import net.neoturbine.seshat.domain.port.RolloverDraftRepository
 import net.neoturbine.seshat.domain.port.TaskRepository
 import net.neoturbine.seshat.domain.usecase.BuildRolloverQueueUseCase
 import net.neoturbine.seshat.domain.usecase.ExecuteMonthlyReflectionUseCase
+import net.neoturbine.seshat.presentation.runDraftIo
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -356,12 +357,8 @@ class MonthlyReflectionViewModel(
             draftWriteMutex.withLock {
                 if (draftClearedAfterCompletion) return@withLock
                 val latestDraft = buildDraftFromItems(_uiState.value.items)
-                try {
+                runDraftIo {
                     rolloverDraftRepository.saveDraft(latestDraft)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    // Ephemeral local draft persistence never blocks or disrupts triage UX.
                 }
             }
         }
@@ -371,12 +368,8 @@ class MonthlyReflectionViewModel(
         withContext(NonCancellable) {
             draftWriteMutex.withLock {
                 if (draftClearedAfterCompletion) return@withLock
-                try {
+                runDraftIo {
                     rolloverDraftRepository.saveDraft(draft)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    // Best-effort draft persistence.
                 }
             }
         }
@@ -390,24 +383,16 @@ class MonthlyReflectionViewModel(
                 if (markCompleted) {
                     draftClearedAfterCompletion = true
                 }
-                try {
+                runDraftIo {
                     rolloverDraftRepository.clearDraft()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    // Best-effort draft cleanup.
                 }
             }
         }
     }
 
     private suspend fun loadDraftSafely(): RolloverDraft =
-        try {
+        runDraftIo(fallback = RolloverDraft.EMPTY) {
             rolloverDraftRepository.getDraft()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            RolloverDraft.EMPTY
         }
 
     private fun mergeQueueWithDraft(

@@ -115,7 +115,6 @@ class JournalViewModel(
                         .onEach { meta -> latestJournalMeta = meta }
                         .map { meta -> Result.success(meta) }
                         .catch { error ->
-                            rethrowIfPureCancellation(error)
                             emit(Result.failure(error))
                         }.shareIn(
                             scope = viewModelScope,
@@ -204,8 +203,7 @@ class JournalViewModel(
                     if (attempt > 0L) {
                         emit(initialUiState(isLoading = true))
                     }
-                }.catch { error ->
-                    rethrowIfPureCancellation(error)
+                }.catch { _ ->
                     latestJournalMeta = null
                     activeTasksById.value = emptyMap()
                     emit(initialUiState(isLoading = false, hasLoadError = true))
@@ -611,17 +609,12 @@ class JournalViewModel(
             true
         } catch (e: CancellationException) {
             throw e
+        } catch (expected: RuntimeException) {
+            throw expected
         } catch (_: Exception) {
             _effects.send(JournalEffect.ShowStorageError)
             false
         }
-
-    private fun rethrowIfPureCancellation(error: Throwable) {
-        val nonCancellationCause =
-            generateSequence(error) { it.cause }
-                .firstOrNull { it !is CancellationException }
-        if (nonCancellationCause == null && error is CancellationException) throw error
-    }
 
     private data class BuiltFeeds(
         val activeMonth: YearMonth,

@@ -2,6 +2,7 @@ package net.neoturbine.seshat.testutil
 
 import kotlinx.coroutines.flow.MutableStateFlow
 import net.neoturbine.seshat.domain.port.QuickCaptureDraftRepository
+import java.io.IOException
 
 /**
  * Shared in-memory [QuickCaptureDraftRepository] fake for unit, ViewModel, and Robolectric UI tests.
@@ -24,7 +25,7 @@ class FakeQuickCaptureDraftRepository(
     override suspend fun getDraft(): String {
         if (failNextRead) {
             failNextRead = false
-            throw IllegalStateException("Simulated quick capture draft read failure")
+            throw IOException("Simulated quick capture draft read failure")
         }
         return draftFlow.value
     }
@@ -32,7 +33,7 @@ class FakeQuickCaptureDraftRepository(
     override suspend fun saveDraft(text: String) {
         if (failNextWrite) {
             failNextWrite = false
-            throw IllegalStateException("Simulated quick capture draft write failure")
+            throw IOException("Simulated quick capture draft write failure")
         }
         saveCalls++
         draftFlow.value = text
@@ -41,7 +42,7 @@ class FakeQuickCaptureDraftRepository(
     override suspend fun clearDraft() {
         if (failNextWrite) {
             failNextWrite = false
-            throw IllegalStateException("Simulated quick capture draft clear failure")
+            throw IOException("Simulated quick capture draft clear failure")
         }
         clearCalls++
         draftFlow.value = ""
