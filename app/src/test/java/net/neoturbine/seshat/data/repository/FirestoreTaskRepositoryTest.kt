@@ -11,6 +11,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.EventListener
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Query
@@ -446,6 +447,80 @@ class FirestoreTaskRepositoryTest {
         }
 
     @Test
+    fun `setLastDailyReflectionDate ignores offline NOT_FOUND when meta existence is unknown`() =
+        runTest {
+            val fatalErrors = mutableListOf<Throwable>()
+            val unavailable =
+                FirebaseFirestoreException("cache miss", FirebaseFirestoreException.Code.UNAVAILABLE)
+            val notFound =
+                FirebaseFirestoreException("missing meta", FirebaseFirestoreException.Code.NOT_FOUND)
+            Mockito.`when`(metaDocument.get(Source.CACHE)).thenReturn(Tasks.forException(unavailable))
+            Mockito.`when`(metaDocument.update(Mockito.anyMap<String, Any>())).thenReturn(Tasks.forException(notFound))
+
+            repository(onFatalWriteError = { fatalErrors += it })
+                .setLastDailyReflectionDate(LocalDate.of(2026, 11, 30))
+
+            assertTrue("Expected offline NOT_FOUND to be ignored, got: $fatalErrors", fatalErrors.isEmpty())
+        }
+
+    @Test
+    fun `setLastDailyReflectionDate creates meta on online NOT_FOUND when date is non-null`() =
+        runTest {
+            val onlineConnectivity =
+                object : ConnectivityRepository {
+                    override fun observeIsOffline(): Flow<Boolean> = flowOf(false)
+
+                    override fun isCurrentlyOffline(): Boolean = false
+                }
+            val fatalErrors = mutableListOf<Throwable>()
+            val unavailable =
+                FirebaseFirestoreException("transient lookup", FirebaseFirestoreException.Code.UNAVAILABLE)
+            val notFound =
+                FirebaseFirestoreException("missing meta", FirebaseFirestoreException.Code.NOT_FOUND)
+            Mockito.`when`(metaDocument.get(Source.DEFAULT)).thenReturn(Tasks.forException(unavailable))
+            Mockito.`when`(metaDocument.update(Mockito.anyMap<String, Any>())).thenReturn(Tasks.forException(notFound))
+            Mockito.`when`(metaDocument.set(Mockito.anyMap<String, Any>())).thenReturn(successfulWrite())
+
+            val repo =
+                repository(
+                    connectivityRepository = onlineConnectivity,
+                    onFatalWriteError = { fatalErrors += it },
+                )
+            repo.setLastDailyReflectionDate(null)
+            Mockito.verify(metaDocument, Mockito.never()).set(Mockito.anyMap<String, Any>())
+            assertTrue("Expected NOT_FOUND to be non-fatal on null clear, got: $fatalErrors", fatalErrors.isEmpty())
+
+            repo.setLastDailyReflectionDate(LocalDate.of(2026, 11, 30))
+            val metaPayload = captureMap { captor -> Mockito.verify(metaDocument).set(captor.capture()) }
+            assertEquals("2026-11", metaPayload["activeYearMonth"])
+            assertEquals("2026-11-30", metaPayload["lastDailyReflectionDate"])
+            assertTrue("Expected NOT_FOUND recovery to be non-fatal, got: $fatalErrors", fatalErrors.isEmpty())
+        }
+
+    @Test
+    fun `applyRollover ignores offline NOT_FOUND when meta existence is unknown`() =
+        runTest {
+            val fatalErrors = mutableListOf<Throwable>()
+            val batch = Mockito.mock(WriteBatch::class.java)
+            val unavailable =
+                FirebaseFirestoreException("cache miss", FirebaseFirestoreException.Code.UNAVAILABLE)
+            val notFound =
+                FirebaseFirestoreException("missing meta", FirebaseFirestoreException.Code.NOT_FOUND)
+            Mockito.`when`(metaDocument.get(Source.CACHE)).thenReturn(Tasks.forException(unavailable))
+            Mockito.`when`(db.batch()).thenReturn(batch)
+            Mockito.`when`(batch.commit()).thenReturn(Tasks.forException(notFound))
+
+            repository(onFatalWriteError = { fatalErrors += it }).applyRollover(
+                targetMonth = YearMonth.of(2026, 12),
+                updatedClosingTasks = emptyList(),
+                insertedTargetTasks = emptyList(),
+                dailyReflectionDate = LocalDate.of(2026, 12, 1),
+            )
+
+            assertTrue("Expected offline NOT_FOUND to be ignored, got: $fatalErrors", fatalErrors.isEmpty())
+        }
+
+    @Test
     fun `deleteAllUserData deletes journal meta first and wipes all task pages when online`() =
         runTest {
             val onlineConnectivity =
@@ -454,9 +529,6 @@ class FirestoreTaskRepositoryTest {
 
                     override fun isCurrentlyOffline(): Boolean = false
                 }
-            val metaSnapshot = Mockito.mock(DocumentSnapshot::class.java)
-            Mockito.`when`(metaSnapshot.exists()).thenReturn(true)
-            Mockito.`when`(metaDocument.get(Source.SERVER)).thenReturn(Tasks.forResult(metaSnapshot))
             Mockito.`when`(metaDocument.delete()).thenReturn(successfulWrite())
 
             val limitedQuery = Mockito.mock(Query::class.java)
@@ -491,10 +563,11 @@ class FirestoreTaskRepositoryTest {
             inOrder.verify(batch).delete(ref1)
             inOrder.verify(batch).delete(ref2)
             inOrder.verify(batch).commit()
+            Mockito.verify(metaDocument, Mockito.never()).get(Mockito.any(Source::class.java))
         }
 
     @Test
-    fun `deleteAllUserData skips missing journal meta and rejects when offline`() =
+    fun `deleteAllUserData deletes journal meta idempotently without pre-read and rejects when offline`() =
         runTest {
             val offlineError =
                 runCatching {
@@ -508,9 +581,7 @@ class FirestoreTaskRepositoryTest {
 
                     override fun isCurrentlyOffline(): Boolean = false
                 }
-            val metaSnapshot = Mockito.mock(DocumentSnapshot::class.java)
-            Mockito.`when`(metaSnapshot.exists()).thenReturn(false)
-            Mockito.`when`(metaDocument.get(Source.SERVER)).thenReturn(Tasks.forResult(metaSnapshot))
+            Mockito.`when`(metaDocument.delete()).thenReturn(successfulWrite())
 
             val limitedQuery = Mockito.mock(Query::class.java)
             val emptyPage = Mockito.mock(QuerySnapshot::class.java)
@@ -520,7 +591,8 @@ class FirestoreTaskRepositoryTest {
 
             repository(connectivityRepository = onlineConnectivity).deleteAllUserData()
 
-            Mockito.verify(metaDocument, Mockito.never()).delete()
+            Mockito.verify(metaDocument, Mockito.never()).get(Mockito.any(Source::class.java))
+            Mockito.verify(metaDocument).delete()
             Mockito.verify(db, Mockito.never()).batch()
         }
 
@@ -533,9 +605,6 @@ class FirestoreTaskRepositoryTest {
 
                     override fun isCurrentlyOffline(): Boolean = false
                 }
-            val metaSnapshot = Mockito.mock(DocumentSnapshot::class.java)
-            Mockito.`when`(metaSnapshot.exists()).thenReturn(true)
-            Mockito.`when`(metaDocument.get(Source.SERVER)).thenReturn(Tasks.forResult(metaSnapshot))
             val hangingDelete = TaskCompletionSource<Void>()
             Mockito.`when`(metaDocument.delete()).thenReturn(hangingDelete.task)
 
@@ -556,6 +625,7 @@ class FirestoreTaskRepositoryTest {
     private fun repository(
         scopedUserId: String? = uid,
         connectivityRepository: ConnectivityRepository = offlineConnectivity,
+        onFatalWriteError: (Throwable) -> Unit = {},
         deleteUserDataStepTimeoutMillis: Long = 30_000L,
     ): FirestoreTaskRepository =
         FirestoreTaskRepository(
@@ -564,7 +634,7 @@ class FirestoreTaskRepositoryTest {
             connectivityRepository = connectivityRepository,
             scopedUserId = scopedUserId,
             auth = auth,
-            onFatalWriteError = {},
+            onFatalWriteError = onFatalWriteError,
             deleteUserDataStepTimeoutMillis = deleteUserDataStepTimeoutMillis,
         )
 

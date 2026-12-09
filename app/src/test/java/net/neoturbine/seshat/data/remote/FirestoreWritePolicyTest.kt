@@ -1,12 +1,18 @@
 package net.neoturbine.seshat.data.remote
 
+import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import java.io.IOException
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
 class FirestoreWritePolicyTest {
     @Test
     fun `resolveMetaExistence returns EXISTS immediately when already known to exist`() {
@@ -28,14 +34,6 @@ class FirestoreWritePolicyTest {
                 knownToExist = false,
                 isOffline = false,
                 lookupResult = DocumentLookupResult.ConfirmedMissing,
-            ),
-        )
-        assertEquals(
-            MetaExistence.CONFIRMED_ABSENT,
-            resolveMetaExistence(
-                knownToExist = false,
-                isOffline = false,
-                lookupResult = DocumentLookupResult.Found(false),
             ),
         )
     }
@@ -75,7 +73,7 @@ class FirestoreWritePolicyTest {
             resolveMetaExistence(
                 knownToExist = false,
                 isOffline = true,
-                lookupResult = DocumentLookupResult.Found(true),
+                lookupResult = DocumentLookupResult.Found(Unit),
             ),
         )
     }
@@ -85,6 +83,20 @@ class FirestoreWritePolicyTest {
         assertFalse(isFatalFirestoreWriteCode("UNAVAILABLE"))
         assertFalse(isFatalFirestoreWriteCode("DEADLINE_EXCEEDED"))
         assertFalse(isFatalFirestoreWriteFailure(CancellationException("scope cancelled")))
+    }
+
+    @Test
+    fun `isFatalFirestoreWriteFailure ignores NOT_FOUND only when ignoreNotFound is enabled`() {
+        val notFoundError =
+            FirebaseFirestoreException("missing", FirebaseFirestoreException.Code.NOT_FOUND)
+        val permissionDeniedError =
+            FirebaseFirestoreException("denied", FirebaseFirestoreException.Code.PERMISSION_DENIED)
+
+        assertTrue(isFatalFirestoreWriteCode("NOT_FOUND"))
+        assertTrue(isFatalFirestoreWriteFailure(notFoundError))
+        assertFalse(isFatalFirestoreWriteCode("NOT_FOUND", ignoreNotFound = true))
+        assertFalse(isFatalFirestoreWriteFailure(notFoundError, ignoreNotFound = true))
+        assertTrue(isFatalFirestoreWriteFailure(permissionDeniedError, ignoreNotFound = true))
     }
 
     @Test

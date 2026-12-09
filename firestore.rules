@@ -10,12 +10,8 @@ service cloud.firestore {
 
     // --- GLOBAL HARDENED HELPERS ---
 
-    function isSignedIn() {
-      return request.auth != null;
-    }
-
     function isOwner(userId) {
-      return isSignedIn() && request.auth.uid == userId;
+      return request.auth != null && request.auth.uid == userId;
     }
 
     function isValidId(id) {
@@ -108,66 +104,39 @@ service cloud.firestore {
              data.updatedAt <= request.time;
     }
 
-    function hasImmutableTaskFieldsUnchanged() {
-      return incoming().createdAt == existing().createdAt &&
-             incoming().loggedDate == existing().loggedDate &&
-             incoming().activeMonth == existing().activeMonth &&
-             incoming().carryoverCount == existing().carryoverCount &&
-             incoming().clientCreatedAtEpochMillis == existing().clientCreatedAtEpochMillis &&
-             (
-               (!('originTaskId' in existing()) && !('originTaskId' in incoming())) ||
-               ('originTaskId' in existing() && 'originTaskId' in incoming() && incoming().originTaskId == existing().originTaskId)
-             );
-    }
-
     // --- USER-SCOPED JOURNAL METADATA ---
 
-    match /users/{userId}/journal_meta/{metaId} {
-      allow get: if isSignedIn() && isOwner(userId) && isValidId(metaId) && metaId == 'state';
+    match /users/{userId}/journal_meta/state {
+      allow get: if isOwner(userId);
 
-      allow create: if isSignedIn() &&
-                       isOwner(userId) &&
-                       isValidId(metaId) &&
-                       metaId == 'state' &&
-                       isValidJournalMeta(incoming());
+      allow create: if isOwner(userId) && isValidJournalMeta(incoming());
 
-      allow update: if isSignedIn() &&
-                       isOwner(userId) &&
-                       isValidId(metaId) &&
-                       metaId == 'state' &&
+      allow update: if isOwner(userId) &&
                        isValidJournalMeta(incoming()) &&
-                       incoming().createdAt == existing().createdAt &&
                        incoming().activeYearMonth >= existing().activeYearMonth &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['activeYearMonth', 'lastDailyReflectionDate', 'updatedAt']);
 
-      allow delete: if isSignedIn() &&
-                       isOwner(userId) &&
-                       isValidId(metaId) &&
-                       metaId == 'state' &&
-                       resource != null;
+      allow delete: if isOwner(userId);
     }
 
     // --- USER-SCOPED BULLET-JOURNAL TASKS ---
 
     match /users/{userId}/tasks/{taskId} {
-      allow get: if isSignedIn() && isOwner(userId) && isValidId(taskId);
+      allow get: if isOwner(userId) && isValidId(taskId);
 
       // Ownership isolated strictly by {userId} path wildcard; no existing() reference on subcollection list
-      allow list: if isSignedIn() && isOwner(userId);
+      allow list: if isOwner(userId);
 
-      allow create: if isSignedIn() &&
-                       isOwner(userId) &&
+      allow create: if isOwner(userId) &&
                        isValidId(taskId) &&
                        isValidTask(incoming(), taskId) &&
                        incoming().status != 'MIGRATED';
 
       // Single-write atomic update with terminal MIGRATED state lock and immutable creation fields
-      allow update: if isSignedIn() &&
-                       isOwner(userId) &&
+      allow update: if isOwner(userId) &&
                        isValidId(taskId) &&
                        isValidTask(incoming(), taskId) &&
                        existing().status != 'MIGRATED' &&
-                       hasImmutableTaskFieldsUnchanged() &&
                        incoming().diff(existing()).affectedKeys().hasOnly([
                          'title',
                          'targetDate',
@@ -177,11 +146,10 @@ service cloud.firestore {
                          'updatedAt'
                        ]);
 
-      allow delete: if isSignedIn() &&
-                       isOwner(userId) &&
+      allow delete: if isOwner(userId) &&
                        isValidId(taskId) &&
-                       resource != null &&
                        (
+                         resource == null ||
                          existing().status != 'MIGRATED' ||
                          !exists(/databases/$(database)/documents/users/$(userId)/journal_meta/state)
                        );

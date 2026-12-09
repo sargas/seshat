@@ -40,18 +40,12 @@ internal sealed interface DocumentLookupResult<out T> {
 internal fun resolveMetaExistence(
     knownToExist: Boolean,
     isOffline: Boolean,
-    lookupResult: DocumentLookupResult<Boolean>,
+    lookupResult: DocumentLookupResult<*>,
 ): MetaExistence {
     if (knownToExist) return MetaExistence.EXISTS
     return when (lookupResult) {
         is DocumentLookupResult.Found -> {
-            if (lookupResult.value) {
-                MetaExistence.EXISTS
-            } else if (isOffline) {
-                MetaExistence.UNKNOWN
-            } else {
-                MetaExistence.CONFIRMED_ABSENT
-            }
+            MetaExistence.EXISTS
         }
 
         DocumentLookupResult.ConfirmedMissing -> {
@@ -69,17 +63,26 @@ internal fun resolveMetaExistence(
  * vs. be handled quietly as a transient/recoverable network condition.
  *
  * - Quiet / recoverable: [CancellationException], [FirebaseFirestoreException.Code.UNAVAILABLE],
- *   [FirebaseFirestoreException.Code.DEADLINE_EXCEEDED].
+ *   [FirebaseFirestoreException.Code.DEADLINE_EXCEEDED], and (when [ignoreNotFound] is true)
+ *   [FirebaseFirestoreException.Code.NOT_FOUND].
  * - Loud crash (bug, rule mismatch, or local-storage failure): all other Firestore error codes
  *   and non-Firestore local exceptions.
  */
-internal fun isFatalFirestoreWriteCode(codeName: String): Boolean =
-    codeName != "UNAVAILABLE" && codeName != "DEADLINE_EXCEEDED"
+internal fun isFatalFirestoreWriteCode(
+    codeName: String,
+    ignoreNotFound: Boolean = false,
+): Boolean =
+    codeName != "UNAVAILABLE" &&
+        codeName != "DEADLINE_EXCEEDED" &&
+        !(ignoreNotFound && codeName == "NOT_FOUND")
 
-internal fun isFatalFirestoreWriteFailure(error: Throwable): Boolean {
+internal fun isFatalFirestoreWriteFailure(
+    error: Throwable,
+    ignoreNotFound: Boolean = false,
+): Boolean {
     val firestoreError = findFirestoreException(error)
     if (firestoreError != null) {
-        return isFatalFirestoreWriteCode(firestoreError.code.name)
+        return isFatalFirestoreWriteCode(firestoreError.code.name, ignoreNotFound = ignoreNotFound)
     }
     return error !is CancellationException
 }
@@ -113,13 +116,13 @@ internal suspend fun lookupFirestoreDocument(
 internal suspend fun commitFirestoreWrite(
     task: Task<*>,
     isOffline: Boolean,
-    operationType: OperationType,
     path: String,
     isSameSignedInUser: () -> Boolean,
     onFatalWriteError: (Throwable) -> Unit,
+    ignoreNotFound: Boolean = false,
 ) {
     if (isOffline) {
-        attachWriteFailureListener(task, operationType, path, isSameSignedInUser, onFatalWriteError)
+        attachWriteFailureListener(task, path, isSameSignedInUser, onFatalWriteError, ignoreNotFound)
         return
     }
     val acked =
@@ -129,24 +132,24 @@ internal suspend fun commitFirestoreWrite(
                 true
             } ?: false
         } catch (e: FirebaseException) {
-            rethrowWriteFailure(e, operationType, path, isSameSignedInUser, onFatalWriteError)
+            rethrowWriteFailure(e, path, isSameSignedInUser, onFatalWriteError, ignoreNotFound)
         } catch (e: IllegalStateException) {
-            rethrowWriteFailure(e, operationType, path, isSameSignedInUser, onFatalWriteError)
+            rethrowWriteFailure(e, path, isSameSignedInUser, onFatalWriteError, ignoreNotFound)
         }
     if (!acked) {
-        attachWriteFailureListener(task, operationType, path, isSameSignedInUser, onFatalWriteError)
+        attachWriteFailureListener(task, path, isSameSignedInUser, onFatalWriteError, ignoreNotFound)
     }
 }
 
 private fun rethrowWriteFailure(
     error: Throwable,
-    operationType: OperationType,
     path: String,
     isSameSignedInUser: () -> Boolean,
     onFatalWriteError: (Throwable) -> Unit,
+    ignoreNotFound: Boolean,
 ): Nothing {
-    if (isSameSignedInUser() && isFatalFirestoreWriteFailure(error)) {
-        handleFirestoreError(error, operationType, path)
+    if (isSameSignedInUser() && isFatalFirestoreWriteFailure(error, ignoreNotFound = ignoreNotFound)) {
+        logFirestoreFailure(path, error)
         onFatalWriteError(error)
     }
     throw error
@@ -154,14 +157,14 @@ private fun rethrowWriteFailure(
 
 private fun attachWriteFailureListener(
     task: Task<*>,
-    operationType: OperationType,
     path: String,
     isSameSignedInUser: () -> Boolean,
     onFatalWriteError: (Throwable) -> Unit,
+    ignoreNotFound: Boolean,
 ) {
     task.addOnFailureListener { error ->
-        handleFirestoreError(error, operationType, path)
-        if (isSameSignedInUser() && isFatalFirestoreWriteFailure(error)) {
+        if (isSameSignedInUser() && isFatalFirestoreWriteFailure(error, ignoreNotFound = ignoreNotFound)) {
+            logFirestoreFailure(path, error)
             onFatalWriteError(error)
         }
     }

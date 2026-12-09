@@ -183,7 +183,7 @@ test("Cross-user isolation: Alice cannot read, list, create, update, or delete B
 
 // --- JOURNAL META RULES ---
 
-test("Owner can create, update, and delete journal_meta/state, but cannot write invalid data or delete missing/other docs", async () => {
+test("Owner can create, update, and idempotently delete journal_meta/state, but cannot write invalid data or touch other docs", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const metaRef = aliceDb
     .collection("users")
@@ -322,9 +322,9 @@ test("Owner can create, update, and delete journal_meta/state, but cannot write 
       .delete()
   );
 
-  // Allow owner to delete existing journal_meta/state (used for account deletion), then reject deleting when missing
+  // Allow owner to delete journal_meta/state idempotently (used for account deletion, even when already missing)
   await assertSucceeds(metaRef.delete());
-  await assertFails(metaRef.delete());
+  await assertSucceeds(metaRef.delete());
 });
 
 // --- TASK CREATE, VALIDATION, AND ACTION-BASED UPDATES ---
@@ -587,7 +587,7 @@ test("Owner can perform single-write atomic task updates (details, status, or co
   await assertFails(taskRef.delete());
 });
 
-test("Owner can delete non-migrated tasks, cannot delete active MIGRATED or missing tasks, and can run all Kotlin repository queries", async () => {
+test("Owner can delete non-migrated or missing tasks, cannot delete active MIGRATED tasks, and can run all Kotlin repository queries", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const metaRef = aliceDb
     .collection("users")
@@ -644,8 +644,8 @@ test("Owner can delete non-migrated tasks, cannot delete active MIGRATED or miss
   await assertSucceeds(tasksCol.doc("task-done-del").delete());
   await assertSucceeds(tasksCol.doc("task-crossed-del").delete());
 
-  // Reject deleting a non-existent document
-  await assertFails(tasksCol.doc("task-does-not-exist").delete());
+  // Idempotent delete of a non-existent document succeeds for the owner
+  await assertSucceeds(tasksCol.doc("task-does-not-exist").delete());
 
   // Transition TASK_ID_1 to MIGRATED and verify delete is rejected
   await assertSucceeds(

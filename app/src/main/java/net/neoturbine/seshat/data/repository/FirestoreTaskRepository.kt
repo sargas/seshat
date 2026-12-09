@@ -8,6 +8,7 @@ import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.snapshots
@@ -26,7 +27,6 @@ import net.neoturbine.seshat.data.remote.DocumentLookupResult
 import net.neoturbine.seshat.data.remote.FirestoreJournalMetaDto
 import net.neoturbine.seshat.data.remote.FirestoreTaskDto
 import net.neoturbine.seshat.data.remote.MetaExistence
-import net.neoturbine.seshat.data.remote.OperationType
 import net.neoturbine.seshat.data.remote.RolloverWriteOp
 import net.neoturbine.seshat.data.remote.buildFirestoreTaskUpdateMap
 import net.neoturbine.seshat.data.remote.buildJournalMetaCreateMap
@@ -35,7 +35,7 @@ import net.neoturbine.seshat.data.remote.buildRolloverCloseUpdateMap
 import net.neoturbine.seshat.data.remote.commitFirestoreWrite
 import net.neoturbine.seshat.data.remote.crashOnMainLooper
 import net.neoturbine.seshat.data.remote.findFirestoreException
-import net.neoturbine.seshat.data.remote.handleFirestoreError
+import net.neoturbine.seshat.data.remote.logFirestoreFailure
 import net.neoturbine.seshat.data.remote.lookupFirestoreDocument
 import net.neoturbine.seshat.data.remote.planRolloverBatches
 import net.neoturbine.seshat.data.remote.requireValidFirestoreDocumentId
@@ -154,7 +154,7 @@ class FirestoreTaskRepository(
                         )
                     }.distinctUntilChanged()
                     .catch { error ->
-                        handleFlowError(error, OperationType.GET, docRef.path, uid)
+                        handleFlowError(error, docRef.path, uid)
                         throw error
                     },
             )
@@ -162,7 +162,6 @@ class FirestoreTaskRepository(
 
     override suspend fun setLastDailyReflectionDate(date: LocalDate?) =
         runFirestoreWrite(
-            operationType = OperationType.WRITE,
             initialPath = fallbackMetaPath(),
         ) { setPath ->
             val uid = requireUserId()
@@ -170,14 +169,31 @@ class FirestoreTaskRepository(
             val docPath = metaRef.path
             setPath(docPath)
 
-            when (checkMetaExistence(metaRef)) {
+            when (val metaExistence = checkMetaExistence(metaRef)) {
                 MetaExistence.EXISTS, MetaExistence.UNKNOWN -> {
                     val updateMap =
                         buildJournalMetaUpdateMap(
                             updateLastDailyReflectionDate = true,
                             lastDailyReflectionDate = date,
                         )
-                    commitWrite(metaRef.update(updateMap), OperationType.UPDATE, docPath, uid)
+                    try {
+                        commitWrite(
+                            task = metaRef.update(updateMap),
+                            path = docPath,
+                            uid = uid,
+                            ignoreNotFound = metaExistence == MetaExistence.UNKNOWN,
+                        )
+                    } catch (e: FirebaseFirestoreException) {
+                        if (e.code != FirebaseFirestoreException.Code.NOT_FOUND) throw e
+                        if (date != null) {
+                            createJournalMeta(
+                                metaRef = metaRef,
+                                uid = uid,
+                                activeYearMonth = clockProvider.currentYearMonth(),
+                                lastDailyReflectionDate = date,
+                            )
+                        }
+                    }
                 }
 
                 MetaExistence.CONFIRMED_ABSENT -> {
@@ -212,7 +228,7 @@ class FirestoreTaskRepository(
                             .filter { it.status != TaskStatus.MIGRATED }
                     }.distinctUntilChanged()
                     .catch { error ->
-                        handleFlowError(error, OperationType.LIST, path, uid)
+                        handleFlowError(error, path, uid)
                         throw error
                     },
             )
@@ -221,7 +237,7 @@ class FirestoreTaskRepository(
     override suspend fun getOpenTasksBeforeMonth(beforeMonth: YearMonth): List<Task> {
         val uid = requireUserId()
         val path = "$COLLECTION_USERS/$uid/$COLLECTION_TASKS"
-        return runFirestoreRead(OperationType.LIST, path) {
+        return runFirestoreRead(path) {
             val query =
                 tasksCollection(uid)
                     .whereEqualTo(FIELD_STATUS, TaskStatus.OPEN.name)
@@ -240,7 +256,7 @@ class FirestoreTaskRepository(
         requireValidFirestoreDocumentId(id)
         val uid = requireUserId()
         val docRef = tasksCollection(uid).document(id)
-        return runFirestoreRead(OperationType.GET, docRef.path) {
+        return runFirestoreRead(docRef.path) {
             val snapshot = getDocumentSnapshotOrNull(docRef)
             if (snapshot == null || !snapshot.exists()) return@runFirestoreRead null
             snapshot
@@ -253,7 +269,6 @@ class FirestoreTaskRepository(
 
     override suspend fun createTask(task: Task) =
         runFirestoreWrite(
-            operationType = OperationType.CREATE,
             initialPath = fallbackTaskPath(task.id),
         ) { setPath ->
             validateTaskForWrite(task)
@@ -267,7 +282,6 @@ class FirestoreTaskRepository(
         existing: Task,
         updated: Task,
     ) = runFirestoreWrite(
-        operationType = OperationType.UPDATE,
         initialPath = fallbackTaskPath(updated.id),
     ) { setPath ->
         validateTaskForWrite(updated)
@@ -277,13 +291,12 @@ class FirestoreTaskRepository(
         setPath(docPath)
 
         buildFirestoreTaskUpdateMap(existing, updated)?.let { updatePayload ->
-            commitWrite(docRef.update(updatePayload), OperationType.UPDATE, docPath, uid)
+            commitWrite(docRef.update(updatePayload), docPath, uid)
         }
     }
 
     override suspend fun upsertTask(task: Task) =
         runFirestoreWrite(
-            operationType = OperationType.WRITE,
             initialPath = fallbackTaskPath(task.id),
         ) { setPath ->
             validateTaskForWrite(task)
@@ -305,7 +318,7 @@ class FirestoreTaskRepository(
                         createTaskDocument(docRef = docRef, task = task, uid = uid)
                     } else {
                         buildFirestoreTaskUpdateMap(existingTask, task)?.let { updatePayload ->
-                            commitWrite(docRef.update(updatePayload), OperationType.UPDATE, docPath, uid)
+                            commitWrite(docRef.update(updatePayload), docPath, uid)
                         }
                     }
                 }
@@ -324,14 +337,13 @@ class FirestoreTaskRepository(
 
     override suspend fun deleteTask(id: String) =
         runFirestoreWrite(
-            operationType = OperationType.DELETE,
             initialPath = fallbackTaskPath(id),
         ) { setPath ->
             requireValidFirestoreDocumentId(id)
             val uid = requireUserId()
             val docRef = tasksCollection(uid).document(id)
             setPath(docRef.path)
-            commitWrite(docRef.delete(), OperationType.DELETE, docRef.path, uid)
+            commitWrite(docRef.delete(), docRef.path, uid)
         }
 
     override suspend fun applyRollover(
@@ -340,7 +352,6 @@ class FirestoreTaskRepository(
         insertedTargetTasks: List<Task>,
         dailyReflectionDate: LocalDate,
     ) = runFirestoreWrite(
-        operationType = OperationType.WRITE,
         initialPath = fallbackMetaPath(),
     ) { setPath ->
         val uid = requireUserId()
@@ -393,9 +404,17 @@ class FirestoreTaskRepository(
                     }
                 }
             }
-            commitWrite(batch.commit(), OperationType.WRITE, path, uid)
+            val hasAdvanceMeta = chunk.any { it is RolloverWriteOp.AdvanceMeta }
+            commitWrite(
+                task = batch.commit(),
+                path = path,
+                uid = uid,
+                ignoreNotFound = hasAdvanceMeta && metaExistence == MetaExistence.UNKNOWN,
+            )
         }
-        metaDocKnownToExist = true
+        if (metaExistence != MetaExistence.UNKNOWN) {
+            metaDocKnownToExist = true
+        }
     }
 
     override fun observeClosedMonthsTasks(beforeMonth: YearMonth): Flow<List<Task>> =
@@ -416,7 +435,7 @@ class FirestoreTaskRepository(
                             ).mapNotNull { it.toDomainOrNull() }
                     }.distinctUntilChanged()
                     .catch { error ->
-                        handleFlowError(error, OperationType.LIST, path, uid)
+                        handleFlowError(error, path, uid)
                         throw error
                     },
             )
@@ -440,7 +459,7 @@ class FirestoreTaskRepository(
                             ).mapNotNull { it.toDomainOrNull() }
                     }.distinctUntilChanged()
                     .catch { error ->
-                        handleFlowError(error, OperationType.LIST, path, uid)
+                        handleFlowError(error, path, uid)
                         throw error
                     },
             )
@@ -448,7 +467,6 @@ class FirestoreTaskRepository(
 
     override suspend fun deleteAllUserData() =
         runFirestoreWrite(
-            operationType = OperationType.DELETE,
             initialPath = fallbackMetaPath(),
         ) { setPath ->
             check(!connectivityRepository.isCurrentlyOffline()) {
@@ -457,14 +475,8 @@ class FirestoreTaskRepository(
             val uid = requireUserId()
             val metaRef = metaDocRef(uid)
             setPath(metaRef.path)
-            val metaSnapshot =
-                withTimeout(deleteUserDataStepTimeoutMillis) {
-                    metaRef.get(Source.SERVER).await()
-                }
-            if (metaSnapshot.exists()) {
-                withTimeout(deleteUserDataStepTimeoutMillis) {
-                    metaRef.delete().await()
-                }
+            withTimeout(deleteUserDataStepTimeoutMillis) {
+                metaRef.delete().await()
             }
             metaDocKnownToExist = false
 
@@ -488,7 +500,6 @@ class FirestoreTaskRepository(
         }
 
     private suspend fun <T> runFirestoreRead(
-        operationType: OperationType,
         path: String,
         block: suspend () -> T,
     ): T =
@@ -497,15 +508,14 @@ class FirestoreTaskRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: FirebaseException) {
-            handleFirestoreError(e, operationType, path)
+            logFirestoreFailure(path, e)
             throw e
         } catch (e: IllegalStateException) {
-            handleFirestoreError(e, operationType, path)
+            logFirestoreFailure(path, e)
             throw e
         }
 
     private suspend fun runFirestoreWrite(
-        operationType: OperationType,
         initialPath: String,
         block: suspend (updatePath: (String) -> Unit) -> Unit,
     ) {
@@ -515,20 +525,19 @@ class FirestoreTaskRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: FirebaseException) {
-            rethrowFirestoreError(e, operationType, docPath)
+            rethrowFirestoreError(e, docPath)
         } catch (e: IllegalArgumentException) {
-            rethrowFirestoreError(e, operationType, docPath)
+            rethrowFirestoreError(e, docPath)
         } catch (e: IllegalStateException) {
-            rethrowFirestoreError(e, operationType, docPath)
+            rethrowFirestoreError(e, docPath)
         }
     }
 
     private fun rethrowFirestoreError(
         error: Exception,
-        operationType: OperationType,
         path: String,
     ): Nothing {
-        handleFirestoreError(error, operationType, path)
+        logFirestoreFailure(path, error)
         throw error
     }
 
@@ -545,11 +554,7 @@ class FirestoreTaskRepository(
         val isOffline = connectivityRepository.isCurrentlyOffline()
         val lookupResult =
             try {
-                when (lookupDocumentSnapshot(metaRef)) {
-                    is DocumentLookupResult.Found -> DocumentLookupResult.Found(true)
-                    DocumentLookupResult.ConfirmedMissing -> DocumentLookupResult.ConfirmedMissing
-                    DocumentLookupResult.CacheMissUnavailable -> DocumentLookupResult.CacheMissUnavailable
-                }
+                lookupDocumentSnapshot(metaRef)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: FirebaseException) {
@@ -572,7 +577,7 @@ class FirestoreTaskRepository(
         task: Task,
         uid: String,
     ) {
-        commitWrite(docRef.set(task.toFirestoreCreateMap()), OperationType.CREATE, docRef.path, uid)
+        commitWrite(docRef.set(task.toFirestoreCreateMap()), docRef.path, uid)
         ensureMetaInitializedIfConfirmedAbsent(uid, task.activeMonth)
     }
 
@@ -589,7 +594,6 @@ class FirestoreTaskRepository(
                     lastDailyReflectionDate = lastDailyReflectionDate,
                 ),
             ),
-            OperationType.CREATE,
             metaRef.path,
             uid,
         )
@@ -612,7 +616,7 @@ class FirestoreTaskRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: FirebaseException) {
-            handleFirestoreError(e, OperationType.CREATE, metaRef.path)
+            logFirestoreFailure(metaRef.path, e)
         }
     }
 
@@ -634,21 +638,20 @@ class FirestoreTaskRepository(
 
     private suspend fun commitWrite(
         task: com.google.android.gms.tasks.Task<*>,
-        operationType: OperationType,
         path: String,
         uid: String,
+        ignoreNotFound: Boolean = false,
     ) = commitFirestoreWrite(
         task = task,
         isOffline = connectivityRepository.isCurrentlyOffline(),
-        operationType = operationType,
         path = path,
         isSameSignedInUser = { auth.currentUser?.uid == uid },
         onFatalWriteError = onFatalWriteError,
+        ignoreNotFound = ignoreNotFound,
     )
 
     private fun handleFlowError(
         error: Throwable,
-        operationType: OperationType,
         path: String,
         uid: String,
     ) {
@@ -658,7 +661,7 @@ class FirestoreTaskRepository(
         }
         val exceptionToLog = firestoreError ?: error
         if (auth.currentUser?.uid == uid) {
-            handleFirestoreError(exceptionToLog, operationType, path)
+            logFirestoreFailure(path, exceptionToLog)
         }
     }
 

@@ -1,17 +1,19 @@
 package net.neoturbine.seshat.data.remote
 
+import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.boolean
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
 class FirestoreErrorHandlerTest {
     @Test
     fun `redactFirestorePath redacts user UID segment while preserving collection and doc IDs`() {
@@ -38,130 +40,110 @@ class FirestoreErrorHandlerTest {
     }
 
     @Test
-    fun `buildFirestoreErrorJson omits email and uid PII and includes redacted path and error code`() {
-        val exception = IllegalStateException("Missing or insufficient permissions.")
-
-        val rawJson =
-            buildFirestoreErrorJson(
-                rootError = exception,
-                operationType = OperationType.UPDATE,
-                path = "users/alice_uid_123/tasks/task-42",
-                isSignedIn = true,
-                emailVerified = true,
-                providerIds = listOf("firebase", "google.com"),
-                errorCodeOverride = "PERMISSION_DENIED",
+    fun `findFirestoreException returns matching cause or null when absent`() {
+        val firestoreError =
+            FirebaseFirestoreException(
+                "Permission denied",
+                FirebaseFirestoreException.Code.PERMISSION_DENIED,
             )
-
-        assertFalse("JSON must not contain raw uid", rawJson.contains("alice_uid_123"))
-        assertFalse("JSON must not contain userId key", rawJson.contains("\"userId\""))
-        assertFalse("JSON must not contain email key", rawJson.contains("\"email\""))
-
-        val parsed = Json.parseToJsonElement(rawJson).jsonObject
-        assertEquals("Missing or insufficient permissions.", parsed.getValue("error").jsonPrimitive.content)
-        assertEquals("PERMISSION_DENIED", parsed.getValue("errorCode").jsonPrimitive.content)
-        assertEquals("update", parsed.getValue("operationType").jsonPrimitive.content)
-        assertEquals("users/<redacted>/tasks/task-42", parsed.getValue("path").jsonPrimitive.content)
-
-        val authInfo = parsed.getValue("authInfo").jsonObject
-        assertTrue(authInfo.getValue("isSignedIn").jsonPrimitive.boolean)
-        assertTrue(authInfo.getValue("emailVerified").jsonPrimitive.boolean)
-        val providerIds = authInfo.getValue("providerIds").jsonArray
-        assertEquals(2, providerIds.size)
-        assertEquals("firebase", providerIds[0].jsonPrimitive.content)
-        assertEquals("google.com", providerIds[1].jsonPrimitive.content)
-    }
-
-    @Test
-    fun `buildFirestoreErrorJson handles non-firestore exception null message signed-out auth and null path`() {
-        val exception = IllegalStateException()
-
-        val rawJson =
-            buildFirestoreErrorJson(
-                rootError = exception,
-                operationType = OperationType.GET,
-                path = null,
-                isSignedIn = false,
-                emailVerified = null,
-                providerIds = emptyList(),
-            )
-
-        val parsed = Json.parseToJsonElement(rawJson).jsonObject
-        assertEquals(exception.toString(), parsed.getValue("error").jsonPrimitive.content)
-        assertFalse(parsed.containsKey("errorCode"))
-        assertEquals("get", parsed.getValue("operationType").jsonPrimitive.content)
-        assertFalse(parsed.containsKey("path"))
-
-        val authInfo = parsed.getValue("authInfo").jsonObject
-        assertFalse(authInfo.getValue("isSignedIn").jsonPrimitive.boolean)
-        assertFalse(authInfo.containsKey("emailVerified"))
-        assertEquals(0, authInfo.getValue("providerIds").jsonArray.size)
-    }
-
-    @Test
-    fun `findFirestoreException returns null when no firestore cause is in chain`() {
+        val wrapped = CancellationException("cancelled", firestoreError)
+        assertSame(firestoreError, findFirestoreException(wrapped))
         assertNull(findFirestoreException(IllegalArgumentException("no firestore cause")))
     }
 
     @Test
-    fun `handleFirestoreErrorInternal unwraps non-cancellation root cause and logs PII-free JSON`() {
+    fun `logFirestoreFailureInternal skips cancellation and transient network errors`() {
         val logged = mutableListOf<Pair<String, String>>()
-        val wrappedStateError = CancellationException("outer", IllegalStateException("disk unavailable"))
+        val logger: (String, String) -> Unit = { tag, msg -> logged += tag to msg }
 
-        val unwrappedJson =
-            handleFirestoreErrorInternal(
-                exception = wrappedStateError,
-                operationType = OperationType.WRITE,
-                path = "users/bob_uid_456/journal_meta/state",
-                errorCodeOverride = "PERMISSION_DENIED",
-                logger = { tag, msg -> logged += tag to msg },
-            )
+        logFirestoreFailureInternal(
+            path = "users/alice_uid_123/tasks/task-1",
+            error = CancellationException("scope cancelled"),
+            logger = logger,
+        )
+        logFirestoreFailureInternal(
+            path = "users/alice_uid_123/tasks/task-1",
+            error = FirebaseFirestoreException("offline", FirebaseFirestoreException.Code.UNAVAILABLE),
+            logger = logger,
+        )
+        logFirestoreFailureInternal(
+            path = "users/alice_uid_123/tasks/task-1",
+            error = FirebaseFirestoreException("timeout", FirebaseFirestoreException.Code.DEADLINE_EXCEEDED),
+            logger = logger,
+        )
+        logFirestoreFailureInternal(
+            path = "users/alice_uid_123/tasks/task-1",
+            error =
+                CancellationException(
+                    "stream cancelled",
+                    FirebaseFirestoreException("offline", FirebaseFirestoreException.Code.UNAVAILABLE),
+                ),
+            logger = logger,
+        )
 
-        assertFalse(unwrappedJson.contains("bob_uid_456"))
-        val parsedUnwrapped = Json.parseToJsonElement(unwrappedJson).jsonObject
-        assertEquals("disk unavailable", parsedUnwrapped.getValue("error").jsonPrimitive.content)
-        assertEquals("PERMISSION_DENIED", parsedUnwrapped.getValue("errorCode").jsonPrimitive.content)
-        assertEquals("write", parsedUnwrapped.getValue("operationType").jsonPrimitive.content)
-        assertEquals("users/<redacted>/journal_meta/state", parsedUnwrapped.getValue("path").jsonPrimitive.content)
-
-        assertEquals(listOf("FirestoreError" to "Firestore Error: $unwrappedJson"), logged)
-
-        val pureCancellation = CancellationException("scope cancelled")
-        val cancellationJson =
-            handleFirestoreErrorInternal(
-                exception = pureCancellation,
-                operationType = OperationType.DELETE,
-                path = "users/unauthenticated/tasks/task-1",
-                logger = { tag, msg -> logged += tag to msg },
-            )
-        val parsedCancellation = Json.parseToJsonElement(cancellationJson).jsonObject
-        assertEquals("scope cancelled", parsedCancellation.getValue("error").jsonPrimitive.content)
-        assertFalse(parsedCancellation.containsKey("errorCode"))
-        assertEquals("delete", parsedCancellation.getValue("operationType").jsonPrimitive.content)
-        assertEquals("users/unauthenticated/tasks/task-1", parsedCancellation.getValue("path").jsonPrimitive.content)
+        assertTrue("Expected no logs for cancellation or transient errors, got: $logged", logged.isEmpty())
     }
 
     @Test
-    fun `buildFirestoreErrorJson redacts user UID embedded in exception message`() {
-        val exception =
-            IllegalStateException(
-                "PERMISSION_DENIED: Missing permissions for users/alice_uid_123/tasks/task-99",
+    fun `logFirestoreFailureInternal logs fatal firestore errors with redacted path and message`() {
+        val logged = mutableListOf<Pair<String, String>>()
+        val error =
+            FirebaseFirestoreException(
+                "Missing permissions for users/alice_uid_123/tasks/task-99",
+                FirebaseFirestoreException.Code.PERMISSION_DENIED,
             )
 
-        val rawJson =
-            buildFirestoreErrorJson(
-                rootError = exception,
-                operationType = OperationType.WRITE,
-                path = "users/alice_uid_123/tasks/task-99",
-                isSignedIn = true,
-                emailVerified = true,
-                providerIds = listOf("firebase"),
+        logFirestoreFailureInternal(
+            path = "users/alice_uid_123/tasks/task-99",
+            error = error,
+            logger = { tag, msg -> logged += tag to msg },
+        )
+
+        assertEquals(1, logged.size)
+        val (tag, message) = logged.single()
+        assertEquals("FirestoreError", tag)
+        assertFalse("Log must not contain raw uid", message.contains("alice_uid_123"))
+        assertTrue(message.contains("[PERMISSION_DENIED]"))
+        assertTrue(message.contains("users/<redacted>/tasks/task-99"))
+        assertTrue(message.contains("Missing permissions for users/<redacted>/tasks/task-99"))
+    }
+
+    @Test
+    fun `logFirestoreFailureInternal unwraps firestore cause from cancellation and handles null path`() {
+        val logged = mutableListOf<Pair<String, String>>()
+        val firestoreError =
+            FirebaseFirestoreException(
+                "Invalid payload",
+                FirebaseFirestoreException.Code.INVALID_ARGUMENT,
             )
 
-        assertFalse("JSON must not leak uid in error message", rawJson.contains("alice_uid_123"))
-        val parsed = Json.parseToJsonElement(rawJson).jsonObject
+        logFirestoreFailureInternal(
+            path = null,
+            error = CancellationException("outer", firestoreError),
+            logger = { tag, msg -> logged += tag to msg },
+        )
+
+        assertEquals(1, logged.size)
         assertEquals(
-            "PERMISSION_DENIED: Missing permissions for users/<redacted>/tasks/task-99",
-            parsed.getValue("error").jsonPrimitive.content,
+            "Firestore failure [INVALID_ARGUMENT] at <unknown>: Invalid payload",
+            logged.single().second,
+        )
+    }
+
+    @Test
+    fun `logFirestoreFailureInternal logs non-firestore errors with class name and redacted path`() {
+        val logged = mutableListOf<Pair<String, String>>()
+
+        logFirestoreFailureInternal(
+            path = "users/bob_uid_456/journal_meta/state",
+            error = IllegalStateException("Corrupt cache"),
+            logger = { tag, msg -> logged += tag to msg },
+        )
+
+        assertEquals(1, logged.size)
+        assertEquals(
+            "Firestore failure [IllegalStateException] at users/<redacted>/journal_meta/state: Corrupt cache",
+            logged.single().second,
         )
     }
 }

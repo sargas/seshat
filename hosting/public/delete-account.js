@@ -13,7 +13,6 @@ import {
   collection,
   deleteDoc,
   doc,
-  getDoc,
   getDocs,
   getFirestore,
   limit,
@@ -123,10 +122,7 @@ function describeError(error) {
 async function deleteAllFirestoreUserData(uid) {
   showStatus("Deleting journal metadata…");
   const metaRef = doc(db, "users", uid, "journal_meta", "state");
-  const metaSnap = await getDoc(metaRef);
-  if (metaSnap.exists()) {
-    await deleteDoc(metaRef);
-  }
+  await deleteDoc(metaRef);
 
   const tasksCol = collection(db, "users", uid, "tasks");
   let deletedCount = 0;
