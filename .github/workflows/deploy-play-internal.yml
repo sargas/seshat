@@ -70,8 +70,8 @@ jobs:
           fi
 
           CHANGED_APP_FILES="$(
-            git diff --name-only "$BASE_SHA" HEAD | grep -Ev \
-              '^(README\.md|AGENTS\.md|app/src/test/|hosting/|firebase\.json|\.firebaserc|firestore\.rules|firestore\.indexes\.json|firestore\.test\.js|\.github/dependabot\.yml|\.github/workflows/ci\.yml|\.github/workflows/junie\.yml|\.github/workflows/firebase-hosting-|\.github/workflows/firestore-rules\.yml|\.github/workflows/deploy-firestore\.yml|\.github/workflows/dependency-submission\.yml)' \
+            git diff --name-only "$BASE_SHA" HEAD | grep -E \
+              '^(app/src/(main|release)/|app/build\.gradle\.kts$|app/proguard-rules\.pro$|app/compose_compiler_config\.conf$|build\.gradle\.kts$|settings\.gradle\.kts$|gradle\.properties$|gradlew$|gradle/|fastlane/|Gemfile[^/]*$|\.github/actions/setup-android-ci/|\.github/workflows/deploy-play-internal\.yml$)' \
               || true
           )"
 
@@ -87,7 +87,7 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
           else
             echo "deploy=false" >> "$GITHUB_OUTPUT"
-            echo "Only documentation, hosting, or Firestore rules changed in \`${TARGET_SHA:0:7}\` — skipping Play Internal deployment." >> "$GITHUB_STEP_SUMMARY"
+            echo "No app, build, or Play deployment files changed in \`${TARGET_SHA:0:7}\` — skipping Play Internal deployment." >> "$GITHUB_STEP_SUMMARY"
           fi
 
   deploy-internal:
@@ -107,24 +107,10 @@ jobs:
         with:
           ref: ${{ needs.should-deploy.outputs.target_sha }}
 
-      - name: Set up JDK 21
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      - name: Set up Android CI environment
+        uses: ./.github/actions/setup-android-ci
         with:
-          distribution: temurin
-          java-version: '21'
-
-      - name: Accept Android SDK licenses
-        run: |
-          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          if [ -n "$SDK_ROOT" ] && [ -x "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" ]; then
-            yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
-          fi
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
-        with:
-          validate-wrappers: true
-          cache-provider: basic
+          generate-placeholder: 'false'
 
       - name: Decode Firebase config and Play upload keystore
         env:

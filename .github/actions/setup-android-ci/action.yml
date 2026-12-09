@@ -1,5 +1,11 @@
 name: Setup Android CI
-description: Set up JDK 21, Android SDK licenses, Gradle, and placeholder google-services.json for Android CI jobs.
+description: Set up JDK 21, Android SDK licenses, Gradle, and optional placeholder google-services.json for Android CI jobs.
+
+inputs:
+  generate-placeholder:
+    description: Generate a synthetic placeholder app/google-services.json for zero-secret CI jobs.
+    required: false
+    default: 'true'
 
 runs:
   using: "composite"
@@ -25,6 +31,7 @@ runs:
         cache-provider: basic
 
     - name: Generate placeholder google-services.json
+      if: ${{ inputs.generate-placeholder == 'true' }}
       shell: bash
       run: |
         cat <<'EOF' > app/google-services.json

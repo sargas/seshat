@@ -33,19 +33,6 @@ jobs:
       - name: Set up Android CI environment
         uses: ./.github/actions/setup-android-ci
 
-      - name: Generate ephemeral debug keystore
-        run: |
-          rm -f debug.keystore
-          keytool -genkeypair \
-            -keystore debug.keystore \
-            -storepass android \
-            -keypass android \
-            -alias androiddebugkey \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 1 \
-            -dname "CN=Android Debug,O=Android,C=US"
-
       - name: Build debug APK, run quality checks, and run unit, coverage & screenshot tests
         id: gradle_build
         run: |
@@ -83,15 +70,6 @@ jobs:
           path: app/build/reports/kover/
           retention-days: 30
           if-no-files-found: warn
-
-      - name: Ensure UI screenshots are present (targeted screenshot-only fallback)
-        if: ${{ success() && hashFiles('app/build/reports/ui-screenshots/manifest.json') == '' }}
-        run: |
-          ./gradlew :app:testDebugUnitTest \
-            -PincludeScreenshots \
-            --tests "net.neoturbine.seshat.presentation.screenshots.SeshatScreenshotFlowRobolectricTest" \
-            --rerun \
-            --stacktrace
 
       - name: Publish screenshot summary
         if: ${{ !cancelled() }}
