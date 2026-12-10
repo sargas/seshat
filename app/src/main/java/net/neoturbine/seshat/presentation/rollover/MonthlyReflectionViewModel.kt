@@ -22,8 +22,10 @@ import net.neoturbine.seshat.domain.model.RolloverDraft
 import net.neoturbine.seshat.domain.model.RolloverDraftChoice
 import net.neoturbine.seshat.domain.model.RolloverDraftEntry
 import net.neoturbine.seshat.domain.model.RolloverExecutionResult
+import net.neoturbine.seshat.domain.model.RolloverMode
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.port.ClockProvider
+import net.neoturbine.seshat.domain.port.ConnectivityRepository
 import net.neoturbine.seshat.domain.port.RolloverDraftRepository
 import net.neoturbine.seshat.domain.port.TaskRepository
 import net.neoturbine.seshat.domain.usecase.BuildRolloverQueueUseCase
@@ -37,6 +39,7 @@ class MonthlyReflectionViewModel(
     private val buildRolloverQueueUseCase: BuildRolloverQueueUseCase,
     private val executeMonthlyReflectionUseCase: ExecuteMonthlyReflectionUseCase,
     private val clockProvider: ClockProvider,
+    private val connectivityRepository: ConnectivityRepository,
     private val rolloverDraftRepository: RolloverDraftRepository,
 ) : ViewModel() {
     private val _uiState =
@@ -50,6 +53,7 @@ class MonthlyReflectionViewModel(
                     today = initialToday,
                     items = emptyList(),
                     isLoading = true,
+                    isOffline = connectivityRepository.isCurrentlyOffline(),
                 )
             },
         )
@@ -60,6 +64,7 @@ class MonthlyReflectionViewModel(
 
     private val draftWriteMutex = Mutex()
     private var pendingTitleSaveJob: Job? = null
+    private var loadQueueJob: Job? = null
 
     @Volatile
     private var hasLoadedQueue: Boolean = false
@@ -68,68 +73,111 @@ class MonthlyReflectionViewModel(
     private var draftClearedAfterCompletion: Boolean = false
 
     init {
+        observeConnectivity()
         loadRolloverQueue()
     }
 
-    private fun loadRolloverQueue() {
-        _uiState.update { it.copy(isLoading = true, error = null) }
+    private fun observeConnectivity() {
         viewModelScope.launch {
-            try {
-                val activeMonth = taskRepository.observeJournalMeta().first().activeYearMonth
-                val today = clockProvider.today()
-                val targetMonth = YearMonth.from(today)
+            var wasOffline = connectivityRepository.isCurrentlyOffline()
+            connectivityRepository.observeIsOffline().collect { isOffline ->
+                _uiState.update { it.copy(isOffline = isOffline) }
+                if (shouldRefreshOnReconnect(wasOffline = wasOffline, isOffline = isOffline)) {
+                    loadRolloverQueue(showLoading = false)
+                }
+                wasOffline = isOffline
+            }
+        }
+    }
 
-                if (!targetMonth.isAfter(activeMonth)) {
-                    clearDraftSafely(markCompleted = true)
-                    hasLoadedQueue = true
-                    _uiState.value =
-                        MonthlyReflectionUiState(
-                            closingYearMonth = activeMonth,
-                            targetYearMonth = targetMonth,
-                            today = today,
-                            items = emptyList(),
+    private fun shouldRefreshOnReconnect(
+        wasOffline: Boolean,
+        isOffline: Boolean,
+    ): Boolean {
+        val reconnected = wasOffline && !isOffline
+        return reconnected && hasLoadedQueue && !_uiState.value.isCommitting
+    }
+
+    private fun loadRolloverQueue(showLoading: Boolean = true) {
+        loadQueueJob?.cancel()
+        if (showLoading) {
+            _uiState.update { it.copy(isLoading = true, error = null) }
+        }
+        loadQueueJob =
+            viewModelScope.launch {
+                try {
+                    loadRolloverQueueInternal(showLoading = showLoading)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    _uiState.update {
+                        it.copy(
                             isLoading = false,
                             isCommitting = false,
-                            error = null,
-                            syncNotice = null,
+                            error = RolloverError.LOAD_FAILED,
                         )
-                    return@launch
-                }
-
-                val priorOpenTasks = taskRepository.getOpenTasksBeforeMonth(beforeMonth = targetMonth)
-                val queue = buildRolloverQueueUseCase(targetMonth = targetMonth, tasks = priorOpenTasks)
-                val savedDraft = loadDraftSafely()
-                val mergedItems = mergeQueueWithDraft(queue = queue, draft = savedDraft, today = today)
-                val prunedDraft = buildDraftFromItems(mergedItems)
-
-                draftClearedAfterCompletion = false
-                hasLoadedQueue = true
-                _uiState.value =
-                    MonthlyReflectionUiState(
-                        closingYearMonth = activeMonth,
-                        targetYearMonth = targetMonth,
-                        today = today,
-                        items = mergedItems,
-                        isLoading = false,
-                        isCommitting = false,
-                        error = null,
-                        syncNotice = null,
-                    )
-
-                if (prunedDraft != savedDraft) {
-                    writeDraftSafely(prunedDraft)
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        isCommitting = false,
-                        error = RolloverError.LOAD_FAILED,
-                    )
+                    }
                 }
             }
+    }
+
+    private suspend fun loadRolloverQueueInternal(showLoading: Boolean) {
+        val activeMonth = taskRepository.observeJournalMeta().first().activeYearMonth
+        val today = clockProvider.today()
+        val currentCalendarMonth = YearMonth.from(today)
+        val isOffline = connectivityRepository.isCurrentlyOffline()
+
+        val mode =
+            if (currentCalendarMonth.isAfter(activeMonth)) {
+                RolloverMode.MONTHLY_ADVANCE
+            } else {
+                RolloverMode.LATE_SYNCED_RECOVERY
+            }
+        val targetMonth =
+            if (mode == RolloverMode.MONTHLY_ADVANCE) currentCalendarMonth else activeMonth
+
+        val priorOpenTasks = taskRepository.getOpenTasksBeforeMonth(beforeMonth = targetMonth)
+        val queue = buildRolloverQueueUseCase(targetMonth = targetMonth, tasks = priorOpenTasks)
+
+        if (mode == RolloverMode.LATE_SYNCED_RECOVERY && queue.isEmpty()) {
+            if (!isOffline) {
+                clearDraftSafely(markCompleted = true)
+            }
+            hasLoadedQueue = true
+            _uiState.value =
+                MonthlyReflectionUiState(
+                    closingYearMonth = activeMonth,
+                    targetYearMonth = targetMonth,
+                    today = today,
+                    mode = mode,
+                    items = emptyList(),
+                    isLoading = false,
+                    isOffline = isOffline,
+                )
+            return
+        }
+
+        val inMemoryDraft =
+            if (!showLoading && hasLoadedQueue) buildDraftFromItems(_uiState.value.items) else null
+        val savedDraft = inMemoryDraft ?: loadDraftSafely()
+        val mergedItems = mergeQueueWithDraft(queue = queue, draft = savedDraft, today = today)
+        val prunedDraft = buildDraftFromItems(mergedItems)
+
+        draftClearedAfterCompletion = false
+        hasLoadedQueue = true
+        _uiState.value =
+            MonthlyReflectionUiState(
+                closingYearMonth = activeMonth,
+                targetYearMonth = targetMonth,
+                today = today,
+                mode = mode,
+                items = mergedItems,
+                isLoading = false,
+                isOffline = isOffline,
+            )
+
+        if (prunedDraft != savedDraft) {
+            writeDraftSafely(prunedDraft)
         }
     }
 
@@ -169,6 +217,22 @@ class MonthlyReflectionViewModel(
             MonthlyReflectionIntent.FlushDraft -> {
                 flushPendingTitleDraft()
             }
+
+            MonthlyReflectionIntent.RefreshClock -> {
+                refreshClockIfNeeded()
+            }
+        }
+    }
+
+    private fun refreshClockIfNeeded() {
+        val current = _uiState.value
+        if (current.isLoading || current.isCommitting) return
+        val today = clockProvider.today()
+        val currentMonth = YearMonth.from(today)
+        if (currentMonth.isAfter(current.targetYearMonth)) {
+            loadRolloverQueue(showLoading = false)
+        } else if (today != current.today) {
+            _uiState.update { it.copy(today = today) }
         }
     }
 
@@ -250,6 +314,7 @@ class MonthlyReflectionViewModel(
                         closingMonth = current.closingYearMonth,
                         targetMonth = current.targetYearMonth,
                         decisions = decisions,
+                        mode = current.mode,
                     )
                 } catch (e: CancellationException) {
                     throw e
@@ -283,7 +348,12 @@ class MonthlyReflectionViewModel(
                         syncNotice = null,
                     )
                 }
-                _effects.send(MonthlyReflectionEffect.RolloverCompleted(result.outcome.targetMonth))
+                _effects.send(
+                    MonthlyReflectionEffect.RolloverCompleted(
+                        targetMonth = result.outcome.targetMonth,
+                        mode = result.outcome.mode,
+                    ),
+                )
             }
 
             is RolloverExecutionResult.QueueOutdated -> {
@@ -313,10 +383,21 @@ class MonthlyReflectionViewModel(
                 _uiState.update { state ->
                     state.copy(
                         closingYearMonth = result.activeYearMonth,
+                        mode = RolloverMode.LATE_SYNCED_RECOVERY,
                         items = emptyList(),
                         isCommitting = false,
                         error = null,
                         syncNotice = null,
+                    )
+                }
+            }
+
+            RolloverExecutionResult.Offline -> {
+                _uiState.update { state ->
+                    state.copy(
+                        isCommitting = false,
+                        isOffline = true,
+                        error = null,
                     )
                 }
             }

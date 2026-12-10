@@ -3,6 +3,7 @@ package net.neoturbine.seshat.presentation.rollover
 import androidx.compose.runtime.Immutable
 import net.neoturbine.seshat.domain.model.RolloverDecision
 import net.neoturbine.seshat.domain.model.RolloverDraftChoice
+import net.neoturbine.seshat.domain.model.RolloverMode
 import net.neoturbine.seshat.domain.model.Task
 import java.time.LocalDate
 import java.time.YearMonth
@@ -71,20 +72,27 @@ data class MonthlyReflectionUiState(
     val closingYearMonth: YearMonth,
     val targetYearMonth: YearMonth,
     val today: LocalDate,
+    val mode: RolloverMode = RolloverMode.MONTHLY_ADVANCE,
     val items: List<RolloverTriageItem> = emptyList(),
     val isLoading: Boolean = true,
     val isCommitting: Boolean = false,
+    val isOffline: Boolean = false,
     val error: RolloverError? = null,
     val syncNotice: RolloverSyncNotice? = null,
 ) {
     val isRolloverEligible: Boolean
-        get() = targetYearMonth.isAfter(closingYearMonth)
+        get() =
+            when (mode) {
+                RolloverMode.MONTHLY_ADVANCE -> targetYearMonth.isAfter(closingYearMonth)
+                RolloverMode.LATE_SYNCED_RECOVERY -> items.isNotEmpty()
+            }
 
     val canCommit: Boolean
         get() =
             isRolloverEligible &&
                 !isLoading &&
                 !isCommitting &&
+                !isOffline &&
                 error != RolloverError.LOAD_FAILED &&
                 items.all { it.isValidDecision }
 }
@@ -114,10 +122,13 @@ sealed interface MonthlyReflectionIntent {
     data object DismissSyncNotice : MonthlyReflectionIntent
 
     data object FlushDraft : MonthlyReflectionIntent
+
+    data object RefreshClock : MonthlyReflectionIntent
 }
 
 sealed interface MonthlyReflectionEffect {
     data class RolloverCompleted(
         val targetMonth: YearMonth,
+        val mode: RolloverMode = RolloverMode.MONTHLY_ADVANCE,
     ) : MonthlyReflectionEffect
 }

@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.onStart
 import net.neoturbine.seshat.domain.model.JournalMeta
+import net.neoturbine.seshat.domain.model.RolloverCommitResult
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.port.TaskRepository
@@ -35,6 +36,7 @@ class FakeTaskRepository(
     var failNextClosedMonthsStream: Boolean = false
     var failNextMonthDetailStream: Boolean = false
     var failNextDeleteAllUserData: Boolean = false
+    var nextRolloverCommitResult: RolloverCommitResult? = null
     var deleteAllUserDataCalls: Int = 0
     var rolloverCalls: Int = 0
     var metaSubscriptionCount: Int = 0
@@ -88,6 +90,11 @@ class FakeTaskRepository(
                     map.values.filter { !it.activeMonth.isBefore(activeMonth) && it.status != TaskStatus.MIGRATED }
                 },
             )
+        }
+
+    override fun observeOpenTasksBeforeMonth(beforeMonth: YearMonth): Flow<List<Task>> =
+        store.map { map ->
+            map.values.filter { it.activeMonth.isBefore(beforeMonth) && it.status == TaskStatus.OPEN }
         }
 
     override suspend fun getOpenTasksBeforeMonth(beforeMonth: YearMonth): List<Task> {
@@ -155,8 +162,9 @@ class FakeTaskRepository(
         targetMonth: YearMonth,
         updatedClosingTasks: List<Task>,
         insertedTargetTasks: List<Task>,
-        dailyReflectionDate: LocalDate,
-    ) {
+        dailyReflectionDate: LocalDate?,
+        advanceActiveMonth: Boolean,
+    ): RolloverCommitResult {
         insertedTargetTasks.forEach { task ->
             require(task.status != TaskStatus.MIGRATED) { "Cannot create a task directly in MIGRATED status" }
         }
@@ -164,13 +172,51 @@ class FakeTaskRepository(
             failNextCommit = false
             throw IOException("Simulated transaction error")
         }
-        rolloverCalls++
-        val next = store.value.toMutableMap()
-        updatedClosingTasks.forEach { next[it.id] = it }
-        insertedTargetTasks.forEach { next[it.id] = it }
-        store.value = next
-        activeMonth.value = targetMonth
-        lastDailyReflectionDate.value = dailyReflectionDate
+        val forced = nextRolloverCommitResult?.also { nextRolloverCommitResult = null }
+        val currentActive = activeMonth.value
+        val currentStore = store.value
+        val alreadyUpToDate =
+            if (advanceActiveMonth) {
+                !targetMonth.isAfter(currentActive)
+            } else {
+                targetMonth.isBefore(currentActive)
+            }
+        val allClosingStillOpen =
+            updatedClosingTasks.all { closing ->
+                currentStore[closing.id]?.status == TaskStatus.OPEN
+            }
+        return when {
+            forced != null -> {
+                forced
+            }
+
+            alreadyUpToDate -> {
+                RolloverCommitResult.AlreadyUpToDate(currentActive)
+            }
+
+            !allClosingStillOpen -> {
+                RolloverCommitResult.TasksChanged
+            }
+
+            else -> {
+                rolloverCalls++
+                val next = currentStore.toMutableMap()
+                updatedClosingTasks.forEach { next[it.id] = it }
+                insertedTargetTasks.forEach { target ->
+                    if (target.id !in next) {
+                        next[target.id] = target
+                    }
+                }
+                store.value = next
+                if (advanceActiveMonth) {
+                    activeMonth.value = targetMonth
+                    if (dailyReflectionDate != null) {
+                        lastDailyReflectionDate.value = dailyReflectionDate
+                    }
+                }
+                RolloverCommitResult.Committed
+            }
+        }
     }
 
     override fun observeClosedMonthsTasks(beforeMonth: YearMonth): Flow<List<Task>> =

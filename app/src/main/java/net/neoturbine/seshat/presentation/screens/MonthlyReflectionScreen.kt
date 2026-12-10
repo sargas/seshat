@@ -36,6 +36,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import net.neoturbine.seshat.R
+import net.neoturbine.seshat.domain.model.RolloverMode
 import net.neoturbine.seshat.presentation.components.EditorialTopBar
 import net.neoturbine.seshat.presentation.components.EmptyJournalState
 import net.neoturbine.seshat.presentation.components.LoadErrorState
@@ -75,7 +76,7 @@ fun MonthlyReflectionScreen(
                 .imePadding()
                 .testTag("monthly_reflection_screen"),
     ) {
-        MonthlyReflectionHeader(targetMonthHeader, onIntent, onNavigateBack)
+        MonthlyReflectionHeader(targetMonthHeader, uiState.mode, onIntent, onNavigateBack)
         MonthlyReflectionBody(
             uiState = uiState,
             targetMonthHeader = targetMonthHeader,
@@ -92,6 +93,8 @@ fun MonthlyReflectionScreen(
                 targetMonthName = targetMonthName,
                 onDismissError = { onIntent(MonthlyReflectionIntent.DismissError) },
                 onCommit = { onIntent(MonthlyReflectionIntent.CommitRollover) },
+                isOffline = uiState.isOffline,
+                mode = uiState.mode,
                 syncNotice = uiState.syncNotice,
                 onDismissSyncNotice = { onIntent(MonthlyReflectionIntent.DismissSyncNotice) },
             )
@@ -122,7 +125,11 @@ private fun RolloverDraftLifecycleEffect(onIntent: (MonthlyReflectionIntent) -> 
     DisposableEffect(lifecycleOwner, onIntent) {
         val observer =
             LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_STOP) onIntent(MonthlyReflectionIntent.FlushDraft)
+                when (event) {
+                    Lifecycle.Event.ON_RESUME -> onIntent(MonthlyReflectionIntent.RefreshClock)
+                    Lifecycle.Event.ON_STOP -> onIntent(MonthlyReflectionIntent.FlushDraft)
+                    else -> Unit
+                }
             }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
@@ -132,12 +139,18 @@ private fun RolloverDraftLifecycleEffect(onIntent: (MonthlyReflectionIntent) -> 
 @Composable
 private fun MonthlyReflectionHeader(
     targetMonthHeader: String,
+    mode: RolloverMode,
     onIntent: (MonthlyReflectionIntent) -> Unit,
     onNavigateBack: () -> Unit,
 ) {
+    val subtitleRes =
+        when (mode) {
+            RolloverMode.MONTHLY_ADVANCE -> R.string.rollover_subtitle
+            RolloverMode.LATE_SYNCED_RECOVERY -> R.string.rollover_recovery_subtitle
+        }
     EditorialTopBar(
         title = targetMonthHeader,
-        subtitle = stringResource(R.string.rollover_subtitle),
+        subtitle = stringResource(subtitleRes),
         onNavigateBack = {
             onIntent(MonthlyReflectionIntent.FlushDraft)
             onNavigateBack()

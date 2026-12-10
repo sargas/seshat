@@ -41,6 +41,7 @@ import net.neoturbine.seshat.R
 import net.neoturbine.seshat.presentation.components.DailyReflectionBanner
 import net.neoturbine.seshat.presentation.components.EmptyJournalState
 import net.neoturbine.seshat.presentation.components.JournalHeaderOverflowMenu
+import net.neoturbine.seshat.presentation.components.LateSyncedTasksBanner
 import net.neoturbine.seshat.presentation.components.LoadErrorState
 import net.neoturbine.seshat.presentation.components.OfflineIndicatorPill
 import net.neoturbine.seshat.presentation.components.QuickCaptureBar
@@ -137,6 +138,17 @@ private fun FeedBanners(
                 modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp),
             )
         }
+    }
+    AnimatedVisibility(
+        visible = uiState.pendingRolloverTarget == null && uiState.hasLateSyncedPriorOpenTasks,
+        enter = expandVertically() + fadeIn(),
+        exit = shrinkVertically() + fadeOut(),
+    ) {
+        LateSyncedTasksBanner(
+            onReview = onOpenRollover,
+            hasDraftInProgress = uiState.hasRolloverDraftInProgress,
+            modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp),
+        )
     }
     AnimatedVisibility(
         visible = uiState.isDailyReflectionPending,

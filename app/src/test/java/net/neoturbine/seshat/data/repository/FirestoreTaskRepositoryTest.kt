@@ -17,6 +17,7 @@ import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.Source
+import com.google.firebase.firestore.Transaction
 import com.google.firebase.firestore.WriteBatch
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.Flow
@@ -24,7 +25,9 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
+import net.neoturbine.seshat.data.remote.FirestoreJournalMetaDto
 import net.neoturbine.seshat.data.remote.FirestoreTaskDto
+import net.neoturbine.seshat.domain.model.RolloverCommitResult
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.port.ConnectivityRepository
@@ -318,10 +321,33 @@ class FirestoreTaskRepositoryTest {
         }
 
     @Test
-    fun `applyRollover batches closure carryover and metadata payloads together`() =
+    fun `applyRollover returns Offline immediately without touching Firestore when offline`() =
         runTest {
-            val snapshot = Mockito.mock(DocumentSnapshot::class.java)
-            val batch = Mockito.mock(WriteBatch::class.java)
+            val result =
+                repository().applyRollover(
+                    targetMonth = YearMonth.of(2026, 12),
+                    updatedClosingTasks = emptyList(),
+                    insertedTargetTasks = emptyList(),
+                    dailyReflectionDate = LocalDate.of(2026, 12, 1),
+                )
+
+            assertEquals(RolloverCommitResult.Offline, result)
+            Mockito.verify(db, Mockito.never()).batch()
+        }
+
+    @Test
+    fun `applyRollover runs single-batch online rollover inside a Firestore transaction with OPEN preconditions`() =
+        runTest {
+            val onlineConnectivity =
+                object : ConnectivityRepository {
+                    override fun observeIsOffline(): Flow<Boolean> = flowOf(false)
+
+                    override fun isCurrentlyOffline(): Boolean = false
+                }
+            val transaction = Mockito.mock(Transaction::class.java)
+            val metaSnap = Mockito.mock(DocumentSnapshot::class.java)
+            val closingSnap = Mockito.mock(DocumentSnapshot::class.java)
+            val targetSnap = Mockito.mock(DocumentSnapshot::class.java)
             val targetDocument = Mockito.mock(DocumentReference::class.java)
             val targetTask =
                 task.copy(
@@ -332,41 +358,184 @@ class FirestoreTaskRepositoryTest {
                 )
             Mockito.`when`(tasksCollection.document(targetTask.id)).thenReturn(targetDocument)
             Mockito.`when`(targetDocument.path).thenReturn("users/$uid/tasks/${targetTask.id}")
-            Mockito.`when`(metaDocument.get(Source.CACHE)).thenReturn(Tasks.forResult(snapshot))
-            Mockito.`when`(snapshot.exists()).thenReturn(true)
-            Mockito.`when`(db.batch()).thenReturn(batch)
-            Mockito.`when`(batch.commit()).thenReturn(successfulWrite())
-
-            repository().applyRollover(
-                targetMonth = YearMonth.of(2026, 12),
-                updatedClosingTasks =
-                    listOf(
-                        task.copy(
-                            status = TaskStatus.MIGRATED,
-                            resolvedAt = Instant.parse("2026-11-30T12:00:00Z"),
-                        ),
+            Mockito.`when`(metaSnap.exists()).thenReturn(true)
+            Mockito
+                .`when`(
+                    metaSnap.toObject(
+                        FirestoreJournalMetaDto::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
                     ),
-                insertedTargetTasks = listOf(targetTask),
-                dailyReflectionDate = LocalDate.of(2026, 12, 1),
-            )
+                ).thenReturn(FirestoreJournalMetaDto(activeYearMonth = "2026-11"))
+            Mockito.`when`(closingSnap.exists()).thenReturn(true)
+            Mockito.`when`(closingSnap.getString("status")).thenReturn(TaskStatus.OPEN.name)
+            Mockito.`when`(targetSnap.exists()).thenReturn(false)
 
+            Mockito.`when`(transaction.get(metaDocument)).thenReturn(metaSnap)
+            Mockito.`when`(transaction.get(taskDocument)).thenReturn(closingSnap)
+            Mockito.`when`(transaction.get(targetDocument)).thenReturn(targetSnap)
+            Mockito
+                .`when`(db.runTransaction(Mockito.any<Transaction.Function<RolloverCommitResult>>()))
+                .thenAnswer { invocation ->
+                    val fn = invocation.getArgument<Transaction.Function<RolloverCommitResult>>(0)
+                    Tasks.forResult(fn.apply(transaction))
+                }
+
+            val result =
+                repository(connectivityRepository = onlineConnectivity).applyRollover(
+                    targetMonth = YearMonth.of(2026, 12),
+                    updatedClosingTasks =
+                        listOf(
+                            task.copy(
+                                status = TaskStatus.MIGRATED,
+                                resolvedAt = Instant.parse("2026-11-30T12:00:00Z"),
+                            ),
+                        ),
+                    insertedTargetTasks = listOf(targetTask),
+                    dailyReflectionDate = LocalDate.of(2026, 12, 1),
+                )
+
+            assertEquals(RolloverCommitResult.Committed, result)
             val taskUpdates =
                 captureMaps { captor ->
-                    Mockito.verify(batch, times(2)).update(Mockito.any(DocumentReference::class.java), captor.capture())
+                    Mockito
+                        .verify(transaction, times(2))
+                        .update(Mockito.any(DocumentReference::class.java), captor.capture())
                 }
             val createdTaskPayload =
                 captureMap { captor ->
-                    Mockito.verify(batch).set(Mockito.eq(targetDocument), captor.capture())
+                    Mockito.verify(transaction).set(Mockito.eq(targetDocument), captor.capture())
                 }
             assertEquals(TaskStatus.MIGRATED.name, taskUpdates[0]["status"])
             assertEquals(targetTask.title, createdTaskPayload["title"])
             assertEquals(1L, createdTaskPayload["carryoverCount"])
             assertEquals(task.id, createdTaskPayload["originTaskId"])
-            Mockito.verify(tasksCollection).document(targetTask.id)
             assertEquals("2026-12", taskUpdates[1]["activeYearMonth"])
             assertEquals("2026-12-01", taskUpdates[1]["lastDailyReflectionDate"])
             assertEquals(FieldValue.serverTimestamp(), taskUpdates[1]["updatedAt"])
-            Mockito.verify(batch).commit()
+        }
+
+    @Test
+    fun `applyRollover transaction returns TasksChanged without writing when a closing task is no longer OPEN`() =
+        runTest {
+            val onlineConnectivity =
+                object : ConnectivityRepository {
+                    override fun observeIsOffline(): Flow<Boolean> = flowOf(false)
+
+                    override fun isCurrentlyOffline(): Boolean = false
+                }
+            val transaction = Mockito.mock(Transaction::class.java)
+            val metaSnap = Mockito.mock(DocumentSnapshot::class.java)
+            val closingSnap = Mockito.mock(DocumentSnapshot::class.java)
+            Mockito.`when`(metaSnap.exists()).thenReturn(true)
+            Mockito
+                .`when`(
+                    metaSnap.toObject(
+                        FirestoreJournalMetaDto::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+                    ),
+                ).thenReturn(FirestoreJournalMetaDto(activeYearMonth = "2026-11"))
+            Mockito.`when`(closingSnap.exists()).thenReturn(true)
+            Mockito.`when`(closingSnap.getString("status")).thenReturn(TaskStatus.DONE.name)
+            Mockito.`when`(transaction.get(metaDocument)).thenReturn(metaSnap)
+            Mockito.`when`(transaction.get(taskDocument)).thenReturn(closingSnap)
+            Mockito
+                .`when`(db.runTransaction(Mockito.any<Transaction.Function<RolloverCommitResult>>()))
+                .thenAnswer { invocation ->
+                    val fn = invocation.getArgument<Transaction.Function<RolloverCommitResult>>(0)
+                    Tasks.forResult(fn.apply(transaction))
+                }
+
+            val result =
+                repository(connectivityRepository = onlineConnectivity).applyRollover(
+                    targetMonth = YearMonth.of(2026, 12),
+                    updatedClosingTasks =
+                        listOf(
+                            task.copy(
+                                status = TaskStatus.MIGRATED,
+                                resolvedAt = Instant.parse("2026-11-30T12:00:00Z"),
+                            ),
+                        ),
+                    insertedTargetTasks = emptyList(),
+                    dailyReflectionDate = LocalDate.of(2026, 12, 1),
+                )
+
+            assertEquals(RolloverCommitResult.TasksChanged, result)
+            Mockito
+                .verify(transaction, Mockito.never())
+                .update(Mockito.any(DocumentReference::class.java), Mockito.anyMap<String, Any>())
+            Mockito
+                .verify(transaction, Mockito.never())
+                .set(Mockito.any(DocumentReference::class.java), Mockito.anyMap<String, Any>())
+        }
+
+    @Test
+    fun `applyRollover transaction skips duplicate target create and skips meta write in catch-up mode`() =
+        runTest {
+            val onlineConnectivity =
+                object : ConnectivityRepository {
+                    override fun observeIsOffline(): Flow<Boolean> = flowOf(false)
+
+                    override fun isCurrentlyOffline(): Boolean = false
+                }
+            val transaction = Mockito.mock(Transaction::class.java)
+            val metaSnap = Mockito.mock(DocumentSnapshot::class.java)
+            val closingSnap = Mockito.mock(DocumentSnapshot::class.java)
+            val targetSnap = Mockito.mock(DocumentSnapshot::class.java)
+            val targetDocument = Mockito.mock(DocumentReference::class.java)
+            val targetTask =
+                task.copy(
+                    id = "deterministic-target",
+                    activeMonth = YearMonth.of(2026, 12),
+                    carryoverCount = 1,
+                    originTaskId = task.id,
+                )
+            Mockito.`when`(tasksCollection.document(targetTask.id)).thenReturn(targetDocument)
+            Mockito.`when`(metaSnap.exists()).thenReturn(true)
+            Mockito
+                .`when`(
+                    metaSnap.toObject(
+                        FirestoreJournalMetaDto::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+                    ),
+                ).thenReturn(FirestoreJournalMetaDto(activeYearMonth = "2026-12"))
+            Mockito.`when`(closingSnap.exists()).thenReturn(true)
+            Mockito.`when`(closingSnap.getString("status")).thenReturn(TaskStatus.OPEN.name)
+            Mockito.`when`(targetSnap.exists()).thenReturn(true)
+            Mockito.`when`(transaction.get(metaDocument)).thenReturn(metaSnap)
+            Mockito.`when`(transaction.get(taskDocument)).thenReturn(closingSnap)
+            Mockito.`when`(transaction.get(targetDocument)).thenReturn(targetSnap)
+            Mockito
+                .`when`(db.runTransaction(Mockito.any<Transaction.Function<RolloverCommitResult>>()))
+                .thenAnswer { invocation ->
+                    val fn = invocation.getArgument<Transaction.Function<RolloverCommitResult>>(0)
+                    Tasks.forResult(fn.apply(transaction))
+                }
+
+            val result =
+                repository(connectivityRepository = onlineConnectivity).applyRollover(
+                    targetMonth = YearMonth.of(2026, 12),
+                    updatedClosingTasks =
+                        listOf(
+                            task.copy(
+                                status = TaskStatus.MIGRATED,
+                                resolvedAt = Instant.parse("2026-12-02T12:00:00Z"),
+                            ),
+                        ),
+                    insertedTargetTasks = listOf(targetTask),
+                    dailyReflectionDate = null,
+                    advanceActiveMonth = false,
+                )
+
+            assertEquals(RolloverCommitResult.Committed, result)
+            Mockito
+                .verify(transaction, times(1))
+                .update(Mockito.eq(taskDocument), Mockito.anyMap<String, Any>())
+            Mockito
+                .verify(transaction, Mockito.never())
+                .update(Mockito.eq(metaDocument), Mockito.anyMap<String, Any>())
+            Mockito
+                .verify(transaction, Mockito.never())
+                .set(Mockito.any(DocumentReference::class.java), Mockito.anyMap<String, Any>())
         }
 
     @Test
@@ -498,26 +667,50 @@ class FirestoreTaskRepositoryTest {
         }
 
     @Test
-    fun `applyRollover ignores offline NOT_FOUND when meta existence is unknown`() =
+    fun `observeOpenTasksBeforeMonth queries OPEN tasks before cutoff and filters results`() =
         runTest {
-            val fatalErrors = mutableListOf<Throwable>()
-            val batch = Mockito.mock(WriteBatch::class.java)
-            val unavailable =
-                FirebaseFirestoreException("cache miss", FirebaseFirestoreException.Code.UNAVAILABLE)
-            val notFound =
-                FirebaseFirestoreException("missing meta", FirebaseFirestoreException.Code.NOT_FOUND)
-            Mockito.`when`(metaDocument.get(Source.CACHE)).thenReturn(Tasks.forException(unavailable))
-            Mockito.`when`(db.batch()).thenReturn(batch)
-            Mockito.`when`(batch.commit()).thenReturn(Tasks.forException(notFound))
+            val query = Mockito.mock(Query::class.java)
+            val registration = Mockito.mock(ListenerRegistration::class.java)
+            val snapshot = Mockito.mock(QuerySnapshot::class.java)
+            val openPriorDto =
+                FirestoreTaskDto(
+                    id = task.id,
+                    title = task.title,
+                    status = TaskStatus.OPEN.name,
+                    loggedDate = task.loggedDate.toString(),
+                    activeMonth = task.activeMonth.toString(),
+                    carryoverCount = 0L,
+                    sortOrder = task.sortOrder.toLong(),
+                    clientCreatedAtEpochMillis = task.createdAt.toEpochMilli(),
+                    createdAt = Timestamp(1_700_000_000L, 0),
+                    updatedAt = Timestamp(1_700_000_100L, 0),
+                )
+            Mockito.`when`(tasksCollection.whereEqualTo("status", TaskStatus.OPEN.name)).thenReturn(query)
+            Mockito.`when`(query.whereLessThan("activeMonth", "2026-12")).thenReturn(query)
+            Mockito
+                .`when`(
+                    snapshot.toObjects(
+                        FirestoreTaskDto::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+                    ),
+                ).thenReturn(listOf(openPriorDto))
+            Mockito
+                .`when`(
+                    query.addSnapshotListener(
+                        Mockito.any(java.util.concurrent.Executor::class.java),
+                        Mockito.any(MetadataChanges::class.java),
+                        Mockito.any<EventListener<QuerySnapshot>>(),
+                    ),
+                ).thenAnswer { invocation ->
+                    val listener = invocation.getArgument<EventListener<QuerySnapshot>>(2)
+                    listener.onEvent(snapshot, null)
+                    registration
+                }
 
-            repository(onFatalWriteError = { fatalErrors += it }).applyRollover(
-                targetMonth = YearMonth.of(2026, 12),
-                updatedClosingTasks = emptyList(),
-                insertedTargetTasks = emptyList(),
-                dailyReflectionDate = LocalDate.of(2026, 12, 1),
-            )
+            val emissions = repository().observeOpenTasksBeforeMonth(YearMonth.of(2026, 12)).take(1).toList()
 
-            assertTrue("Expected offline NOT_FOUND to be ignored, got: $fatalErrors", fatalErrors.isEmpty())
+            assertEquals(listOf(listOf(task)), emissions)
+            Mockito.verify(registration).remove()
         }
 
     @Test

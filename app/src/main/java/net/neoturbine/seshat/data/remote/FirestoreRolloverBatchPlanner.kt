@@ -17,15 +17,29 @@ internal sealed interface RolloverWriteOp {
 }
 
 /**
+ * Returns true when all rollover writes fit within a single Firestore transaction write budget.
+ */
+internal fun canExecuteRolloverInSingleTransaction(
+    updatedClosingTasks: List<Task>,
+    insertedTargetTasks: List<Task>,
+    includeAdvanceMeta: Boolean = true,
+    maxOpsPerBatch: Int = DEFAULT_MAX_ROLLOVER_BATCH_OPS,
+): Boolean {
+    val metaOps = if (includeAdvanceMeta) 1 else 0
+    return updatedClosingTasks.size + insertedTargetTasks.size + metaOps <= maxOpsPerBatch
+}
+
+/**
  * Plans Firestore `WriteBatch` chunks for Monthly Rollover so that every closing task
  * (`MIGRATED`) and its linked target task(s) (`originTaskId == closingTask.id`) stay in the
  * exact same batch chunk, never exceeding [maxOpsPerBatch], with [RolloverWriteOp.AdvanceMeta]
- * always committed in the final chunk.
+ * always committed in the final chunk when [includeAdvanceMeta] is true.
  */
 internal fun planRolloverBatches(
     updatedClosingTasks: List<Task>,
     insertedTargetTasks: List<Task>,
     maxOpsPerBatch: Int = DEFAULT_MAX_ROLLOVER_BATCH_OPS,
+    includeAdvanceMeta: Boolean = true,
 ): List<List<RolloverWriteOp>> {
     require(maxOpsPerBatch >= 2) { "maxOpsPerBatch must be at least 2 to hold a closing/target pair" }
 
@@ -63,7 +77,9 @@ internal fun planRolloverBatches(
             atomicUnits.add(listOf(RolloverWriteOp.CreateTargetTask(orphanTarget)))
         }
 
-    atomicUnits.add(listOf(RolloverWriteOp.AdvanceMeta))
+    if (includeAdvanceMeta) {
+        atomicUnits.add(listOf(RolloverWriteOp.AdvanceMeta))
+    }
 
     val chunks = mutableListOf<List<RolloverWriteOp>>()
     val currentChunk = mutableListOf<RolloverWriteOp>()

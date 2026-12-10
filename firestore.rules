@@ -132,11 +132,13 @@ service cloud.firestore {
                        isValidTask(incoming(), taskId) &&
                        incoming().status != 'MIGRATED';
 
-      // Single-write atomic update with terminal MIGRATED state lock and immutable creation fields
+      // Single-write atomic update with terminal MIGRATED state lock, OPEN-only migration guard,
+      // and immutable creation fields
       allow update: if isOwner(userId) &&
                        isValidId(taskId) &&
                        isValidTask(incoming(), taskId) &&
                        existing().status != 'MIGRATED' &&
+                       (incoming().status != 'MIGRATED' || existing().status == 'OPEN') &&
                        incoming().diff(existing()).affectedKeys().hasOnly([
                          'title',
                          'targetDate',

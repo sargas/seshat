@@ -1100,6 +1100,42 @@ test("Monthly rollover batch rejects atomically with zero partial writes when an
   await assertFails(terminalLockBatch.commit());
   assert.equal((await tasksCol.doc("nov-open").get()).data().status, "MIGRATED");
   assert.equal((await metaRef.get()).data().activeYearMonth, "2026-11");
+
+  // Failure 4: Transitioning DONE or CROSSED_OUT to MIGRATED is rejected (only OPEN -> MIGRATED is valid)
+  await assertSucceeds(
+    tasksCol.doc("nov-done").set(
+      validTaskPayload({
+        activeMonth: "2026-11",
+        status: "DONE",
+        resolvedAtEpochMillis: Date.now() - 500,
+      })
+    )
+  );
+  await assertSucceeds(
+    tasksCol.doc("nov-crossed").set(
+      validTaskPayload({
+        activeMonth: "2026-11",
+        status: "CROSSED_OUT",
+        resolvedAtEpochMillis: Date.now() - 500,
+      })
+    )
+  );
+  await assertFails(
+    tasksCol.doc("nov-done").update({
+      status: "MIGRATED",
+      resolvedAtEpochMillis: Date.now() - 200,
+      updatedAt: FieldValue.serverTimestamp(),
+    })
+  );
+  await assertFails(
+    tasksCol.doc("nov-crossed").update({
+      status: "MIGRATED",
+      resolvedAtEpochMillis: Date.now() - 200,
+      updatedAt: FieldValue.serverTimestamp(),
+    })
+  );
+  assert.equal((await tasksCol.doc("nov-done").get()).data().status, "DONE");
+  assert.equal((await tasksCol.doc("nov-crossed").get()).data().status, "CROSSED_OUT");
 });
 
 // --- ACCOUNT DELETION (STATE-GATED MIGRATED UNLOCK) ---

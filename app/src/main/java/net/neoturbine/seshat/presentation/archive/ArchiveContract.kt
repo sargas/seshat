@@ -23,7 +23,14 @@ data class ArchiveMonthUiState(
     val detail: ArchivedMonthDetail? = null,
     val isLoading: Boolean = true,
     val hasLoadError: Boolean = false,
-)
+) {
+    val hasOpenTasks: Boolean
+        get() =
+            detail?.let { archived ->
+                archived.monthlySpread.any { it.isOpen } ||
+                    archived.dailyLogs.any { section -> section.tasks.any { it.isOpen } }
+            } == true
+}
 
 sealed interface ArchiveMonthIntent {
     data object RetryLoad : ArchiveMonthIntent

@@ -182,4 +182,50 @@ class ArchiveMonthViewModelTest {
             advanceUntilIdle()
             assertEquals(0, repo.activeMonthDetailSubscriptions)
         }
+
+    @Test
+    fun `exposes hasOpenTasks when a closed archive month contains a late-synced OPEN task`() =
+        runTest {
+            val nov = YearMonth.of(2026, 11)
+            val dec = YearMonth.of(2026, 12)
+            val repo =
+                FakeTaskRepository(
+                    initialMonth = dec,
+                    initialTasks =
+                        listOf(
+                            Task(
+                                id = "nov-done",
+                                title = "Completed in November",
+                                status = TaskStatus.DONE,
+                                loggedDate = LocalDate.of(2026, 11, 10),
+                                activeMonth = nov,
+                                createdAt = Instant.ofEpochMilli(100L),
+                            ),
+                        ),
+                )
+            val viewModel =
+                ArchiveMonthViewModel(
+                    yearMonth = nov,
+                    taskRepository = repo,
+                    buildArchiveUseCase = BuildArchiveUseCase(),
+                )
+            backgroundScope.launch { viewModel.uiState.collect {} }
+            advanceUntilIdle()
+
+            assertFalse(viewModel.uiState.value.hasOpenTasks)
+
+            repo.createTask(
+                Task(
+                    id = "nov-late-open",
+                    title = "Late synced offline task",
+                    status = TaskStatus.OPEN,
+                    loggedDate = LocalDate.of(2026, 11, 28),
+                    activeMonth = nov,
+                    createdAt = Instant.ofEpochMilli(200L),
+                ),
+            )
+            advanceUntilIdle()
+
+            assertTrue(viewModel.uiState.value.hasOpenTasks)
+        }
 }

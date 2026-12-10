@@ -1,13 +1,20 @@
 package net.neoturbine.seshat.domain.usecase
 
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
+import net.neoturbine.seshat.domain.model.RolloverCommitResult
 import net.neoturbine.seshat.domain.model.RolloverDecision
 import net.neoturbine.seshat.domain.model.RolloverExecutionResult
+import net.neoturbine.seshat.domain.model.RolloverMode
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
+import net.neoturbine.seshat.domain.model.deterministicCarriedTaskId
+import net.neoturbine.seshat.domain.port.ConnectivityRepository
 import net.neoturbine.seshat.testutil.FakeClockProvider
 import net.neoturbine.seshat.testutil.FakeTaskRepository
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -17,6 +24,18 @@ import java.time.YearMonth
 
 class ExecuteMonthlyReflectionUseCaseTest {
     private val rolloverNow = Instant.parse("2026-12-01T14:00:00Z")
+    private val onlineConnectivity =
+        object : ConnectivityRepository {
+            override fun observeIsOffline(): Flow<Boolean> = flowOf(false)
+
+            override fun isCurrentlyOffline(): Boolean = false
+        }
+    private val offlineConnectivity =
+        object : ConnectivityRepository {
+            override fun observeIsOffline(): Flow<Boolean> = flowOf(true)
+
+            override fun isCurrentlyOffline(): Boolean = true
+        }
 
     @Test
     fun `commits all four triage decisions atomically with active month advance`() =
@@ -74,7 +93,8 @@ class ExecuteMonthlyReflectionUseCaseTest {
                     taskRepository = repo,
                     buildRolloverQueueUseCase = BuildRolloverQueueUseCase(),
                     clockProvider = FakeClockProvider(LocalDate.of(2026, 12, 1), rolloverNow),
-                    idGenerator = { "new-${nextId++}" },
+                    connectivityRepository = onlineConnectivity,
+                    idGenerator = { _, _ -> "new-${nextId++}" },
                 )
 
             val newTargetDate = LocalDate.of(2026, 12, 22)
@@ -194,7 +214,8 @@ class ExecuteMonthlyReflectionUseCaseTest {
                     taskRepository = repo,
                     buildRolloverQueueUseCase = BuildRolloverQueueUseCase(),
                     clockProvider = FakeClockProvider(LocalDate.of(2026, 12, 1), rolloverNow),
-                    idGenerator = { "carried-${nextId++}" },
+                    connectivityRepository = onlineConnectivity,
+                    idGenerator = { _, _ -> "carried-${nextId++}" },
                 )
 
             val result =
@@ -256,7 +277,8 @@ class ExecuteMonthlyReflectionUseCaseTest {
                     taskRepository = repo,
                     buildRolloverQueueUseCase = BuildRolloverQueueUseCase(),
                     clockProvider = FakeClockProvider(LocalDate.of(2026, 12, 1), rolloverNow),
-                    idGenerator = { "dec-${nextId++}" },
+                    connectivityRepository = onlineConnectivity,
+                    idGenerator = { _, _ -> "dec-${nextId++}" },
                 )
 
             useCase(
@@ -297,7 +319,8 @@ class ExecuteMonthlyReflectionUseCaseTest {
                     taskRepository = repo,
                     buildRolloverQueueUseCase = BuildRolloverQueueUseCase(),
                     clockProvider = FakeClockProvider(LocalDate.of(2026, 11, 28), rolloverNow),
-                    idGenerator = { "nov-child-1" },
+                    connectivityRepository = onlineConnectivity,
+                    idGenerator = { _, _ -> "nov-child-1" },
                 )
 
             val result =
@@ -344,7 +367,8 @@ class ExecuteMonthlyReflectionUseCaseTest {
                     taskRepository = repo,
                     buildRolloverQueueUseCase = BuildRolloverQueueUseCase(),
                     clockProvider = FakeClockProvider(LocalDate.of(2027, 1, 2), Instant.parse("2027-01-02T09:00:00Z")),
-                    idGenerator = { "jan-1" },
+                    connectivityRepository = onlineConnectivity,
+                    idGenerator = { _, _ -> "jan-1" },
                 )
 
             val result =
@@ -388,6 +412,7 @@ class ExecuteMonthlyReflectionUseCaseTest {
                     taskRepository = repo,
                     buildRolloverQueueUseCase = BuildRolloverQueueUseCase(),
                     clockProvider = FakeClockProvider(LocalDate.of(2026, 12, 1), rolloverNow),
+                    connectivityRepository = onlineConnectivity,
                 )
 
             val result =
@@ -415,6 +440,7 @@ class ExecuteMonthlyReflectionUseCaseTest {
                     taskRepository = repo,
                     buildRolloverQueueUseCase = BuildRolloverQueueUseCase(),
                     clockProvider = FakeClockProvider(LocalDate.of(2026, 11, 28), rolloverNow),
+                    connectivityRepository = onlineConnectivity,
                 )
 
             useCase(
@@ -444,6 +470,7 @@ class ExecuteMonthlyReflectionUseCaseTest {
                     taskRepository = repo,
                     buildRolloverQueueUseCase = BuildRolloverQueueUseCase(),
                     clockProvider = FakeClockProvider(LocalDate.of(2026, 12, 1), rolloverNow),
+                    connectivityRepository = onlineConnectivity,
                 )
 
             useCase(
@@ -473,6 +500,7 @@ class ExecuteMonthlyReflectionUseCaseTest {
                     taskRepository = repo,
                     buildRolloverQueueUseCase = BuildRolloverQueueUseCase(),
                     clockProvider = FakeClockProvider(LocalDate.of(2026, 12, 1), rolloverNow),
+                    connectivityRepository = onlineConnectivity,
                 )
 
             useCase(
@@ -511,6 +539,7 @@ class ExecuteMonthlyReflectionUseCaseTest {
                     taskRepository = repo,
                     buildRolloverQueueUseCase = BuildRolloverQueueUseCase(),
                     clockProvider = FakeClockProvider(LocalDate.of(2026, 12, 1), rolloverNow),
+                    connectivityRepository = onlineConnectivity,
                 )
 
             val result =
@@ -539,6 +568,7 @@ class ExecuteMonthlyReflectionUseCaseTest {
                     taskRepository = repo,
                     buildRolloverQueueUseCase = BuildRolloverQueueUseCase(),
                     clockProvider = FakeClockProvider(LocalDate.of(2026, 12, 2), rolloverNow),
+                    connectivityRepository = onlineConnectivity,
                 )
 
             val result =
@@ -552,5 +582,162 @@ class ExecuteMonthlyReflectionUseCaseTest {
             assertEquals(dec, alreadyUpToDate.activeYearMonth)
             assertEquals(0, repo.rolloverCalls)
             assertNull(repo.lastDailyReflectionDateValue)
+        }
+
+    @Test
+    fun `deterministicCarriedTaskId is stable, unique per parent-month, and fixed 36-char UUID across chains`() {
+        val dec = YearMonth.of(2026, 12)
+        val jan = YearMonth.of(2027, 1)
+
+        val first = deterministicCarriedTaskId("task-root", dec)
+        val second = deterministicCarriedTaskId("task-root", dec)
+        val nextMonth = deterministicCarriedTaskId("task-root", jan)
+        val chained = deterministicCarriedTaskId(first, jan)
+
+        assertEquals(first, second)
+        assertNotEquals(first, nextMonth)
+        assertNotEquals(first, chained)
+        assertEquals(36, first.length)
+        assertEquals(36, chained.length)
+        assertTrue(Task.isValidId(first))
+        assertTrue(Task.isValidId(chained))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `rejects rollover into a future calendar month beyond clockProvider`() =
+        runTest {
+            val nov = YearMonth.of(2026, 11)
+            val dec = YearMonth.of(2026, 12)
+            val repo = FakeTaskRepository(initialMonth = nov)
+            val useCase =
+                ExecuteMonthlyReflectionUseCase(
+                    taskRepository = repo,
+                    buildRolloverQueueUseCase = BuildRolloverQueueUseCase(),
+                    clockProvider = FakeClockProvider(LocalDate.of(2026, 11, 30), rolloverNow),
+                    connectivityRepository = onlineConnectivity,
+                )
+
+            useCase(
+                closingMonth = nov,
+                targetMonth = dec,
+                decisions = emptyMap(),
+            )
+        }
+
+    @Test
+    fun `returns Offline without mutating repository when device is offline`() =
+        runTest {
+            val nov = YearMonth.of(2026, 11)
+            val dec = YearMonth.of(2026, 12)
+            val openTask =
+                Task(
+                    id = "t-offline",
+                    title = "Offline item",
+                    status = TaskStatus.OPEN,
+                    loggedDate = LocalDate.of(2026, 11, 10),
+                    activeMonth = nov,
+                    createdAt = Instant.ofEpochMilli(100L),
+                )
+            val repo = FakeTaskRepository(initialMonth = nov, initialTasks = listOf(openTask))
+            val useCase =
+                ExecuteMonthlyReflectionUseCase(
+                    taskRepository = repo,
+                    buildRolloverQueueUseCase = BuildRolloverQueueUseCase(),
+                    clockProvider = FakeClockProvider(LocalDate.of(2026, 12, 1), rolloverNow),
+                    connectivityRepository = offlineConnectivity,
+                )
+
+            val result =
+                useCase(
+                    closingMonth = nov,
+                    targetMonth = dec,
+                    decisions = mapOf("t-offline" to RolloverDecision.CarryOver),
+                )
+
+            assertEquals(RolloverExecutionResult.Offline, result)
+            assertEquals(0, repo.rolloverCalls)
+            assertEquals(nov, repo.currentMonth)
+        }
+
+    @Test
+    fun `late-synced recovery triages prior-month open tasks without changing activeYearMonth or daily reflection`() =
+        runTest {
+            val nov = YearMonth.of(2026, 11)
+            val dec = YearMonth.of(2026, 12)
+            val lateTask =
+                Task(
+                    id = "late-1",
+                    title = "Captured offline in November",
+                    status = TaskStatus.OPEN,
+                    loggedDate = LocalDate.of(2026, 11, 29),
+                    activeMonth = nov,
+                    createdAt = Instant.ofEpochMilli(100L),
+                )
+            val repo = FakeTaskRepository(initialMonth = dec, initialTasks = listOf(lateTask))
+            repo.lastDailyReflectionDate.value = LocalDate.of(2026, 12, 1)
+            val useCase =
+                ExecuteMonthlyReflectionUseCase(
+                    taskRepository = repo,
+                    buildRolloverQueueUseCase = BuildRolloverQueueUseCase(),
+                    clockProvider = FakeClockProvider(LocalDate.of(2026, 12, 5), rolloverNow),
+                    connectivityRepository = onlineConnectivity,
+                )
+
+            val result =
+                useCase(
+                    closingMonth = dec,
+                    targetMonth = dec,
+                    decisions = mapOf("late-1" to RolloverDecision.CarryOver),
+                    mode = RolloverMode.LATE_SYNCED_RECOVERY,
+                )
+
+            val outcome = (result as RolloverExecutionResult.Completed).outcome
+            assertEquals(RolloverMode.LATE_SYNCED_RECOVERY, outcome.mode)
+            assertEquals(1, outcome.carriedOverCount)
+            assertEquals(dec, repo.currentMonth)
+            // Daily reflection date from Dec 1 stays untouched (not bumped to Dec 5).
+            assertEquals(LocalDate.of(2026, 12, 1), repo.lastDailyReflectionDateValue)
+            assertEquals(TaskStatus.MIGRATED, repo.getTaskById("late-1")!!.status)
+            val expectedCarriedId = deterministicCarriedTaskId("late-1", dec)
+            val carried = repo.getTaskById(expectedCarriedId)!!
+            assertEquals(dec, carried.activeMonth)
+            assertEquals("late-1", carried.originTaskId)
+            assertEquals(1, carried.carryoverCount)
+        }
+
+    @Test
+    fun `maps repository TasksChanged conflict to QueueOutdated with refreshed queue`() =
+        runTest {
+            val nov = YearMonth.of(2026, 11)
+            val dec = YearMonth.of(2026, 12)
+            val task =
+                Task(
+                    id = "t-conflict",
+                    title = "Concurrent edit",
+                    status = TaskStatus.OPEN,
+                    loggedDate = LocalDate.of(2026, 11, 10),
+                    activeMonth = nov,
+                    createdAt = Instant.ofEpochMilli(100L),
+                )
+            val repo = FakeTaskRepository(initialMonth = nov, initialTasks = listOf(task))
+            repo.nextRolloverCommitResult = RolloverCommitResult.TasksChanged
+            val useCase =
+                ExecuteMonthlyReflectionUseCase(
+                    taskRepository = repo,
+                    buildRolloverQueueUseCase = BuildRolloverQueueUseCase(),
+                    clockProvider = FakeClockProvider(LocalDate.of(2026, 12, 1), rolloverNow),
+                    connectivityRepository = onlineConnectivity,
+                )
+
+            val result =
+                useCase(
+                    closingMonth = nov,
+                    targetMonth = dec,
+                    decisions = mapOf("t-conflict" to RolloverDecision.CarryOver),
+                )
+
+            val outdated = result as RolloverExecutionResult.QueueOutdated
+            assertEquals(nov, outdated.closingMonth)
+            assertEquals(listOf("t-conflict"), outdated.refreshedQueue.map { it.id })
         }
 }

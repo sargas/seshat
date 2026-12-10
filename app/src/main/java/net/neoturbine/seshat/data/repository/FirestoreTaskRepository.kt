@@ -9,7 +9,6 @@ import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
-import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
@@ -22,27 +21,26 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeout
 import net.neoturbine.seshat.R
-import net.neoturbine.seshat.data.remote.DEFAULT_MAX_ROLLOVER_BATCH_OPS
 import net.neoturbine.seshat.data.remote.DocumentLookupResult
 import net.neoturbine.seshat.data.remote.FirestoreJournalMetaDto
+import net.neoturbine.seshat.data.remote.FirestoreRolloverExecutor
+import net.neoturbine.seshat.data.remote.FirestoreRolloverRequest
 import net.neoturbine.seshat.data.remote.FirestoreTaskDto
 import net.neoturbine.seshat.data.remote.MetaExistence
-import net.neoturbine.seshat.data.remote.RolloverWriteOp
 import net.neoturbine.seshat.data.remote.buildFirestoreTaskUpdateMap
 import net.neoturbine.seshat.data.remote.buildJournalMetaCreateMap
 import net.neoturbine.seshat.data.remote.buildJournalMetaUpdateMap
-import net.neoturbine.seshat.data.remote.buildRolloverCloseUpdateMap
 import net.neoturbine.seshat.data.remote.commitFirestoreWrite
 import net.neoturbine.seshat.data.remote.crashOnMainLooper
 import net.neoturbine.seshat.data.remote.findFirestoreException
 import net.neoturbine.seshat.data.remote.logFirestoreFailure
 import net.neoturbine.seshat.data.remote.lookupFirestoreDocument
-import net.neoturbine.seshat.data.remote.planRolloverBatches
 import net.neoturbine.seshat.data.remote.requireValidFirestoreDocumentId
 import net.neoturbine.seshat.data.remote.resolveMetaExistence
 import net.neoturbine.seshat.data.remote.toDomainOrNull
 import net.neoturbine.seshat.data.remote.toFirestoreCreateMap
 import net.neoturbine.seshat.domain.model.JournalMeta
+import net.neoturbine.seshat.domain.model.RolloverCommitResult
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.port.ClockProvider
@@ -234,6 +232,32 @@ class FirestoreTaskRepository(
             )
         }
 
+    override fun observeOpenTasksBeforeMonth(beforeMonth: YearMonth): Flow<List<Task>> =
+        flow {
+            val uid = requireUserId()
+            val path = "$COLLECTION_USERS/$uid/$COLLECTION_TASKS"
+            val query =
+                tasksCollection(uid)
+                    .whereEqualTo(FIELD_STATUS, TaskStatus.OPEN.name)
+                    .whereLessThan(FIELD_ACTIVE_MONTH, beforeMonth.toString())
+            emitAll(
+                query
+                    .snapshots()
+                    .map { snapshot ->
+                        snapshot
+                            .toObjects(
+                                FirestoreTaskDto::class.java,
+                                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+                            ).mapNotNull { it.toDomainOrNull() }
+                            .filter { it.status == TaskStatus.OPEN && it.activeMonth.isBefore(beforeMonth) }
+                    }.distinctUntilChanged()
+                    .catch { error ->
+                        handleFlowError(error, path, uid)
+                        throw error
+                    },
+            )
+        }
+
     override suspend fun getOpenTasksBeforeMonth(beforeMonth: YearMonth): List<Task> {
         val uid = requireUserId()
         val path = "$COLLECTION_USERS/$uid/$COLLECTION_TASKS"
@@ -242,13 +266,18 @@ class FirestoreTaskRepository(
                 tasksCollection(uid)
                     .whereEqualTo(FIELD_STATUS, TaskStatus.OPEN.name)
                     .whereLessThan(FIELD_ACTIVE_MONTH, beforeMonth.toString())
-            val snapshot = getQuerySnapshot(query)
+            val snapshot =
+                if (connectivityRepository.isCurrentlyOffline()) {
+                    query.get(Source.CACHE).await()
+                } else {
+                    query.get(Source.SERVER).await()
+                }
             snapshot
                 .toObjects(
                     FirestoreTaskDto::class.java,
                     DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
                 ).mapNotNull { it.toDomainOrNull() }
-                .filter { it.status == TaskStatus.OPEN }
+                .filter { it.status == TaskStatus.OPEN && it.activeMonth.isBefore(beforeMonth) }
         }
     }
 
@@ -350,71 +379,46 @@ class FirestoreTaskRepository(
         targetMonth: YearMonth,
         updatedClosingTasks: List<Task>,
         insertedTargetTasks: List<Task>,
-        dailyReflectionDate: LocalDate,
-    ) = runFirestoreWrite(
-        initialPath = fallbackMetaPath(),
-    ) { setPath ->
-        val uid = requireUserId()
-        val tasksCol = tasksCollection(uid)
-        val metaRef = metaDocRef(uid)
-        val path = metaRef.path
-        setPath(path)
-        val metaExistence = checkMetaExistence(metaRef)
-
-        val plannedBatches =
-            planRolloverBatches(
-                updatedClosingTasks = updatedClosingTasks,
-                insertedTargetTasks = insertedTargetTasks,
-                maxOpsPerBatch = DEFAULT_MAX_ROLLOVER_BATCH_OPS,
-            )
-
-        plannedBatches.forEach { chunk ->
-            val batch = db.batch()
-            chunk.forEach { op ->
-                when (op) {
-                    is RolloverWriteOp.CloseTask -> {
-                        val ref = tasksCol.document(op.task.id)
-                        batch.update(ref, buildRolloverCloseUpdateMap(op.task))
-                    }
-
-                    is RolloverWriteOp.CreateTargetTask -> {
-                        val ref = tasksCol.document(op.task.id)
-                        batch.set(ref, op.task.toFirestoreCreateMap())
-                    }
-
-                    RolloverWriteOp.AdvanceMeta -> {
-                        if (metaExistence == MetaExistence.CONFIRMED_ABSENT) {
-                            batch.set(
-                                metaRef,
-                                buildJournalMetaCreateMap(
-                                    activeYearMonth = targetMonth,
-                                    lastDailyReflectionDate = dailyReflectionDate,
-                                ),
-                            )
-                        } else {
-                            batch.update(
-                                metaRef,
-                                buildJournalMetaUpdateMap(
-                                    activeYearMonth = targetMonth,
-                                    updateLastDailyReflectionDate = true,
-                                    lastDailyReflectionDate = dailyReflectionDate,
-                                ),
-                            )
-                        }
-                    }
-                }
-            }
-            val hasAdvanceMeta = chunk.any { it is RolloverWriteOp.AdvanceMeta }
-            commitWrite(
-                task = batch.commit(),
-                path = path,
-                uid = uid,
-                ignoreNotFound = hasAdvanceMeta && metaExistence == MetaExistence.UNKNOWN,
-            )
+        dailyReflectionDate: LocalDate?,
+        advanceActiveMonth: Boolean,
+    ): RolloverCommitResult {
+        if (connectivityRepository.isCurrentlyOffline()) {
+            return RolloverCommitResult.Offline
         }
-        if (metaExistence != MetaExistence.UNKNOWN) {
-            metaDocKnownToExist = true
+        var result: RolloverCommitResult = RolloverCommitResult.Committed
+        runFirestoreWrite(
+            initialPath = fallbackMetaPath(),
+        ) { setPath ->
+            val uid = requireUserId()
+            val metaRef = metaDocRef(uid)
+            val path = metaRef.path
+            setPath(path)
+
+            val request =
+                FirestoreRolloverRequest(
+                    uid = uid,
+                    metaRef = metaRef,
+                    tasksCol = tasksCollection(uid),
+                    path = path,
+                    targetMonth = targetMonth,
+                    updatedClosingTasks = updatedClosingTasks,
+                    insertedTargetTasks = insertedTargetTasks,
+                    dailyReflectionDate = dailyReflectionDate,
+                    advanceActiveMonth = advanceActiveMonth,
+                )
+
+            result =
+                FirestoreRolloverExecutor.execute(
+                    db = db,
+                    request = request,
+                    checkMetaExistence = ::checkMetaExistence,
+                    commitBatchWrite = { task, ignoreNotFound ->
+                        commitWrite(task = task, path = path, uid = uid, ignoreNotFound = ignoreNotFound)
+                    },
+                    onMetaConfirmedExisting = { metaDocKnownToExist = true },
+                )
         }
+        return result
     }
 
     override fun observeClosedMonthsTasks(beforeMonth: YearMonth): Flow<List<Task>> =
@@ -627,13 +631,6 @@ class FirestoreTaskRepository(
         when (val lookup = lookupDocumentSnapshot(docRef)) {
             is DocumentLookupResult.Found -> lookup.value
             DocumentLookupResult.ConfirmedMissing, DocumentLookupResult.CacheMissUnavailable -> null
-        }
-
-    private suspend fun getQuerySnapshot(query: Query) =
-        if (connectivityRepository.isCurrentlyOffline()) {
-            query.get(Source.CACHE).await()
-        } else {
-            query.get(Source.DEFAULT).await()
         }
 
     private suspend fun commitWrite(

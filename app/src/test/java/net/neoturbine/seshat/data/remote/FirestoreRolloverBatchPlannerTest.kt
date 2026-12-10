@@ -3,6 +3,7 @@ package net.neoturbine.seshat.data.remote
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
@@ -97,6 +98,34 @@ class FirestoreRolloverBatchPlannerTest {
         assertEquals(
             listOf(RolloverWriteOp.CreateTargetTask(orphan), RolloverWriteOp.AdvanceMeta),
             batches.single(),
+        )
+    }
+
+    @Test
+    fun `late-synced recovery plan omits AdvanceMeta when includeAdvanceMeta is false`() {
+        val close = closingTask("late-close", TaskStatus.MIGRATED)
+        val target = targetTask("late-target", originTaskId = "late-close")
+
+        val batches =
+            planRolloverBatches(
+                updatedClosingTasks = listOf(close),
+                insertedTargetTasks = listOf(target),
+                includeAdvanceMeta = false,
+            )
+
+        assertEquals(1, batches.size)
+        assertEquals(
+            listOf(RolloverWriteOp.CloseTask(close), RolloverWriteOp.CreateTargetTask(target)),
+            batches.single(),
+        )
+        assertTrue(canExecuteRolloverInSingleTransaction(listOf(close), listOf(target), includeAdvanceMeta = false))
+        assertFalse(
+            canExecuteRolloverInSingleTransaction(
+                updatedClosingTasks = (1..225).map { closingTask("c-$it", TaskStatus.MIGRATED) },
+                insertedTargetTasks = (1..225).map { targetTask("t-$it", originTaskId = "c-$it") },
+                includeAdvanceMeta = true,
+                maxOpsPerBatch = 450,
+            ),
         )
     }
 

@@ -254,6 +254,7 @@ class SeshatContainer internal constructor(
                 taskRepository = taskRepository,
                 buildRolloverQueueUseCase = buildRolloverQueueUseCase,
                 clockProvider = clockProvider,
+                connectivityRepository = connectivityRepository,
             )
         }
 
@@ -276,6 +277,7 @@ class SeshatContainer internal constructor(
                         buildRolloverQueueUseCase = buildRolloverQueueUseCase,
                         executeMonthlyReflectionUseCase = executeMonthlyReflectionUseCase,
                         clockProvider = clockProvider,
+                        connectivityRepository = connectivityRepository,
                         rolloverDraftRepository = rolloverDraftRepository,
                     )
                 }

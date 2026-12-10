@@ -1,5 +1,10 @@
 package net.neoturbine.seshat.presentation.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -25,6 +30,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import net.neoturbine.seshat.R
 import net.neoturbine.seshat.domain.model.ArchivedMonthDetail
+import net.neoturbine.seshat.presentation.components.ArchiveOpenTasksBanner
 import net.neoturbine.seshat.presentation.components.ArchiveTaskRow
 import net.neoturbine.seshat.presentation.components.DailyLogDateHeader
 import net.neoturbine.seshat.presentation.components.EditorialTopBar
@@ -43,6 +49,8 @@ fun ArchiveMonthScreen(
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
     hasLoadError: Boolean = false,
+    hasOpenTasks: Boolean = false,
+    onReviewOpenTasks: () -> Unit = {},
     onRetry: () -> Unit = {},
 ) {
     val locale = LocalLocale.current.platformLocale
@@ -56,6 +64,16 @@ fun ArchiveMonthScreen(
                 .testTag("archive_month_screen"),
     ) {
         ArchiveMonthTopBar(monthTitle = monthTitle, onNavigateBack = onNavigateBack)
+        AnimatedVisibility(
+            visible = !isLoading && !hasLoadError && hasOpenTasks,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut(),
+        ) {
+            ArchiveOpenTasksBanner(
+                onReview = onReviewOpenTasks,
+                modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp),
+            )
+        }
         ArchiveMonthBody(
             monthTitle = monthTitle,
             detail = matchingDetail,

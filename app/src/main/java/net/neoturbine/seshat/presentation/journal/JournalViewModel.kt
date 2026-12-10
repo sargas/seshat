@@ -128,14 +128,19 @@ class JournalViewModel(
                         .map { it.activeYearMonth }
                         .distinctUntilChanged()
                         .flatMapLatest { activeMonth ->
-                            taskRepository
-                                .observeActiveMonthTasks(activeMonth)
-                                .onEach { tasks -> activeTasksById.value = tasks.associateBy { it.id } }
-                                .map { tasks -> activeMonth to tasks }
-                        }.map { (activeMonth, tasks) ->
+                            combine(
+                                taskRepository
+                                    .observeActiveMonthTasks(activeMonth)
+                                    .onEach { tasks -> activeTasksById.value = tasks.associateBy { it.id } },
+                                taskRepository.observeOpenTasksBeforeMonth(activeMonth),
+                            ) { activeTasks, priorOpenTasks ->
+                                Triple(activeMonth, activeTasks, priorOpenTasks)
+                            }
+                        }.map { (activeMonth, tasks, priorOpenTasks) ->
                             BuiltFeeds(
                                 activeMonth = activeMonth,
                                 tasks = tasks,
+                                priorOpenTasks = priorOpenTasks,
                                 feed =
                                     buildMonthFeedUseCase(
                                         activeMonth = activeMonth,
@@ -172,25 +177,44 @@ class JournalViewModel(
                     val currentMonth = YearMonth.from(today)
                     val pendingTarget =
                         if (currentMonth.isAfter(builtFeeds.activeMonth) &&
-                            builtFeeds.feed.hasEntriesOutsideDate(today)
+                            (builtFeeds.feed.hasEntriesOutsideDate(today) || builtFeeds.priorOpenTasks.isNotEmpty())
                         ) {
                             currentMonth
                         } else {
                             null
                         }
+                    val hasLateSyncedPriorOpenTasks =
+                        pendingTarget == null && builtFeeds.priorOpenTasks.isNotEmpty()
                     val hasDraftInProgress =
-                        pendingTarget != null &&
-                            !metaAndDraft.rolloverDraft.isEmpty &&
-                            builtFeeds.tasks.any { task ->
-                                task.activeMonth.isBefore(pendingTarget) &&
-                                    task.status == TaskStatus.OPEN &&
-                                    task.id in metaAndDraft.rolloverDraft.entries
+                        !metaAndDraft.rolloverDraft.isEmpty &&
+                            when {
+                                pendingTarget != null -> {
+                                    builtFeeds.tasks.any { task ->
+                                        task.activeMonth.isBefore(pendingTarget) &&
+                                            task.status == TaskStatus.OPEN &&
+                                            task.id in metaAndDraft.rolloverDraft.entries
+                                    } ||
+                                        builtFeeds.priorOpenTasks.any { task ->
+                                            task.id in metaAndDraft.rolloverDraft.entries
+                                        }
+                                }
+
+                                hasLateSyncedPriorOpenTasks -> {
+                                    builtFeeds.priorOpenTasks.any { task ->
+                                        task.id in metaAndDraft.rolloverDraft.entries
+                                    }
+                                }
+
+                                else -> {
+                                    false
+                                }
                             }
 
                     JournalUiState(
                         activeYearMonth = builtFeeds.activeMonth,
                         today = today,
                         pendingRolloverTarget = pendingTarget,
+                        hasLateSyncedPriorOpenTasks = hasLateSyncedPriorOpenTasks,
                         hasRolloverDraftInProgress = hasDraftInProgress,
                         lastDailyReflectionDate = metaAndDraft.lastDailyReflectionDate,
                         feed = builtFeeds.feed,
@@ -286,7 +310,12 @@ class JournalViewModel(
 
             is JournalIntent.NotifyRolloverCompleted -> {
                 viewModelScope.launch {
-                    _effects.send(JournalEffect.ShowRolloverCompletedSnackbar(intent.targetMonth))
+                    _effects.send(
+                        JournalEffect.ShowRolloverCompletedSnackbar(
+                            targetMonth = intent.targetMonth,
+                            mode = intent.mode,
+                        ),
+                    )
                 }
             }
         }
@@ -619,6 +648,7 @@ class JournalViewModel(
     private data class BuiltFeeds(
         val activeMonth: YearMonth,
         val tasks: List<Task>,
+        val priorOpenTasks: List<Task>,
         val feed: MonthFeed,
         val reflectionFeed: MonthFeed,
     )

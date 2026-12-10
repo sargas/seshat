@@ -2,6 +2,7 @@ package net.neoturbine.seshat.presentation.journal
 
 import androidx.compose.runtime.Immutable
 import net.neoturbine.seshat.domain.model.MonthFeed
+import net.neoturbine.seshat.domain.model.RolloverMode
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import java.time.Instant
@@ -20,6 +21,7 @@ data class JournalUiState(
     val activeYearMonth: YearMonth,
     val today: LocalDate,
     val pendingRolloverTarget: YearMonth? = null,
+    val hasLateSyncedPriorOpenTasks: Boolean = false,
     val hasRolloverDraftInProgress: Boolean = false,
     val lastDailyReflectionDate: LocalDate? = null,
     val feed: MonthFeed,
@@ -33,8 +35,8 @@ data class JournalUiState(
 
     /**
      * True when today's Daily Reflection can be prompted and marked read:
-     * - Suppressed while loading or when a Monthly Reflection rollover is pending
-     *   (Monthly Reflection takes precedence and covers that day's reflection).
+     * - Suppressed while loading, when a Monthly Reflection rollover is pending, or when
+     *   unreviewed items from an earlier month need attention.
      * - Suppressed when the active month has no entries logged outside [today]
      *   (e.g., an empty journal or a new user who has only captured tasks today).
      * - Identical whether 1 day or many days have elapsed since [lastDailyReflectionDate].
@@ -44,6 +46,7 @@ data class JournalUiState(
             !isLoading &&
                 !hasLoadError &&
                 !hasPendingRollover &&
+                !hasLateSyncedPriorOpenTasks &&
                 reflectionFeed.hasEntriesOutsideDate(today) &&
                 (lastDailyReflectionDate == null || lastDailyReflectionDate.isBefore(today))
 }
@@ -93,6 +96,7 @@ sealed interface JournalIntent {
 
     data class NotifyRolloverCompleted(
         val targetMonth: YearMonth,
+        val mode: RolloverMode = RolloverMode.MONTHLY_ADVANCE,
     ) : JournalIntent
 }
 
@@ -134,6 +138,7 @@ sealed interface JournalEffect {
 
     data class ShowRolloverCompletedSnackbar(
         val targetMonth: YearMonth,
+        val mode: RolloverMode = RolloverMode.MONTHLY_ADVANCE,
     ) : JournalEffect
 
     data object ShowStorageError : JournalEffect

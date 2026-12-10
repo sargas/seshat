@@ -43,6 +43,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.neoturbine.seshat.R
+import net.neoturbine.seshat.domain.model.RolloverMode
 import net.neoturbine.seshat.presentation.archive.ArchiveIntent
 import net.neoturbine.seshat.presentation.archive.ArchiveMonthIntent
 import net.neoturbine.seshat.presentation.archive.ArchiveMonthViewModel
@@ -163,12 +164,21 @@ internal fun JournalEffectsHost(
                                 }
 
                                 is JournalEffect.ShowRolloverCompletedSnackbar -> {
+                                    val message =
+                                        when (effect.mode) {
+                                            RolloverMode.MONTHLY_ADVANCE -> {
+                                                currentResources.getString(
+                                                    R.string.snackbar_rollover_completed,
+                                                    formatMonthHeader(effect.targetMonth, currentLocale),
+                                                )
+                                            }
+
+                                            RolloverMode.LATE_SYNCED_RECOVERY -> {
+                                                currentResources.getString(R.string.snackbar_late_synced_reviewed)
+                                            }
+                                        }
                                     snackbarHostState.showSnackbar(
-                                        message =
-                                            currentResources.getString(
-                                                R.string.snackbar_rollover_completed,
-                                                formatMonthHeader(effect.targetMonth, currentLocale),
-                                            ),
+                                        message = message,
                                         duration = SnackbarDuration.Short,
                                     )
                                 }
@@ -408,7 +418,12 @@ private fun MonthlyReflectionDestination(
                     when (effect) {
                         is MonthlyReflectionEffect.RolloverCompleted -> {
                             navController.popBackStack<SeshatRoute.MonthlyReflection>(inclusive = true)
-                            onJournalIntent(JournalIntent.NotifyRolloverCompleted(effect.targetMonth))
+                            onJournalIntent(
+                                JournalIntent.NotifyRolloverCompleted(
+                                    targetMonth = effect.targetMonth,
+                                    mode = effect.mode,
+                                ),
+                            )
                         }
                     }
                 }
@@ -448,6 +463,8 @@ private fun ArchiveMonthDestination(
         detail = monthState.detail,
         isLoading = monthState.isLoading,
         hasLoadError = monthState.hasLoadError,
+        hasOpenTasks = monthState.hasOpenTasks,
+        onReviewOpenTasks = navigationActions.navigateToRollover,
         onRetry = { archiveMonthViewModel.onIntent(ArchiveMonthIntent.RetryLoad) },
         onNavigateBack = navigationActions.navigateBack,
     )

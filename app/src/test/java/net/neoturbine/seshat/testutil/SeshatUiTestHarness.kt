@@ -158,13 +158,15 @@ class SeshatUiTestHarness(
                         taskRepository = taskRepository,
                         buildRolloverQueueUseCase = queueUseCase,
                         clockProvider = clock,
-                        idGenerator = { "carried-${nextCarryoverNumber++}" },
+                        connectivityRepository = connectivityRepository,
+                        idGenerator = { _, _ -> "carried-${nextCarryoverNumber++}" },
                     )
                 MonthlyReflectionViewModel(
                     taskRepository = taskRepository,
                     buildRolloverQueueUseCase = queueUseCase,
                     executeMonthlyReflectionUseCase = executeUseCase,
                     clockProvider = clock,
+                    connectivityRepository = connectivityRepository,
                     rolloverDraftRepository = rolloverDraftRepository,
                 )
             }

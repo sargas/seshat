@@ -2,6 +2,7 @@ package net.neoturbine.seshat.domain.port
 
 import kotlinx.coroutines.flow.Flow
 import net.neoturbine.seshat.domain.model.JournalMeta
+import net.neoturbine.seshat.domain.model.RolloverCommitResult
 import net.neoturbine.seshat.domain.model.Task
 import java.time.LocalDate
 import java.time.YearMonth
@@ -26,6 +27,12 @@ interface TaskRepository {
      * (`activeMonth >= activeMonth`), keeping pre-rollover captures immediately visible.
      */
     fun observeActiveMonthTasks(activeMonth: YearMonth): Flow<List<Task>>
+
+    /**
+     * Observes all OPEN tasks from months strictly before [beforeMonth] so late-synced tasks
+     * from previously offline devices surface immediately after a rollover has already completed.
+     */
+    fun observeOpenTasksBeforeMonth(beforeMonth: YearMonth): Flow<List<Task>>
 
     /**
      * Returns all OPEN tasks from months strictly before [beforeMonth] for Monthly Reflection triage.
@@ -55,16 +62,17 @@ interface TaskRepository {
     suspend fun deleteTask(id: String)
 
     /**
-     * Atomically applies Monthly Reflection closing updates, carried-over target tasks, advances
-     * the persisted active rolling month to [targetMonth], and records [dailyReflectionDate] as
-     * covered in a single transaction.
+     * Atomically applies Monthly Reflection closing updates and carried-over target tasks.
+     * When [advanceActiveMonth] is true, also advances `activeYearMonth` to [targetMonth] and
+     * records [dailyReflectionDate] as covered in the same transaction.
      */
     suspend fun applyRollover(
         targetMonth: YearMonth,
         updatedClosingTasks: List<Task>,
         insertedTargetTasks: List<Task>,
-        dailyReflectionDate: LocalDate,
-    )
+        dailyReflectionDate: LocalDate?,
+        advanceActiveMonth: Boolean = true,
+    ): RolloverCommitResult
 
     fun observeClosedMonthsTasks(beforeMonth: YearMonth): Flow<List<Task>>
 

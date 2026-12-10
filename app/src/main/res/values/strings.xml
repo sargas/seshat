@@ -33,6 +33,7 @@
     <string name="loading_archive_cd">Loading past months</string>
     <string name="loading_archive_month_cd">Loading %1$s</string>
     <string name="rollover_committing_cd">Completing %1$s rollover</string>
+    <string name="rollover_recovery_committing_cd">Finishing review of earlier items</string>
     <string name="action_edit">Edit</string>
     <string name="action_cross_out">Cross out</string>
     <string name="action_restore">Restore to open</string>
@@ -83,6 +84,14 @@
     <string name="rollover_banner_cd">%1$s is here. Start Rollover.</string>
     <string name="rollover_banner_continue_cd">%1$s is here. Continue Rollover.</string>
 
+    <!-- Late-Synced Prior-Month Recovery Banners (Guilt-Free: no counts) -->
+    <string name="late_synced_banner_title">Unreviewed items from an earlier month</string>
+    <string name="late_synced_banner_action">Review</string>
+    <string name="late_synced_banner_cd">Unreviewed items from an earlier month. Review.</string>
+    <string name="late_synced_banner_continue_cd">Unreviewed items from an earlier month. Continue review.</string>
+    <string name="archive_open_tasks_banner_title">Some items from this month are still open</string>
+    <string name="archive_open_tasks_banner_cd">Some items from this month are still open. Review.</string>
+
     <!-- Daily Reflection Prompt & Completion (Guilt-Free: identical across any gap of days) -->
     <string name="daily_reflection_banner_title">Time for your daily reflection</string>
     <string name="daily_reflection_banner_action">Reflect</string>
@@ -93,6 +102,7 @@
 
     <!-- Monthly Reflection (Rollover Gate) -->
     <string name="rollover_subtitle">Monthly Reflection</string>
+    <string name="rollover_recovery_subtitle">Earlier Items</string>
     <string name="rollover_back_cd">Navigate back</string>
     <string name="rollover_nudge">Carry forward as-is, edit into a smaller next step, or drop (cross out)?</string>
     <string name="rollover_logged_date">Logged %1$s</string>
@@ -110,6 +120,9 @@
     <string name="rollover_edit_error_blank">Enter a task title to carry forward</string>
     <string name="rollover_edit_target_date_label">Target date (optional)</string>
     <string name="rollover_commit_button">Complete %1$s Rollover</string>
+    <string name="rollover_recovery_commit_button">Finish Review</string>
+    <string name="rollover_offline_notice">You\'re offline. Your choices are saved — reconnect to complete %1$s rollover.</string>
+    <string name="rollover_recovery_offline_notice">You\'re offline. Your choices are saved — reconnect to finish reviewing.</string>
     <string name="rollover_all_clear_title">All clear — ready for %1$s</string>
     <string name="rollover_all_clear_body">There are no open tasks to triage. Start your new month whenever you are ready.</string>
     <string name="rollover_not_needed_title">Up to date</string>
@@ -119,6 +132,7 @@
     <string name="rollover_error_commit">Could not complete rollover. Nothing was changed — please try again.</string>
     <string name="rollover_notice_queue_refreshed">New tasks synced from another device. Review them before completing rollover.</string>
     <string name="snackbar_rollover_completed">Rolled over into %1$s</string>
+    <string name="snackbar_late_synced_reviewed">Earlier items reviewed</string>
 
     <!-- Past Months Archive -->
     <string name="archive_title">Past Months</string>

@@ -37,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import net.neoturbine.seshat.R
+import net.neoturbine.seshat.domain.model.RolloverMode
 import net.neoturbine.seshat.presentation.rollover.RolloverSyncNotice
 
 /**
@@ -52,6 +53,8 @@ fun RolloverCommitBar(
     onDismissError: () -> Unit,
     onCommit: () -> Unit,
     modifier: Modifier = Modifier,
+    isOffline: Boolean = false,
+    mode: RolloverMode = RolloverMode.MONTHLY_ADVANCE,
     syncNotice: RolloverSyncNotice? = null,
     onDismissSyncNotice: () -> Unit = {},
 ) {
@@ -74,15 +77,62 @@ fun RolloverCommitBar(
                         .padding(horizontal = 20.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                OfflineRolloverNoticeBanner(
+                    visible = isOffline,
+                    mode = mode,
+                    targetMonthName = targetMonthName,
+                )
                 SyncNoticeBanner(visible = syncNotice != null, onDismiss = onDismissSyncNotice)
                 if (hasCommitError) CommitErrorBanner(onDismiss = onDismissError)
                 CommitRolloverButton(
                     canCommit = canCommit,
                     isCommitting = isCommitting,
+                    mode = mode,
                     targetMonthName = targetMonthName,
                     onCommit = onCommit,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun OfflineRolloverNoticeBanner(
+    visible: Boolean,
+    mode: RolloverMode,
+    targetMonthName: String,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    AnimatedVisibility(
+        visible = visible,
+        enter = expandVertically() + fadeIn(),
+        exit = shrinkVertically() + fadeOut(),
+    ) {
+        val noticeText =
+            when (mode) {
+                RolloverMode.MONTHLY_ADVANCE -> {
+                    stringResource(R.string.rollover_offline_notice, targetMonthName)
+                }
+
+                RolloverMode.LATE_SYNCED_RECOVERY -> {
+                    stringResource(R.string.rollover_recovery_offline_notice)
+                }
+            }
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = colorScheme.secondaryContainer,
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .semantics { liveRegion = LiveRegionMode.Polite }
+                    .testTag("rollover_offline_notice_banner"),
+        ) {
+            Text(
+                text = noticeText,
+                style = MaterialTheme.typography.bodySmall,
+                color = colorScheme.onSecondaryContainer,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            )
         }
     }
 }
@@ -179,11 +229,21 @@ private fun StatusBanner(
 private fun CommitRolloverButton(
     canCommit: Boolean,
     isCommitting: Boolean,
+    mode: RolloverMode,
     targetMonthName: String,
     onCommit: () -> Unit,
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val committingCd = stringResource(R.string.rollover_committing_cd, targetMonthName)
+    val committingCd =
+        when (mode) {
+            RolloverMode.MONTHLY_ADVANCE -> stringResource(R.string.rollover_committing_cd, targetMonthName)
+            RolloverMode.LATE_SYNCED_RECOVERY -> stringResource(R.string.rollover_recovery_committing_cd)
+        }
+    val buttonLabel =
+        when (mode) {
+            RolloverMode.MONTHLY_ADVANCE -> stringResource(R.string.rollover_commit_button, targetMonthName)
+            RolloverMode.LATE_SYNCED_RECOVERY -> stringResource(R.string.rollover_recovery_commit_button)
+        }
     Button(
         onClick = onCommit,
         enabled = canCommit,
@@ -206,7 +266,7 @@ private fun CommitRolloverButton(
             )
         } else {
             Text(
-                text = stringResource(R.string.rollover_commit_button, targetMonthName),
+                text = buttonLabel,
                 textAlign = TextAlign.Center,
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
             )

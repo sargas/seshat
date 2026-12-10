@@ -547,10 +547,29 @@ class SeshatScreenshotFlowRobolectricTest {
                     "while keeping all saved choices intact and surfacing a calm notice above Commit.",
         )
 
-        // Decide the newly synced task (cross out so November carryovers stay unchanged) and commit
+        // Decide the newly synced task (cross out so November carryovers stay unchanged)
         composeTestRule.onNodeWithTag("rollover_choice_cross_task-late-sync").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("rollover_commit_button").assertIsEnabled()
+
+        // Capture calm offline notice on Monthly Reflection when disconnected before commit
+        harness.isOffline.value = true
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("rollover_offline_notice_banner").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("rollover_commit_button").assertIsNotEnabled()
+        snap(
+            section = sectionFirstRollover,
+            stepKey = "monthly_reflection_offline_notice",
+            title = "Monthly Reflection — Calm Offline Notice",
+            description =
+                "While offline, triage choices stay saved locally and the commit CTA disables calmly " +
+                    "until connectivity returns.",
+        )
+        harness.isOffline.value = false
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("rollover_offline_notice_banner").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("rollover_commit_button").assertIsEnabled()
+
         composeTestRule.onNodeWithTag("rollover_commit_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("feed_month_header").assertTextContains("November 2026")
@@ -564,6 +583,70 @@ class SeshatScreenshotFlowRobolectricTest {
                     "and completion snackbar.",
         )
         dismissTransientSnackbars()
+
+        // Simulate a previously offline device syncing an October OPEN task AFTER November rollover completed
+        val lateSyncedAfterRollover =
+            Task(
+                id = "task-oct-late-after-rollover",
+                title = "Return library book",
+                status = TaskStatus.OPEN,
+                loggedDate = LocalDate.of(2026, 10, 29),
+                activeMonth = YearMonth.of(2026, 10),
+                createdAt = Instant.parse("2026-10-29T18:00:00Z"),
+            )
+        harness.store.value = harness.store.value + (lateSyncedAfterRollover.id to lateSyncedAfterRollover)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("late_synced_banner").assertIsDisplayed()
+        snap(
+            section = sectionFirstRollover,
+            stepKey = "feed_late_synced_banner",
+            title = "Feed — Unreviewed Earlier-Month Items Banner",
+            description =
+                "When an offline device syncs a prior-month open task after rollover has already advanced, " +
+                    "a calm count-free banner invites review without guilt.",
+        )
+
+        // Open Past Months Archive -> October 2026 to verify the matching quiet recovery banner
+        composeTestRule.onNodeWithTag("header_overflow_menu_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("menu_past_months_archive").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("archive_month_card_2026-10").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("archive_open_tasks_banner").assertIsDisplayed()
+        snap(
+            section = sectionFirstRollover,
+            stepKey = "archive_month_open_tasks_banner",
+            title = "Archive Month — Still-Open Items Banner",
+            description =
+                "Opening a closed archive month that contains a late-synced open item shows a quiet " +
+                    "top banner linking directly to the catch-up review flow.",
+        )
+
+        // Tap Review from Archive -> opens catch-up review mode ("Earlier Items" / "Finish Review")
+        composeTestRule.onNodeWithTag("archive_open_tasks_banner").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("monthly_reflection_screen").assertIsDisplayed()
+        snap(
+            section = sectionFirstRollover,
+            stepKey = "monthly_reflection_late_synced_recovery",
+            title = "Monthly Reflection — Earlier Items Catch-Up Review",
+            description =
+                "Reuses the calm triage checklist in catch-up mode ('Finish Review') without advancing " +
+                    "the active month or overwriting daily reflection.",
+        )
+        composeTestRule.onNodeWithTag("rollover_choice_cross_task-oct-late-after-rollover").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("rollover_commit_button").performClick()
+        composeTestRule.waitForIdle()
+        // Returns to October archive with banner gone, then navigate back to Feed for Journey 5
+        composeTestRule.onNodeWithTag("archive_open_tasks_banner").assertDoesNotExist()
+        dismissTransientSnackbars()
+        composeTestRule.onNodeWithTag("archive_detail_back_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("archive_back_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("feed_screen").assertIsDisplayed()
 
         // =====================================================================
         // Journey 5: Multi-Month Time Jump Skipping December (Nov 10 -> Jan 5, 2027)

@@ -1299,6 +1299,67 @@ class JournalViewModelTest {
         assertEquals("Unexpected invariant violation", thrown.message)
     }
 
+    @Test
+    fun `late-synced prior-month open task surfaces recovery flag and suppresses daily reflection`() =
+        runTest {
+            val oct = YearMonth.of(2026, 10)
+            val nov = YearMonth.of(2026, 11)
+            val repo =
+                FakeTaskRepository(
+                    initialMonth = nov,
+                    initialTasks =
+                        listOf(
+                            Task(
+                                id = "nov-yesterday",
+                                title = "November yesterday task",
+                                status = TaskStatus.OPEN,
+                                loggedDate = LocalDate.of(2026, 11, 20),
+                                activeMonth = nov,
+                                createdAt = Instant.ofEpochMilli(100L),
+                            ),
+                        ),
+                )
+            val draftRepo = FakeRolloverDraftRepository()
+            val vm =
+                createViewModel(
+                    taskRepository = repo,
+                    rolloverDraftRepository = draftRepo,
+                )
+            backgroundScope.launch { vm.uiState.collect {} }
+            advanceUntilIdle()
+
+            assertFalse(vm.uiState.value.hasLateSyncedPriorOpenTasks)
+            assertTrue(vm.uiState.value.isDailyReflectionPending)
+
+            // Offline device reconnects and syncs an October OPEN task after November rollover finished
+            repo.createTask(
+                Task(
+                    id = "oct-late",
+                    title = "Late synced October task",
+                    status = TaskStatus.OPEN,
+                    loggedDate = LocalDate.of(2026, 10, 28),
+                    activeMonth = oct,
+                    createdAt = Instant.ofEpochMilli(200L),
+                ),
+            )
+            advanceUntilIdle()
+
+            assertNull(vm.uiState.value.pendingRolloverTarget)
+            assertTrue(vm.uiState.value.hasLateSyncedPriorOpenTasks)
+            assertFalse(vm.uiState.value.isDailyReflectionPending)
+            assertFalse(vm.uiState.value.hasRolloverDraftInProgress)
+
+            // Saving a catch-up draft flips hasRolloverDraftInProgress to true
+            draftRepo.saveDraft(
+                RolloverDraft(
+                    mapOf("oct-late" to RolloverDraftEntry(RolloverDraftChoice.CARRY_OVER)),
+                ),
+            )
+            advanceUntilIdle()
+
+            assertTrue(vm.uiState.value.hasRolloverDraftInProgress)
+        }
+
     private class FakeConnectivityRepository(
         private val offlineFlow: MutableStateFlow<Boolean> = MutableStateFlow(false),
     ) : ConnectivityRepository {
