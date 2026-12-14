@@ -26,8 +26,8 @@ kotlinxCoroutinesPlayServices = "1.11.0"
 kotlinxSerialization = "1.13.0"
 spotless = "8.12.0"
 ktlint = "1.8.0"
-detekt = "2.0.0-alpha.7"
-composeRulesDetekt = "0.6.10"
+detekt = "2.0.0-alpha.8"
+composeRulesDetekt = "0.7.0"
 kover = "0.9.11"
 # Minimum-version security floors (Gradle `require` allows any higher version requested transitively).
 # Single -android coordinate keeps Dependabot PRs clean and avoids SimilarGradleDependency lint;
