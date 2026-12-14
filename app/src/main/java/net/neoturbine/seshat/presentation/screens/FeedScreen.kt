@@ -18,10 +18,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -38,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.StateFlow
 import net.neoturbine.seshat.R
+import net.neoturbine.seshat.presentation.adaptive.SeshatWindowLayout
 import net.neoturbine.seshat.presentation.components.DailyReflectionBanner
 import net.neoturbine.seshat.presentation.components.EmptyJournalState
 import net.neoturbine.seshat.presentation.components.JournalHeaderOverflowMenu
@@ -63,37 +66,219 @@ fun FeedScreen(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
+    windowLayout: SeshatWindowLayout = SeshatWindowLayout.CompactPortrait,
 ) {
     val locale = LocalLocale.current.platformLocale
     val monthTitle =
         remember(uiState.activeYearMonth, locale) {
             formatMonthHeader(uiState.activeYearMonth, locale)
         }
-    Column(
-        modifier =
-            modifier
-                .fillMaxSize()
-                .widthIn(max = 640.dp)
-                .testTag("feed_screen"),
+    Box(
+        modifier = modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter,
     ) {
-        FeedHeader(monthTitle, onOpenArchive, onOpenSettings)
-        OfflineIndicatorPill(
-            isOffline = uiState.isOffline,
-            modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp),
-        )
-        FeedBanners(uiState, onOpenRollover, onOpenDailyReflection)
+        Column(
+            modifier =
+                Modifier
+                    .widthIn(max = 640.dp)
+                    .fillMaxSize()
+                    .testTag("feed_screen"),
+        ) {
+            if (windowLayout.isHeightCompact) {
+                CompactHeightFeedContent(
+                    uiState = uiState,
+                    monthTitle = monthTitle,
+                    captureTextFlow = captureTextFlow,
+                    onIntent = onIntent,
+                    onOpenRollover = onOpenRollover,
+                    onOpenDailyReflection = onOpenDailyReflection,
+                    listState = listState,
+                    header = {
+                        FeedHeader(
+                            monthTitle = monthTitle,
+                            onOpenArchive = onOpenArchive,
+                            onOpenSettings = onOpenSettings,
+                            modifier = Modifier.padding(start = 4.dp, end = 0.dp, top = 8.dp, bottom = 6.dp),
+                        )
+                    },
+                )
+            } else {
+                FeedHeader(
+                    monthTitle = monthTitle,
+                    onOpenArchive = onOpenArchive,
+                    onOpenSettings = onOpenSettings,
+                    modifier = Modifier.padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 8.dp),
+                )
+                OfflineIndicatorPill(
+                    isOffline = uiState.isOffline,
+                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp),
+                )
+                FeedBanners(
+                    uiState = uiState,
+                    onOpenRollover = onOpenRollover,
+                    onOpenDailyReflection = onOpenDailyReflection,
+                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp),
+                )
 
-        // Persistent Quick-Capture Bar isolated in its own recomposition scope so typing
-        // never recomposes the LazyColumn below.
-        QuickCaptureSection(
-            captureTextFlow = captureTextFlow,
+                // Persistent Quick-Capture Bar isolated in its own recomposition scope so typing
+                // never recomposes the LazyColumn below.
+                QuickCaptureSection(
+                    captureTextFlow = captureTextFlow,
+                    onIntent = onIntent,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                )
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                FeedBody(uiState = uiState, monthTitle = monthTitle, onIntent = onIntent, listState = listState)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactHeightFeedContent(
+    uiState: JournalUiState,
+    monthTitle: String,
+    captureTextFlow: StateFlow<String>,
+    onIntent: (JournalIntent) -> Unit,
+    onOpenRollover: () -> Unit,
+    onOpenDailyReflection: () -> Unit,
+    listState: LazyListState,
+    header: @Composable () -> Unit,
+) {
+    val onToggleComplete = remember(onIntent) { { taskId: String -> onIntent(JournalIntent.ToggleTaskDone(taskId)) } }
+    val onEditClick = remember(onIntent) { { taskId: String -> onIntent(JournalIntent.OpenTaskEditor(taskId)) } }
+    val onToggleCrossOut =
+        remember(onIntent) { { taskId: String -> onIntent(JournalIntent.ToggleTaskCrossedOut(taskId)) } }
+    val onDelete = remember(onIntent) { { taskId: String -> onIntent(JournalIntent.DeleteTask(taskId)) } }
+
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize().testTag("feed_list"),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
+    ) {
+        item(key = "feed_compact_header", contentType = "header") {
+            header()
+        }
+        if (uiState.isOffline) {
+            item(key = "feed_compact_offline", contentType = "offline_pill") {
+                OfflineIndicatorPill(
+                    isOffline = true,
+                    modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 8.dp),
+                )
+            }
+        }
+        if (uiState.pendingRolloverTarget != null ||
+            uiState.hasLateSyncedPriorOpenTasks ||
+            uiState.isDailyReflectionPending
+        ) {
+            item(key = "feed_compact_banners", contentType = "banners") {
+                Column {
+                    FeedBanners(
+                        uiState = uiState,
+                        onOpenRollover = onOpenRollover,
+                        onOpenDailyReflection = onOpenDailyReflection,
+                        modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 8.dp),
+                    )
+                }
+            }
+        }
+        stickyHeader(key = "feed_compact_quick_capture", contentType = "quick_capture") {
+            Surface(
+                color = MaterialTheme.colorScheme.background,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                QuickCaptureSection(
+                    captureTextFlow = captureTextFlow,
+                    onIntent = onIntent,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+                )
+            }
+        }
+        feedCompactBodyItems(
+            uiState = uiState,
+            monthTitle = monthTitle,
             onIntent = onIntent,
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+            onToggleComplete = onToggleComplete,
+            onEditClick = onEditClick,
+            onToggleCrossOut = onToggleCrossOut,
+            onDelete = onDelete,
         )
+    }
+}
 
-        Spacer(modifier = Modifier.height(6.dp))
+private fun LazyListScope.feedCompactBodyItems(
+    uiState: JournalUiState,
+    monthTitle: String,
+    onIntent: (JournalIntent) -> Unit,
+    onToggleComplete: (String) -> Unit,
+    onEditClick: (String) -> Unit,
+    onToggleCrossOut: (String) -> Unit,
+    onDelete: (String) -> Unit,
+) {
+    when {
+        uiState.hasLoadError -> {
+            item(key = "feed_compact_error", contentType = "error_state") {
+                LoadErrorState(
+                    title = stringResource(R.string.journal_error_load_title),
+                    body = stringResource(R.string.journal_error_load_body),
+                    onRetry = { onIntent(JournalIntent.RetryLoad) },
+                    modifier = Modifier.testTag("feed_load_error_state"),
+                    retryButtonTestTag = "feed_retry_button",
+                    scrollable = false,
+                )
+            }
+        }
 
-        FeedBody(uiState = uiState, monthTitle = monthTitle, onIntent = onIntent, listState = listState)
+        uiState.isLoading -> {
+            item(key = "feed_compact_loading", contentType = "loading_state") {
+                val loadingCd = stringResource(R.string.loading_journal_cd)
+                Box(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 48.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator(
+                        modifier =
+                            Modifier.semantics { contentDescription = loadingCd }.testTag(
+                                "feed_loading_indicator",
+                            ),
+                    )
+                }
+            }
+        }
+
+        uiState.feed.isEmpty -> {
+            item(key = "feed_compact_empty", contentType = "empty_state") {
+                EmptyJournalState(
+                    title = stringResource(R.string.empty_feed_title, monthTitle),
+                    body = stringResource(R.string.empty_feed_body),
+                    modifier = Modifier.testTag("feed_empty_state"),
+                    scrollable = false,
+                )
+            }
+        }
+
+        else -> {
+            dailyLogSections(
+                sections = uiState.feed.dailyLogs,
+                today = uiState.today,
+                keyPrefix = "feed",
+                onToggleComplete = onToggleComplete,
+                onEditClick = onEditClick,
+                onToggleCrossOut = onToggleCrossOut,
+                onDelete = onDelete,
+            )
+            monthlySpreadSection(
+                tasks = uiState.feed.monthlySpread,
+                today = uiState.today,
+                keyPrefix = "feed",
+                onToggleComplete = onToggleComplete,
+                onEditClick = onEditClick,
+                onToggleCrossOut = onToggleCrossOut,
+                onDelete = onDelete,
+            )
+        }
     }
 }
 
@@ -102,10 +287,11 @@ private fun FeedHeader(
     monthTitle: String,
     onOpenArchive: () -> Unit,
     onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     Row(
-        modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 8.dp),
+        modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -124,6 +310,7 @@ private fun FeedBanners(
     uiState: JournalUiState,
     onOpenRollover: () -> Unit,
     onOpenDailyReflection: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     AnimatedVisibility(
         visible = uiState.pendingRolloverTarget != null,
@@ -135,7 +322,7 @@ private fun FeedBanners(
                 targetMonth = targetMonth,
                 onStartRollover = onOpenRollover,
                 hasDraftInProgress = uiState.hasRolloverDraftInProgress,
-                modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp),
+                modifier = modifier,
             )
         }
     }
@@ -147,7 +334,7 @@ private fun FeedBanners(
         LateSyncedTasksBanner(
             onReview = onOpenRollover,
             hasDraftInProgress = uiState.hasRolloverDraftInProgress,
-            modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp),
+            modifier = modifier,
         )
     }
     AnimatedVisibility(
@@ -157,7 +344,7 @@ private fun FeedBanners(
     ) {
         DailyReflectionBanner(
             onStartDailyReflection = onOpenDailyReflection,
-            modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp),
+            modifier = modifier,
         )
     }
 }

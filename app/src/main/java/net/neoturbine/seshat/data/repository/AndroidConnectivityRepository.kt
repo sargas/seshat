@@ -18,7 +18,7 @@ import kotlinx.coroutines.flow.shareIn
 import net.neoturbine.seshat.domain.port.ConnectivityRepository
 
 /**
- * Android [ConnectivityManager] adapter exposing whether the phone currently lacks validated
+ * Android [ConnectivityManager] adapter exposing whether the device currently lacks validated
  * internet connectivity so the UI can show a quiet offline-only pill without noisy sync flashes.
  *
  * Shares a single default [ConnectivityManager.NetworkCallback] across all active collectors and

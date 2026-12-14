@@ -2,6 +2,7 @@ package net.neoturbine.seshat.presentation.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -79,47 +80,52 @@ fun SettingsScreen(
     var showSignOutConfirm by rememberSaveable { mutableStateOf(false) }
     var showDeleteAccountConfirm by rememberSaveable { mutableStateOf(false) }
 
-    Column(
-        modifier =
-            modifier
-                .fillMaxSize()
-                .widthIn(max = 640.dp)
-                .testTag("settings_screen"),
+    Box(
+        modifier = modifier.fillMaxSize(),
+        contentAlignment = Alignment.TopCenter,
     ) {
-        EditorialTopBar(
-            title = stringResource(R.string.settings_title),
-            subtitle = stringResource(R.string.settings_subtitle),
-            onNavigateBack = onNavigateBack,
-            backContentDescription = stringResource(R.string.settings_back_cd),
-            backButtonTestTag = "settings_back_button",
-            titleTestTag = "settings_title",
-        )
-
-        LazyColumn(
+        Column(
             modifier =
                 Modifier
+                    .widthIn(max = 640.dp)
                     .fillMaxSize()
-                    .testTag("settings_list"),
-            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(24.dp),
+                    .testTag("settings_screen"),
         ) {
-            item(key = "section_appearance") {
-                AppearanceSettingsSection(
-                    displayPreferences = displayPrefs,
-                    isLargeFont = isLargeFont,
-                    onIntent = onIntent,
-                )
-            }
-            item(key = "section_durability") {
-                AccountSettingsSection(
-                    uiState = uiState,
-                    isDeletingAccount = accountDeletionState.isDeleting,
-                    onSignOutRequest = { showSignOutConfirm = true },
-                    onDeleteAccountRequest = { showDeleteAccountConfirm = true },
-                )
-            }
-            item(key = "section_about") {
-                AboutSettingsSection(onOpenPrivacyPolicy = onOpenPrivacyPolicy)
+            EditorialTopBar(
+                title = stringResource(R.string.settings_title),
+                subtitle = stringResource(R.string.settings_subtitle),
+                onNavigateBack = onNavigateBack,
+                backContentDescription = stringResource(R.string.settings_back_cd),
+                backButtonTestTag = "settings_back_button",
+                titleTestTag = "settings_title",
+            )
+
+            LazyColumn(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .testTag("settings_list"),
+                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(24.dp),
+            ) {
+                item(key = "section_appearance") {
+                    AppearanceSettingsSection(
+                        displayPreferences = displayPrefs,
+                        isLargeFont = isLargeFont,
+                        onIntent = onIntent,
+                    )
+                }
+                item(key = "section_durability") {
+                    AccountSettingsSection(
+                        uiState = uiState,
+                        isDeletingAccount = accountDeletionState.isDeleting,
+                        onSignOutRequest = { showSignOutConfirm = true },
+                        onDeleteAccountRequest = { showDeleteAccountConfirm = true },
+                    )
+                }
+                item(key = "section_about") {
+                    AboutSettingsSection(onOpenPrivacyPolicy = onOpenPrivacyPolicy)
+                }
             }
         }
     }

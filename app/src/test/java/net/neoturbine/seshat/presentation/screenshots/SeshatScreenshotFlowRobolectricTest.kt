@@ -40,7 +40,8 @@ import java.time.YearMonth
  * and multi-month rollover situation in Seshat while jumping the simulated clock forward across
  * days and months.
  *
- * Captures Light and Dark phone PNG screenshots plus an HTML gallery under the gitignored
+ * Captures Phone (Light, Dark, Light 2×) and Light form-factor (Phone Landscape, Foldable,
+ * Tablet Portrait, Tablet Landscape) PNG screenshots plus an HTML gallery under the gitignored
  * `app/build/reports/ui-screenshots/` directory.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -96,10 +97,55 @@ class SeshatScreenshotFlowRobolectricTest {
         )
     }
 
+    @Test
+    @Config(qualifiers = "w915dp-h411dp-xxhdpi")
+    fun `light theme phone landscape full multi-month user journey generates screenshots`() {
+        runFullMultiMonthJourney(
+            theme = ScreenshotThemeVariant.LIGHT,
+            themePreference = ThemePreference.LIGHT,
+            defaultDarkTheme = false,
+            device = ScreenshotDevice.PHONE_LANDSCAPE,
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "w851dp-h882dp-420dpi")
+    fun `light theme foldable full multi-month user journey generates screenshots`() {
+        runFullMultiMonthJourney(
+            theme = ScreenshotThemeVariant.LIGHT,
+            themePreference = ThemePreference.LIGHT,
+            defaultDarkTheme = false,
+            device = ScreenshotDevice.FOLDABLE,
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "w800dp-h1280dp-xhdpi")
+    fun `light theme tablet portrait full multi-month user journey generates screenshots`() {
+        runFullMultiMonthJourney(
+            theme = ScreenshotThemeVariant.LIGHT,
+            themePreference = ThemePreference.LIGHT,
+            defaultDarkTheme = false,
+            device = ScreenshotDevice.TABLET_PORTRAIT,
+        )
+    }
+
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-xhdpi")
+    fun `light theme tablet landscape full multi-month user journey generates screenshots`() {
+        runFullMultiMonthJourney(
+            theme = ScreenshotThemeVariant.LIGHT,
+            themePreference = ThemePreference.LIGHT,
+            defaultDarkTheme = false,
+            device = ScreenshotDevice.TABLET_LANDSCAPE,
+        )
+    }
+
     private fun runFullMultiMonthJourney(
         theme: ScreenshotThemeVariant,
         themePreference: ThemePreference,
         defaultDarkTheme: Boolean,
+        device: ScreenshotDevice = ScreenshotDevice.PHONE,
     ) {
         composeTestRule.enableAccessibilityChecks()
 
@@ -134,8 +180,16 @@ class SeshatScreenshotFlowRobolectricTest {
                 title = title,
                 description = description,
                 simulatedDate = harness.clock.today(),
+                device = device,
                 settleBeforeCapture = settleBeforeCapture,
             )
+        }
+
+        fun scrollFeedToTopIfCompactHeight() {
+            if (device.isCompactHeight) {
+                composeTestRule.onNodeWithTag("feed_list").performScrollToKey("feed_compact_header")
+                composeTestRule.waitForIdle()
+            }
         }
 
         // =====================================================================
@@ -337,13 +391,14 @@ class SeshatScreenshotFlowRobolectricTest {
         // Simulate losing internet connectivity -> quiet offline indicator appears below header
         harness.isOffline.value = true
         composeTestRule.waitForIdle()
+        scrollFeedToTopIfCompactHeight()
         composeTestRule.onNodeWithTag("offline_indicator_pill").assertIsDisplayed()
         snap(
             section = sectionActive,
             stepKey = "feed_offline_indicator",
             title = "Feed — Quiet Offline Indicator",
             description =
-                "When the phone loses connectivity, a subtle 'Offline · changes saved locally' pill appears " +
+                "When the device loses connectivity, a subtle 'Offline · changes saved locally' pill appears " +
                     "without blocking capture or edits.",
         )
 
@@ -572,6 +627,7 @@ class SeshatScreenshotFlowRobolectricTest {
 
         composeTestRule.onNodeWithTag("rollover_commit_button").performClick()
         composeTestRule.waitForIdle()
+        scrollFeedToTopIfCompactHeight()
         composeTestRule.onNodeWithTag("feed_month_header").assertTextContains("November 2026")
         composeTestRule.onNodeWithTag("feed_monthly_spread_header").assertIsDisplayed()
         snap(
@@ -607,6 +663,7 @@ class SeshatScreenshotFlowRobolectricTest {
         )
 
         // Open Past Months Archive -> October 2026 to verify the matching quiet recovery banner
+        scrollFeedToTopIfCompactHeight()
         composeTestRule.onNodeWithTag("header_overflow_menu_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("menu_past_months_archive").performClick()
@@ -642,8 +699,12 @@ class SeshatScreenshotFlowRobolectricTest {
         // Returns to October archive with banner gone, then navigate back to Feed for Journey 5
         composeTestRule.onNodeWithTag("archive_open_tasks_banner").assertDoesNotExist()
         dismissTransientSnackbars()
-        composeTestRule.onNodeWithTag("archive_detail_back_button").performClick()
-        composeTestRule.waitForIdle()
+        if (device.isTwoPaneArchive) {
+            composeTestRule.onNodeWithTag("archive_detail_back_button").assertDoesNotExist()
+        } else {
+            composeTestRule.onNodeWithTag("archive_detail_back_button").performClick()
+            composeTestRule.waitForIdle()
+        }
         composeTestRule.onNodeWithTag("archive_back_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("feed_screen").assertIsDisplayed()
@@ -674,6 +735,7 @@ class SeshatScreenshotFlowRobolectricTest {
         // Jump 2 months forward, skipping December completely -> Jan 5, 2027
         harness.jumpTo(LocalDate.of(2027, 1, 5))
         composeTestRule.waitForIdle()
+        scrollFeedToTopIfCompactHeight()
 
         composeTestRule.onNodeWithTag("rollover_banner").assertIsDisplayed()
         composeTestRule
@@ -719,6 +781,7 @@ class SeshatScreenshotFlowRobolectricTest {
         dismissTransientSnackbars()
 
         quickCapture("Plan spring hiking route") // task-7 (Jan 5, 2027)
+        scrollFeedToTopIfCompactHeight()
         composeTestRule.onNodeWithTag("feed_month_header").assertTextContains("January 2027")
         composeTestRule.onNodeWithTag("feed_list").performScrollToKey("feed_monthly_spread_header")
         composeTestRule.waitForIdle()
@@ -776,6 +839,7 @@ class SeshatScreenshotFlowRobolectricTest {
         // Jump to Feb 2, 2027 with zero open tasks -> All Clear rollover state
         harness.jumpTo(LocalDate.of(2027, 2, 2))
         composeTestRule.waitForIdle()
+        scrollFeedToTopIfCompactHeight()
         composeTestRule.onNodeWithTag("rollover_banner").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("rollover_all_clear_state").assertIsDisplayed()
@@ -793,6 +857,7 @@ class SeshatScreenshotFlowRobolectricTest {
         dismissTransientSnackbars()
 
         // Read-Only Past Months Archive
+        scrollFeedToTopIfCompactHeight()
         composeTestRule.onNodeWithTag("header_overflow_menu_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("menu_past_months_archive").performClick()
@@ -800,6 +865,9 @@ class SeshatScreenshotFlowRobolectricTest {
         composeTestRule.onNodeWithTag("archive_month_card_2027-01").assertIsDisplayed()
         composeTestRule.onNodeWithTag("archive_month_card_2026-11").assertIsDisplayed()
         composeTestRule.onNodeWithTag("archive_month_card_2026-10").assertIsDisplayed()
+        if (device.isTwoPaneArchive) {
+            composeTestRule.onNodeWithTag("archive_detail_placeholder").assertIsDisplayed()
+        }
         snap(
             section = sectionAllClear,
             stepKey = "archive_list_multiple_months",
@@ -838,8 +906,12 @@ class SeshatScreenshotFlowRobolectricTest {
         )
 
         // Return to Feed -> Settings
-        composeTestRule.onNodeWithTag("archive_detail_back_button").performClick()
-        composeTestRule.waitForIdle()
+        if (device.isTwoPaneArchive) {
+            composeTestRule.onNodeWithTag("archive_detail_back_button").assertDoesNotExist()
+        } else {
+            composeTestRule.onNodeWithTag("archive_detail_back_button").performClick()
+            composeTestRule.waitForIdle()
+        }
         composeTestRule.onNodeWithTag("archive_back_button").performClick()
         composeTestRule.waitForIdle()
 
@@ -848,6 +920,7 @@ class SeshatScreenshotFlowRobolectricTest {
         // =====================================================================
         val sectionSettings = "7. Settings, Account Sync & Sign-Out"
 
+        scrollFeedToTopIfCompactHeight()
         composeTestRule.onNodeWithTag("header_overflow_menu_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("menu_settings").performClick()

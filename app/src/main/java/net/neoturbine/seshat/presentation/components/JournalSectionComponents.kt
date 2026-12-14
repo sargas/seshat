@@ -232,14 +232,16 @@ fun EmptyJournalState(
     title: String,
     body: String,
     modifier: Modifier = Modifier,
+    scrollable: Boolean = true,
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val scrollModifier = if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier
 
     Column(
         modifier =
             modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .then(scrollModifier)
                 .padding(horizontal = 32.dp, vertical = 56.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -277,8 +279,10 @@ fun LoadErrorState(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
     retryButtonTestTag: String = "load_error_retry_button",
+    scrollable: Boolean = true,
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val scrollModifier = if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -287,7 +291,7 @@ fun LoadErrorState(
             modifier
                 .fillMaxWidth()
                 .semantics { liveRegion = LiveRegionMode.Polite }
-                .verticalScroll(rememberScrollState())
+                .then(scrollModifier)
                 .padding(horizontal = 32.dp, vertical = 36.dp),
     ) {
         SeshatTriadMark(

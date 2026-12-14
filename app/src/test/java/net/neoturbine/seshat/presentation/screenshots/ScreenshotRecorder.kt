@@ -35,6 +35,38 @@ enum class ScreenshotThemeVariant(
     LIGHT_LARGE_TEXT("light-2x", "Light 2× — Large Text"),
 }
 
+enum class ScreenshotDevice(
+    val dirName: String,
+    val label: String,
+    val isLandscape: Boolean,
+    val isTwoPaneArchive: Boolean,
+    val isCompactHeight: Boolean,
+) {
+    PHONE("phone", "Phone", isLandscape = false, isTwoPaneArchive = false, isCompactHeight = false),
+    PHONE_LANDSCAPE(
+        "phone-landscape",
+        "Phone Landscape",
+        isLandscape = true,
+        isTwoPaneArchive = true,
+        isCompactHeight = true,
+    ),
+    FOLDABLE("foldable", "Foldable", isLandscape = false, isTwoPaneArchive = true, isCompactHeight = false),
+    TABLET_PORTRAIT(
+        "tablet-portrait",
+        "Tablet Portrait",
+        isLandscape = false,
+        isTwoPaneArchive = false,
+        isCompactHeight = false,
+    ),
+    TABLET_LANDSCAPE(
+        "tablet-landscape",
+        "Tablet Landscape",
+        isLandscape = true,
+        isTwoPaneArchive = true,
+        isCompactHeight = false,
+    ),
+}
+
 data class ScreenshotEntry(
     val sequence: Int,
     val section: String,
@@ -42,6 +74,7 @@ data class ScreenshotEntry(
     val title: String,
     val description: String,
     val simulatedDate: LocalDate,
+    val device: ScreenshotDevice,
     val theme: ScreenshotThemeVariant,
     val relativePath: String,
     val widthPx: Int,
@@ -49,9 +82,9 @@ data class ScreenshotEntry(
 )
 
 /**
- * Captures full-window phone screenshots (compositing Activity + ModalBottomSheet + Dialog +
- * DropdownMenu popup windows in z-order) to the gitignored Gradle build directory and builds a
- * side-by-side Light/Dark HTML visual inspection gallery.
+ * Captures full-window device screenshots (compositing Activity + ModalBottomSheet + Dialog +
+ * DropdownMenu popup windows in z-order) to the gitignored Gradle build directory and builds an
+ * HTML visual inspection gallery across form factors and themes.
  */
 object ScreenshotRecorder {
     private val dateFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)
@@ -84,6 +117,7 @@ object ScreenshotRecorder {
         title: String,
         description: String,
         simulatedDate: LocalDate,
+        device: ScreenshotDevice = ScreenshotDevice.PHONE,
         settleBeforeCapture: Boolean = true,
     ): File {
         if (settleBeforeCapture) {
@@ -98,9 +132,15 @@ object ScreenshotRecorder {
                 ?: composeRule.onRoot().captureToImage().asAndroidBitmap()
 
         val rootDir = outputRootDir()
-        val themeDir = File(rootDir, theme.dirName).apply { mkdirs() }
+        val relativeDir =
+            if (device == ScreenshotDevice.PHONE) {
+                theme.dirName
+            } else {
+                "${device.dirName}/${theme.dirName}"
+            }
+        val targetDir = File(rootDir, relativeDir).apply { mkdirs() }
         val fileName = "%02d_%s.png".format(Locale.US, sequence, stepKey)
-        val outFile = File(themeDir, fileName)
+        val outFile = File(targetDir, fileName)
 
         FileOutputStream(outFile).use { stream ->
             val encoded = bitmap.compress(Bitmap.CompressFormat.PNG, 100, stream)
@@ -112,7 +152,7 @@ object ScreenshotRecorder {
         )
 
         synchronized(entries) {
-            entries.removeAll { it.stepKey == stepKey && it.theme == theme }
+            entries.removeAll { it.stepKey == stepKey && it.device == device && it.theme == theme }
             entries.add(
                 ScreenshotEntry(
                     sequence = sequence,
@@ -121,8 +161,9 @@ object ScreenshotRecorder {
                     title = title,
                     description = description,
                     simulatedDate = simulatedDate,
+                    device = device,
                     theme = theme,
-                    relativePath = "${theme.dirName}/$fileName",
+                    relativePath = "$relativeDir/$fileName",
                     widthPx = bitmap.width,
                     heightPx = bitmap.height,
                 ),
@@ -235,7 +276,11 @@ object ScreenshotRecorder {
     fun writeHtmlGallery(): File {
         val snapshot =
             synchronized(entries) {
-                entries.sortedWith(compareBy<ScreenshotEntry> { it.sequence }.thenBy { it.theme.ordinal })
+                entries.sortedWith(
+                    compareBy<ScreenshotEntry> { it.sequence }
+                        .thenBy { it.device.ordinal }
+                        .thenBy { it.theme.ordinal },
+                )
             }
         val rootDir = outputRootDir()
         val indexFile = File(rootDir, "index.html")
@@ -256,6 +301,7 @@ object ScreenshotRecorder {
     "title": "${escapeJson(entry.title)}",
     "description": "${escapeJson(entry.description)}",
     "simulatedDate": "${entry.simulatedDate}",
+    "device": "${entry.device.dirName}",
     "theme": "${entry.theme.dirName}",
     "path": "${escapeJson(entry.relativePath)}",
     "widthPx": ${entry.widthPx},
@@ -270,16 +316,22 @@ object ScreenshotRecorder {
     }
 
     private fun buildGalleryHtml(items: List<ScreenshotEntry>): String {
-        val stepsByKey = linkedMapOf<String, MutableMap<ScreenshotThemeVariant, ScreenshotEntry>>()
+        val stepsByKey = linkedMapOf<String, MutableList<ScreenshotEntry>>()
         items.forEach { entry ->
-            stepsByKey.getOrPut(entry.stepKey) { linkedMapOf() }[entry.theme] = entry
+            stepsByKey.getOrPut(entry.stepKey) { mutableListOf() }.add(entry)
         }
 
-        val sections = linkedMapOf<String, MutableList<Pair<String, Map<ScreenshotThemeVariant, ScreenshotEntry>>>>()
+        val sections = linkedMapOf<String, MutableList<Pair<String, List<ScreenshotEntry>>>>()
         stepsByKey.forEach { (stepKey, variants) ->
-            val primary = variants[ScreenshotThemeVariant.LIGHT] ?: variants.values.first()
+            val primary =
+                variants.firstOrNull {
+                    it.device == ScreenshotDevice.PHONE && it.theme == ScreenshotThemeVariant.LIGHT
+                } ?: variants.first()
             sections.getOrPut(primary.section) { mutableListOf() }.add(stepKey to variants)
         }
+
+        val capturedDevices =
+            ScreenshotDevice.entries.filter { device -> items.any { it.device == device } }
 
         val sectionAnchors =
             sections.keys.mapIndexed { idx, sectionName ->
@@ -295,6 +347,20 @@ object ScreenshotRecorder {
                 }
             }
 
+        val deviceTabsHtml =
+            buildString {
+                appendLine(
+                    """      <button class="device-tab active" data-device="all" """ +
+                        """onclick="setDeviceFilter('all')">All Devices</button>""",
+                )
+                capturedDevices.forEach { device ->
+                    appendLine(
+                        """      <button class="device-tab" data-device="${device.dirName}" """ +
+                            """onclick="setDeviceFilter('${device.dirName}')">${escapeHtml(device.label)}</button>""",
+                    )
+                }
+            }
+
         val sectionsHtml =
             buildString {
                 sectionAnchors.forEach { (anchorId, sectionName, _) ->
@@ -302,7 +368,10 @@ object ScreenshotRecorder {
                     appendLine("""    <section id="$anchorId" class="journey-section">""")
                     appendLine("""      <h2 class="section-heading">${escapeHtml(sectionName)}</h2>""")
                     steps.forEach { (_, variants) ->
-                        val primary = variants[ScreenshotThemeVariant.LIGHT] ?: variants.values.first()
+                        val primary =
+                            variants.firstOrNull {
+                                it.device == ScreenshotDevice.PHONE && it.theme == ScreenshotThemeVariant.LIGHT
+                            } ?: variants.first()
                         val formattedDate = primary.simulatedDate.format(dateFormatter)
                         val seqLabel = "%02d".format(Locale.US, primary.sequence)
                         appendLine("""      <article class="step-card">""")
@@ -315,29 +384,29 @@ object ScreenshotRecorder {
                         appendLine("""          <p class="step-desc">${escapeHtml(primary.description)}</p>""")
                         appendLine("""        </header>""")
                         appendLine("""        <div class="pair-grid">""")
-                        ScreenshotThemeVariant.entries.forEach { theme ->
-                            val shot = variants[theme]
-                            if (shot != null) {
-                                val caption = "$seqLabel · ${shot.title} — ${theme.label} ($formattedDate)"
-                                appendLine(
-                                    """          <figure class="shot-frame ${theme.dirName}" data-theme="${theme.dirName}">""",
-                                )
-                                appendLine(
-                                    """            <figcaption>${escapeHtml(
-                                        theme.label,
-                                    )} <span>${shot.widthPx}×${shot.heightPx}</span></figcaption>""",
-                                )
-                                appendLine(
-                                    """            <img class="shot-img" src="${escapeHtml(
-                                        shot.relativePath,
-                                    )}" alt="${escapeHtml(
-                                        "${shot.title} (${theme.dirName})",
-                                    )}" data-caption="${escapeHtml(
-                                        caption,
-                                    )}" loading="lazy" onclick="openLightboxFor(this)" />""",
-                                )
-                                appendLine("""          </figure>""")
-                            }
+                        variants.forEach { shot ->
+                            val caption =
+                                "$seqLabel · ${shot.title} — ${shot.device.label} · ${shot.theme.label} ($formattedDate)"
+                            val wideClass = if (shot.device.isLandscape) " wide" else ""
+                            val frameClasses = "${shot.theme.dirName} ${shot.device.dirName}$wideClass"
+                            val figLabel = "${shot.device.label} · ${shot.theme.label}"
+                            appendLine(
+                                """          <figure class="shot-frame $frameClasses" """ +
+                                    """data-theme="${shot.theme.dirName}" data-device="${shot.device.dirName}">""",
+                            )
+                            appendLine(
+                                """            <figcaption>${escapeHtml(figLabel)} """ +
+                                    """<span>${shot.widthPx}×${shot.heightPx}</span></figcaption>""",
+                            )
+                            appendLine(
+                                """            <img class="shot-img" src="${escapeHtml(shot.relativePath)}" """ +
+                                    """alt="${escapeHtml(
+                                        "${shot.title} (${shot.device.dirName}, ${shot.theme.dirName})",
+                                    )}" """ +
+                                    """data-caption="${escapeHtml(caption)}" loading="lazy" """ +
+                                    """onclick="openLightboxFor(this)" />""",
+                            )
+                            appendLine("""          </figure>""")
                         }
                         appendLine("""        </div>""")
                         appendLine("""      </article>""")
@@ -543,10 +612,48 @@ object ScreenshotRecorder {
       grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
       gap: 14px;
     }
-    body[data-filter="light"] .shot-frame:not(.light),
-    body[data-filter="dark"] .shot-frame:not(.dark),
-    body[data-filter="light-2x"] .shot-frame:not(.light-2x) {
+    body[data-theme-filter="light"] .shot-frame:not(.light),
+    body[data-theme-filter="dark"] .shot-frame:not(.dark),
+    body[data-theme-filter="light-2x"] .shot-frame:not(.light-2x),
+    body[data-device-filter="phone"] .shot-frame:not(.phone),
+    body[data-device-filter="phone-landscape"] .shot-frame:not(.phone-landscape),
+    body[data-device-filter="foldable"] .shot-frame:not(.foldable),
+    body[data-device-filter="tablet-portrait"] .shot-frame:not(.tablet-portrait),
+    body[data-device-filter="tablet-landscape"] .shot-frame:not(.tablet-landscape) {
       display: none;
+    }
+    .step-card.empty-filter {
+      display: none;
+    }
+    .filter-rows {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+    .device-tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      background: var(--surface-alt);
+      padding: 4px;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+    }
+    .device-tab {
+      appearance: none;
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      padding: 6px 11px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .device-tab.active {
+      background: var(--accent);
+      color: var(--accent-fg);
     }
     .shot-frame {
       margin: 0;
@@ -557,6 +664,14 @@ object ScreenshotRecorder {
       display: flex;
       flex-direction: column;
       gap: 8px;
+    }
+    @media (min-width: 720px) {
+      .shot-frame.wide {
+        grid-column: span 2;
+      }
+      .shot-frame.wide img {
+        max-width: 680px;
+      }
     }
     .shot-frame figcaption {
       display: flex;
@@ -652,18 +767,22 @@ object ScreenshotRecorder {
     }
   </style>
 </head>
-<body data-filter="all">
+<body data-theme-filter="all" data-device-filter="all">
   <header class="page-header">
     <h1>Seshat UI Screenshot Gallery</h1>
-    <p>${stepsByKey.size} user-flow states captured across Light, Dark, and Light 2× Large-Text phone themes (${items.size} PNGs total). Tap any screenshot to zoom and swipe.</p>
+    <p>${stepsByKey.size} user-flow states captured across ${capturedDevices.size} form factors and themes (${items.size} PNGs total). Tap any screenshot to zoom and swipe.</p>
     <div id="build-meta" class="build-meta"></div>
   </header>
   <nav class="toolbar" aria-label="Gallery controls">
-    <div class="theme-tabs" role="tablist" aria-label="Theme filter">
-      <button class="theme-tab active" data-mode="all" onclick="setThemeFilter('all')">All</button>
-      <button class="theme-tab" data-mode="light" onclick="setThemeFilter('light')">Light</button>
-      <button class="theme-tab" data-mode="dark" onclick="setThemeFilter('dark')">Dark</button>
-      <button class="theme-tab" data-mode="light-2x" onclick="setThemeFilter('light-2x')">Light 2×</button>
+    <div class="filter-rows">
+      <div class="theme-tabs" role="tablist" aria-label="Theme filter">
+        <button class="theme-tab active" data-mode="all" onclick="setThemeFilter('all')">All Themes</button>
+        <button class="theme-tab" data-mode="light" onclick="setThemeFilter('light')">Light</button>
+        <button class="theme-tab" data-mode="dark" onclick="setThemeFilter('dark')">Dark</button>
+        <button class="theme-tab" data-mode="light-2x" onclick="setThemeFilter('light-2x')">Light 2×</button>
+      </div>
+      <div class="device-tabs" role="tablist" aria-label="Device filter">
+$deviceTabsHtml      </div>
     </div>
     <div class="jump-bar">
 $jumpPillsHtml    </div>
@@ -686,20 +805,47 @@ $sectionsHtml  </main>
     var activeIndex = -1;
     var touchStartX = null;
 
+    function frameMatchesFilters(frame) {
+      if (!frame) return false;
+      var themeMode = document.body.getAttribute('data-theme-filter') || 'all';
+      var deviceMode = document.body.getAttribute('data-device-filter') || 'all';
+      var themeOk = themeMode === 'all' || frame.getAttribute('data-theme') === themeMode;
+      var deviceOk = deviceMode === 'all' || frame.getAttribute('data-device') === deviceMode;
+      return themeOk && deviceOk;
+    }
+
+    function updateEmptyStepCards() {
+      document.querySelectorAll('.step-card').forEach(function(card) {
+        var hasVisible = Array.prototype.some.call(
+          card.querySelectorAll('.shot-frame'),
+          frameMatchesFilters
+        );
+        card.classList.toggle('empty-filter', !hasVisible);
+      });
+    }
+
     function visibleShots() {
-      var mode = document.body.getAttribute('data-filter') || 'all';
       return Array.prototype.slice.call(document.querySelectorAll('.shot-img')).filter(function(img) {
-        var frame = img.closest('.shot-frame');
-        return mode === 'all' || (frame && frame.getAttribute('data-theme') === mode);
+        return frameMatchesFilters(img.closest('.shot-frame'));
       });
     }
 
     function setThemeFilter(mode) {
-      document.body.setAttribute('data-filter', mode);
+      document.body.setAttribute('data-theme-filter', mode);
       document.querySelectorAll('.theme-tab').forEach(function(btn) {
         btn.classList.toggle('active', btn.getAttribute('data-mode') === mode);
       });
+      updateEmptyStepCards();
       try { sessionStorage.setItem('seshatGalleryTheme', mode); } catch (e) {}
+    }
+
+    function setDeviceFilter(device) {
+      document.body.setAttribute('data-device-filter', device);
+      document.querySelectorAll('.device-tab').forEach(function(btn) {
+        btn.classList.toggle('active', btn.getAttribute('data-device') === device);
+      });
+      updateEmptyStepCards();
+      try { sessionStorage.setItem('seshatGalleryDevice', device); } catch (e) {}
     }
 
     function renderLightbox() {
@@ -752,6 +898,11 @@ $sectionsHtml  </main>
       var savedMode = sessionStorage.getItem('seshatGalleryTheme');
       if (savedMode === 'light' || savedMode === 'dark' || savedMode === 'light-2x' || savedMode === 'all') {
         setThemeFilter(savedMode);
+      }
+      var savedDevice = sessionStorage.getItem('seshatGalleryDevice');
+      if (savedDevice) {
+        var matchingTab = document.querySelector('.device-tab[data-device="' + savedDevice + '"]');
+        if (matchingTab) setDeviceFilter(savedDevice);
       }
     } catch (e) {}
 

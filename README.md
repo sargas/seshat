@@ -12,6 +12,7 @@
 - **Past Months Archive**: Browse closed months read-only to see completed (`x`), crossed-out (`•`), and migrated (`>`) entries without cluttering your active month.
 - **Offline-First Cross-Device Sync**: Sign in with Google via Android Credential Manager to sync across devices through Firebase Firestore's persistent offline cache. Edits work seamlessly offline with a quiet `Offline · changes saved locally` indicator and sync automatically on reconnect.
 - **Warm Paper & Ink Design**: Tactile Material 3 Light and Dark themes with optional Dynamic Color, bundled editorial typography (`Newsreader`, `Plus Jakarta Sans`, `JetBrains Mono`), and per-device appearance preferences.
+- **Adaptive Tablet & Foldable Support**: Responsive Material 3 `WindowSizeClass` layouts with `NavigationSuiteScaffold` (bottom bar on phones, navigation rail on wider displays), two-pane List-Detail Past Months Archive, two-column Monthly Reflection triage on expanded screens, and compact-height Feed scrolling with sticky Quick Capture.
 
 ---
 
@@ -86,7 +87,6 @@ See [`AGENTS.md`](./AGENTS.md) for detailed CI, testing, and screenshot coverage
 
 Single unified todo list (unprioritized; engineering work includes dedicated unit/Robolectric tests as part of its scope):
 
-- **Tablet & Foldable Adaptive Layouts**: Detect Material 3 Window Size Classes (`Compact`, `Medium`, `Expanded`), switch bottom `NavigationBar` to side `NavigationRail` on wider displays, upgrade Past Months Archive to a canonical two-pane List-Detail layout, adapt Monthly Reflection triage cards for wide screens, and make pinned Feed chrome (header, banners, and quick capture) scroll or adapt cleanly in landscape and compact heights.
 - **Narrow `androidTest` Integration Suite for Real Devices & Google Services**: Add a focused instrumented `androidTest` suite executed against real Android devices/emulators (separate from the fast, fully mocked JVM/Robolectric CI suite) to verify end-to-end Credential Manager Google Sign-In, live Firebase Auth + Firestore cross-device sync, offline persistence/reconnection, live security-rule enforcement, and real-device/emulator API 34+ Compose ATF (`enableAccessibilityChecks()`) pixel-contrast and accessibility-service audits.
 - **Custom `:baselineprofile` Generator Module**: Add a dedicated Macrobenchmark `:baselineprofile` module (`androidx.baselineprofile`) run on a real Android device or Gradle Managed Device to generate and verify an app-specific `baseline-prof.txt` alongside `androidx.profileinstaller`.
 - **Commit Executable Bit (`100755`) on `gradlew`**: Run `git update-index --chmod=+x gradlew` from a local clone (and remove the temporary `chmod +x gradlew` workarounds in `.github/workflows/ci.yml` and `.github/workflows/dependency-submission.yml`) so fresh checkouts can invoke `./gradlew` directly without losing permissions during GitHub sync.

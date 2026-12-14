@@ -156,7 +156,7 @@ class SeshatUiRobolectricTest {
 
         // Immediately visible in Feed alongside November's task
         composeTestRule.onNodeWithText("Buy winter gloves").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Old November task").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Old November task").performScrollTo().assertIsDisplayed()
 
         // Open Monthly Reflection -> only November's task needs triage, NOT the Dec 2 capture
         composeTestRule.onNodeWithTag("rollover_banner").performClick()
@@ -1034,11 +1034,13 @@ class SeshatUiRobolectricTest {
         composeTestRule.onNodeWithText("Archived November task", useUnmergedTree = true).assertIsDisplayed()
         assertEquals(1, harness.taskRepository.activeMonthDetailSubscriptions)
 
-        // Navigating back from ArchiveMonth clears the selected month listener
+        // Navigating back to the archive list and exiting Archive clears the selected month listener
         composeTestRule.onNodeWithTag("archive_detail_back_button").performClick()
         composeTestRule.waitForIdle()
-
         composeTestRule.onNodeWithTag("archive_list_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("archive_back_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("feed_screen").assertIsDisplayed()
         assertEquals(0, harness.taskRepository.activeMonthDetailSubscriptions)
     }
 
@@ -1177,25 +1179,25 @@ class SeshatUiRobolectricTest {
         composeTestRule.onNodeWithTag("menu_past_months_archive").performClick()
         composeTestRule.waitForIdle()
 
-        // Rapid double-tap on the same archive month card should not push duplicate ArchiveMonth entries
+        // Rapid double-tap on the same archive month card should not push duplicate detail entries
         composeTestRule.mainClock.autoAdvance = false
         composeTestRule.onNodeWithTag("archive_month_card_2026-11").performClick()
-        composeTestRule.mainClock.advanceTimeBy(16L)
         composeTestRule.onNodeWithTag("archive_month_card_2026-11").performClick()
         composeTestRule.mainClock.autoAdvance = true
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("archive_month_screen").assertIsDisplayed()
 
-        // Rapid double-tap on back during exit transition should pop ArchiveMonth once and stay on Archive
+        // Rapid double-tap on back during exit transition should pop Detail once and stay on Archive list
         composeTestRule.mainClock.autoAdvance = false
         composeTestRule.onNodeWithTag("archive_detail_back_button").performClick()
-        composeTestRule.mainClock.advanceTimeBy(16L)
         composeTestRule.onNodeWithTag("archive_detail_back_button").performClick()
         composeTestRule.mainClock.autoAdvance = true
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("archive_list_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("archive_back_button").performClick()
+        composeTestRule.waitForIdle()
         assertEquals(0, harness.taskRepository.activeMonthDetailSubscriptions)
     }
 

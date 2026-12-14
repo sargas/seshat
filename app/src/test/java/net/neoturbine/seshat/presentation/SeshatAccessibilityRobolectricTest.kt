@@ -1010,4 +1010,42 @@ class SeshatAccessibilityRobolectricTest {
 
         composeTestRule.onNode(hasScrollAction()).assertExists()
     }
+
+    @Test
+    @Config(qualifiers = "w1280dp-h800dp-xhdpi")
+    fun `expanded width navigation rail and two pane archive pass accessibility checks`() {
+        val oct = YearMonth.of(2026, 10)
+        val nov = YearMonth.of(2026, 11)
+        val harness =
+            SeshatUiTestHarness(
+                today = LocalDate.of(2026, 11, 15),
+                initialActiveMonth = nov,
+                initialTasks =
+                    listOf(
+                        sampleTask(id = "oct-a11y-1", title = "Archived October entry", status = TaskStatus.DONE)
+                            .copy(loggedDate = LocalDate.of(2026, 10, 12), activeMonth = oct),
+                        sampleTask(id = "nov-a11y-1", title = "Active November entry", status = TaskStatus.OPEN),
+                    ),
+            )
+        composeTestRule.enableAccessibilityChecks()
+        composeTestRule.setContent {
+            harness.AppContent(defaultDarkTheme = false)
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("nav_tab_feed").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("nav_tab_reflection").assertIsDisplayed()
+        composeTestRule.onRoot().tryPerformAccessibilityChecks()
+
+        composeTestRule.onNodeWithTag("header_overflow_menu_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("menu_past_months_archive").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("archive_month_card_2026-10").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("archive_list_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("archive_month_screen").assertIsDisplayed()
+        composeTestRule.onRoot().tryPerformAccessibilityChecks()
+    }
 }

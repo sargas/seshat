@@ -29,7 +29,7 @@ import androidx.compose.ui.unit.dp
 import net.neoturbine.seshat.R
 
 /**
- * Quiet, offline-only indicator shown beneath the journal header when the phone lacks
+ * Quiet, offline-only indicator shown beneath the journal header when the device lacks
  * validated internet connectivity. Stays completely hidden during routine online edits.
  */
 @Composable

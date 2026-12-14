@@ -140,6 +140,8 @@
     <string name="archive_back_cd">Navigate back</string>
     <string name="archive_empty_title">No archived months yet</string>
     <string name="archive_empty_body">Closed months will appear here automatically after you complete a monthly rollover.</string>
+    <string name="archive_detail_placeholder_title">Select a month</string>
+    <string name="archive_detail_placeholder_body">Choose a closed month from the list to read its entries.</string>
     <string name="archive_month_read_only_badge">Read-only</string>
     <string name="archive_month_empty_title">Quiet month</string>
     <string name="archive_month_empty_body">No entries were recorded for %1$s.</string>
@@ -176,7 +178,7 @@
     <string name="settings_account_default_name">Google Account</string>
     <string name="settings_sync_status_active">Cloud sync active</string>
     <string name="settings_sync_status_offline">Offline · changes saved locally</string>
-    <string name="settings_sync_note">Your journal syncs automatically across phones signed into this Google account. Theme and Dynamic color stay local to each phone.</string>
+    <string name="settings_sync_note">Your journal syncs automatically across devices signed into this Google account. Theme and Dynamic color stay local to each device.</string>
     <string name="settings_sign_out_action">Sign out</string>
     <string name="settings_sign_out_dialog_title">Sign out of Seshat?</string>
     <string name="settings_sign_out_dialog_body">Your journal entries stay safely stored in your Google-linked cloud space and will sync back whenever you sign in again.</string>
@@ -203,7 +205,7 @@
 
     <!-- Google Sign-In Welcome Screen -->
     <string name="auth_eyebrow">ROLLING BULLET JOURNAL</string>
-    <string name="auth_headline">Your journal, in sync across your phones.</string>
+    <string name="auth_headline">Your journal, in sync across your devices.</string>
     <string name="auth_body">Sign in with your Google account to privately sync your tasks, monthly rollovers, and past-month archives across devices — no separate password needed.</string>
     <string name="auth_continue_with_google">Continue with Google</string>
     <string name="auth_signing_in">Signing in…</string>

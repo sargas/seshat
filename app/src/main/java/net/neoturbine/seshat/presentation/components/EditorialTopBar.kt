@@ -30,7 +30,7 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun EditorialTopBar(
     title: String,
-    onNavigateBack: () -> Unit,
+    onNavigateBack: (() -> Unit)?,
     backContentDescription: String,
     backButtonTestTag: String,
     modifier: Modifier = Modifier,
@@ -39,30 +39,33 @@ fun EditorialTopBar(
     trailingContent: (@Composable RowScope.() -> Unit)? = null,
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val startPadding = if (onNavigateBack != null) 8.dp else 20.dp
 
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .padding(start = 8.dp, end = 20.dp, top = 12.dp, bottom = 10.dp),
+                    .padding(start = startPadding, end = 20.dp, top = 12.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(
-                onClick = onNavigateBack,
-                modifier =
-                    Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag(backButtonTestTag),
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                    contentDescription = backContentDescription,
-                    tint = colorScheme.onSurface,
-                )
-            }
+            if (onNavigateBack != null) {
+                IconButton(
+                    onClick = onNavigateBack,
+                    modifier =
+                        Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag(backButtonTestTag),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                        contentDescription = backContentDescription,
+                        tint = colorScheme.onSurface,
+                    )
+                }
 
-            Spacer(modifier = Modifier.width(4.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+            }
 
             FlowRow(
                 modifier = Modifier.weight(1f),

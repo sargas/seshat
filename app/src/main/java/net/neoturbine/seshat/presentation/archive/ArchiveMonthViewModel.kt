@@ -2,6 +2,7 @@ package net.neoturbine.seshat.presentation.archive
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.CreationExtras
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -74,5 +75,9 @@ class ArchiveMonthViewModel(
                 }
             }
         }
+    }
+
+    companion object {
+        val YEAR_MONTH_KEY: CreationExtras.Key<YearMonth> = object : CreationExtras.Key<YearMonth> {}
     }
 }

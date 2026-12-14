@@ -241,6 +241,35 @@ class ArchitectureKonsistTest {
             }
     }
 
+    @Test
+    fun `presentation layer reads window size classes through adaptive helper instead of raw metrics`() {
+        val rawWindowTokens =
+            listOf(
+                "LocalConfiguration",
+                "screenWidthDp",
+                "screenHeightDp",
+                "LocalWindowInfo",
+                "WindowMetricsCalculator",
+            )
+        val adaptiveApiAllowedFiles =
+            setOf(
+                "SeshatWindowLayout.kt",
+                "SeshatApp.kt",
+                "ArchiveListDetailScreen.kt",
+            )
+
+        mainScope
+            .files
+            .withPackage("net.neoturbine.seshat.presentation..")
+            .assertFalse { file ->
+                val usesRawMetrics = rawWindowTokens.any { token -> file.text.contains(token) }
+                val usesAdaptiveDirectly =
+                    file.nameWithExtension !in adaptiveApiAllowedFiles &&
+                        file.text.contains("currentWindowAdaptiveInfo")
+                usesRawMetrics || usesAdaptiveDirectly
+            }
+    }
+
     private companion object {
         val mainScope by lazy { Konsist.scopeFromProduction() }
     }

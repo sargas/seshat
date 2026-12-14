@@ -414,7 +414,6 @@ class SeshatResilienceRobolectricTest {
         composeTestRule.onNodeWithTag("archive_detail_back_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("archive_list_screen").assertIsDisplayed()
-        assertEquals(0, harness.taskRepository.activeMonthDetailSubscriptions)
 
         // Scroll to mid-2025 month and verify it opens cleanly too
         composeTestRule
@@ -425,6 +424,12 @@ class SeshatResilienceRobolectricTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("archive_detail_month_header").assertTextContains("June 2025")
         composeTestRule.onNodeWithText("Completed entry for 2025-06", useUnmergedTree = true).assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("archive_detail_back_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("archive_back_button").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(0, harness.taskRepository.activeMonthDetailSubscriptions)
     }
 
     @Test

@@ -46,7 +46,7 @@ fun ArchiveMonthScreen(
     yearMonth: YearMonth,
     detail: ArchivedMonthDetail?,
     isLoading: Boolean,
-    onNavigateBack: () -> Unit,
+    onNavigateBack: (() -> Unit)?,
     modifier: Modifier = Modifier,
     hasLoadError: Boolean = false,
     hasOpenTasks: Boolean = false,
@@ -59,8 +59,8 @@ fun ArchiveMonthScreen(
     Column(
         modifier =
             modifier
-                .fillMaxSize()
                 .widthIn(max = 640.dp)
+                .fillMaxSize()
                 .testTag("archive_month_screen"),
     ) {
         ArchiveMonthTopBar(monthTitle = monthTitle, onNavigateBack = onNavigateBack)
@@ -87,7 +87,7 @@ fun ArchiveMonthScreen(
 @Composable
 private fun ArchiveMonthTopBar(
     monthTitle: String,
-    onNavigateBack: () -> Unit,
+    onNavigateBack: (() -> Unit)?,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     EditorialTopBar(

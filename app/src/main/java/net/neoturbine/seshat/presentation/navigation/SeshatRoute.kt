@@ -16,7 +16,6 @@ import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavHostController
 import kotlinx.serialization.Serializable
-import java.time.YearMonth
 
 /**
  * Type-safe Kotlin Serialization navigation routes for Seshat's NavHost.
@@ -33,15 +32,6 @@ sealed interface SeshatRoute {
 
     @Serializable
     data object Archive : SeshatRoute
-
-    @Serializable
-    data class ArchiveMonth(
-        val yearMonth: String,
-    ) : SeshatRoute {
-        companion object {
-            fun from(yearMonth: YearMonth): ArchiveMonth = ArchiveMonth(yearMonth.toString())
-        }
-    }
 
     @Serializable
     data object Settings : SeshatRoute

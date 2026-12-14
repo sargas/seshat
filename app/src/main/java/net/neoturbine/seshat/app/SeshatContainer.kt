@@ -7,7 +7,6 @@ import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import androidx.navigation.toRoute
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -41,11 +40,9 @@ import net.neoturbine.seshat.domain.usecase.ExecuteMonthlyReflectionUseCase
 import net.neoturbine.seshat.presentation.archive.ArchiveMonthViewModel
 import net.neoturbine.seshat.presentation.archive.ArchiveViewModel
 import net.neoturbine.seshat.presentation.journal.JournalViewModel
-import net.neoturbine.seshat.presentation.navigation.SeshatRoute
 import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionViewModel
 import net.neoturbine.seshat.presentation.settings.AccountDeletionUiState
 import net.neoturbine.seshat.presentation.settings.SettingsViewModel
-import java.time.YearMonth
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -289,9 +286,8 @@ class SeshatContainer internal constructor(
                     )
                 }
                 initializer {
-                    val route = createSavedStateHandle().toRoute<SeshatRoute.ArchiveMonth>()
                     ArchiveMonthViewModel(
-                        yearMonth = YearMonth.parse(route.yearMonth),
+                        yearMonth = requireNotNull(this[ArchiveMonthViewModel.YEAR_MONTH_KEY]),
                         taskRepository = taskRepository,
                         buildArchiveUseCase = buildArchiveUseCase,
                     )

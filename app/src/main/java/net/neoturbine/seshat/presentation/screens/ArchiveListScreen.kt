@@ -30,6 +30,7 @@ import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import net.neoturbine.seshat.R
@@ -47,6 +48,7 @@ fun ArchiveListScreen(
     onSelectMonth: (YearMonth) -> Unit,
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
+    selectedMonth: YearMonth? = null,
     onRetry: () -> Unit = {},
 ) {
     val colorScheme = MaterialTheme.colorScheme
@@ -54,8 +56,8 @@ fun ArchiveListScreen(
     Column(
         modifier =
             modifier
-                .fillMaxSize()
                 .widthIn(max = 640.dp)
+                .fillMaxSize()
                 .testTag("archive_list_screen"),
     ) {
         EditorialTopBar(
@@ -121,6 +123,7 @@ fun ArchiveListScreen(
                     ) { summary ->
                         ArchivedMonthCard(
                             summary = summary,
+                            isSelected = summary.yearMonth == selectedMonth,
                             onClick = { onSelectMonth(summary.yearMonth) },
                         )
                     }
@@ -133,6 +136,7 @@ fun ArchiveListScreen(
 @Composable
 private fun ArchivedMonthCard(
     summary: ArchivedMonthSummary,
+    isSelected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -142,16 +146,26 @@ private fun ArchivedMonthCard(
         remember(summary.yearMonth, locale) {
             formatMonthHeader(summary.yearMonth, locale)
         }
+    val containerColor = if (isSelected) colorScheme.secondaryContainer else colorScheme.surfaceContainerLow
+    val contentColor = if (isSelected) colorScheme.onSecondaryContainer else colorScheme.onSurface
+    val iconColor = if (isSelected) colorScheme.onSecondaryContainer else colorScheme.onSurfaceVariant
+    val border =
+        if (isSelected) {
+            BorderStroke(1.5.dp, colorScheme.primary)
+        } else {
+            BorderStroke(1.dp, colorScheme.outline)
+        }
 
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(14.dp),
-        color = colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, colorScheme.outline),
+        color = containerColor,
+        border = border,
         modifier =
             modifier
                 .fillMaxWidth()
                 .minimumInteractiveComponentSize()
+                .semantics { selected = isSelected }
                 .testTag("archive_month_card_${summary.yearMonth}"),
     ) {
         Row(
@@ -165,14 +179,14 @@ private fun ArchivedMonthCard(
             Text(
                 text = monthTitle,
                 style = MaterialTheme.typography.titleLarge,
-                color = colorScheme.onSurface,
+                color = contentColor,
                 modifier = Modifier.weight(1f),
             )
 
             Icon(
                 imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
                 contentDescription = null,
-                tint = colorScheme.onSurfaceVariant,
+                tint = iconColor,
                 modifier = Modifier.size(22.dp),
             )
         }
