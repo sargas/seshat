@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Material You / API 35+ system surface & semantic widget tokens (Light) -->
+    <color name="widget_surface">@android:color/system_surface_container_light</color>
+    <color name="widget_outline">@android:color/system_outline_variant_light</color>
+    <color name="widget_on_surface">@android:color/system_on_surface_light</color>
+    <color name="widget_on_surface_variant">@android:color/system_on_surface_variant_light</color>
+
+    <color name="widget_badge_monthly_bg">@android:color/system_tertiary_container_light</color>
+    <color name="widget_badge_monthly_fg">@android:color/system_on_tertiary_container_light</color>
+
+    <color name="widget_badge_daily_bg">@android:color/system_primary_container_light</color>
+    <color name="widget_badge_daily_fg">@android:color/system_on_primary_container_light</color>
+
+    <color name="widget_badge_neutral_bg">@android:color/system_surface_container_high_light</color>
+    <color name="widget_badge_neutral_fg">@android:color/system_on_surface_variant_light</color>
+</resources>

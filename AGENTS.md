@@ -17,10 +17,10 @@ Seshat uses **Decoupled MVI + Ports & Adapters (Hexagonal / Clean Architecture)*
 
 ```text
 app/src/main/java/net/neoturbine/seshat/
-├── domain/          # Pure Kotlin ONLY — immutable models, outbound repository/clock ports, and pure business use cases
-│   ├── model/       # Task, TaskStatus, MonthFeed, RolloverDecision, Archive models, DisplayPreferences, UserAccount
-│   ├── port/        # TaskRepository, AuthSessionRepository, ConnectivityRepository, JournalPreferencesRepository, ClockProvider
-│   └── usecase/     # BuildMonthFeedUseCase, BuildRolloverQueueUseCase, ExecuteMonthlyReflectionUseCase, BuildArchiveUseCase
+├── domain/          # Pure Kotlin ONLY — immutable models, outbound repository/clock/observer ports, and pure business use cases
+│   ├── model/       # Task, TaskStatus, MonthFeed, ReflectionStatus, RolloverDecision, Archive models, DisplayPreferences, UserAccount
+│   ├── port/        # TaskRepository, AuthSessionRepository, ConnectivityRepository, JournalPreferencesRepository, ClockProvider, ReflectionStatusObserver
+│   └── usecase/     # BuildMonthFeedUseCase, EvaluateReflectionStatusUseCase, BuildRolloverQueueUseCase, ExecuteMonthlyReflectionUseCase, BuildArchiveUseCase
 ├── data/            # Android & cloud persistence adapters implementing domain ports
 │   ├── remote/      # Firestore DTOs, rule-aligned payload builders, and structured error logging
 │   └── repository/  # FirestoreTaskRepository, FirebaseAuthSessionRepository, AndroidConnectivityRepository, DataStorePreferencesRepository
@@ -35,7 +35,8 @@ app/src/main/java/net/neoturbine/seshat/
 │   ├── screens/     # Auth, Feed, Daily Reflection, Monthly Reflection, Archive list-detail, and Settings screens
 │   └── SeshatApp.kt # M3 NavigationSuiteScaffold shell, SnackbarHost, type-safe NavHost, and ON_RESUME clock refresh
 ├── ui/theme/        # Warm Paper & Ink M3 Light/Dark schemes, calibrated SeshatExtendedColors tokens, and bundled fonts
-├── app/             # Composition root (SeshatApplication, SeshatContainer, GoogleCredentialAuthController)
+├── widget/          # Native AppWidgetProvider/RemoteViews home-screen reflection status widget and WorkManager refresh worker (depends only on domain)
+├── app/             # Composition root (SeshatApplication + Configuration.Provider, SeshatContainer, SeshatWorkerFactory, AuthSessionCleanup, GoogleCredentialAuthController)
 └── MainActivity.kt  # Cold-start theme pre-draw gate, edge-to-edge system bars, and Google Sign-In auth gate
 ```
 

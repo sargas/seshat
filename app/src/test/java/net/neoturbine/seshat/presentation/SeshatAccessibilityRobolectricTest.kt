@@ -37,6 +37,7 @@ import net.neoturbine.seshat.domain.model.ArchivedMonthSummary
 import net.neoturbine.seshat.domain.model.DailyLogSection
 import net.neoturbine.seshat.domain.model.DisplayPreferences
 import net.neoturbine.seshat.domain.model.MonthFeed
+import net.neoturbine.seshat.domain.model.ReflectionStatus
 import net.neoturbine.seshat.domain.model.RolloverDraftChoice
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
@@ -610,6 +611,7 @@ class SeshatAccessibilityRobolectricTest {
                 feed = feed,
                 reflectionFeed = feed,
                 pendingRolloverTarget = YearMonth.of(2026, 12),
+                reflectionStatus = ReflectionStatus.MONTHLY_PENDING,
                 isOffline = true,
                 isLoading = false,
             )
@@ -932,6 +934,7 @@ class SeshatAccessibilityRobolectricTest {
                         JournalUiState(
                             activeYearMonth = sampleMonth,
                             today = sampleToday,
+                            reflectionStatus = ReflectionStatus.DAILY_PENDING,
                             feed = feed,
                             reflectionFeed = feed,
                             isLoading = false,

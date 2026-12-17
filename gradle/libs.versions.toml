@@ -38,6 +38,7 @@ commonsLang3 = { require = "3.22.0" }
 httpclient = { require = "4.5.14" }
 jsoup = { require = "1.23.2" }
 profileinstaller = "1.4.1"
+work = "2.10.1"
 mockito = "5.25.0"
 
 
@@ -89,6 +90,8 @@ commons-lang3 = { group = "org.apache.commons", name = "commons-lang3", version.
 httpclient = { group = "org.apache.httpcomponents", name = "httpclient", version.ref = "httpclient" }
 jsoup = { group = "org.jsoup", name = "jsoup", version.ref = "jsoup" }
 androidx-profileinstaller = { group = "androidx.profileinstaller", name = "profileinstaller", version.ref = "profileinstaller" }
+androidx-work-runtime-ktx = { group = "androidx.work", name = "work-runtime-ktx", version.ref = "work" }
+androidx-work-testing = { group = "androidx.work", name = "work-testing", version.ref = "work" }
 mockito-core = { group = "org.mockito", name = "mockito-core", version.ref = "mockito" }
 
 

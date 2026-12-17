@@ -29,12 +29,14 @@ class ArchitectureKonsistTest {
                 val data = Layer("Data", "net.neoturbine.seshat.data..")
                 val presentation = Layer("Presentation", "net.neoturbine.seshat.presentation..")
                 val theme = Layer("Theme", "net.neoturbine.seshat.ui.theme..")
+                val widget = Layer("Widget", "net.neoturbine.seshat.widget..")
                 val app = Layer("App", "net.neoturbine.seshat.app..")
 
                 domain.dependsOnNothing()
                 data.dependsOn(domain)
                 presentation.dependsOn(domain, theme)
-                app.dependsOn(domain, data, presentation)
+                widget.dependsOn(domain)
+                app.dependsOn(domain, data, presentation, widget)
             }
 
         mainScope
@@ -80,6 +82,28 @@ class ArchitectureKonsistTest {
         mainScope
             .files
             .withPackage("net.neoturbine.seshat.presentation..")
+            .assertFalse { file ->
+                file.imports.any { import ->
+                    forbiddenPrefixes.any { prefix -> import.name.startsWith(prefix) }
+                }
+            }
+    }
+
+    @Test
+    fun `widget layer never imports persistence cloud auth compose or data frameworks`() {
+        val forbiddenPrefixes =
+            listOf(
+                "androidx.compose.",
+                "androidx.datastore.",
+                "com.google.firebase.",
+                "androidx.credentials.",
+                "net.neoturbine.seshat.data.",
+                "net.neoturbine.seshat.presentation.",
+            )
+
+        mainScope
+            .files
+            .withPackage("net.neoturbine.seshat.widget..")
             .assertFalse { file ->
                 file.imports.any { import ->
                     forbiddenPrefixes.any { prefix -> import.name.startsWith(prefix) }

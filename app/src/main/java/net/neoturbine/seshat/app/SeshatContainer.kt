@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import net.neoturbine.seshat.MainActivity
 import net.neoturbine.seshat.R
 import net.neoturbine.seshat.data.repository.AndroidConnectivityRepository
 import net.neoturbine.seshat.data.repository.DataStorePreferencesRepository
@@ -30,12 +31,14 @@ import net.neoturbine.seshat.domain.port.ClockProvider
 import net.neoturbine.seshat.domain.port.ConnectivityRepository
 import net.neoturbine.seshat.domain.port.JournalPreferencesRepository
 import net.neoturbine.seshat.domain.port.QuickCaptureDraftRepository
+import net.neoturbine.seshat.domain.port.ReflectionStatusObserver
 import net.neoturbine.seshat.domain.port.RolloverDraftRepository
 import net.neoturbine.seshat.domain.port.SystemClockProvider
 import net.neoturbine.seshat.domain.port.TaskRepository
 import net.neoturbine.seshat.domain.usecase.BuildArchiveUseCase
 import net.neoturbine.seshat.domain.usecase.BuildMonthFeedUseCase
 import net.neoturbine.seshat.domain.usecase.BuildRolloverQueueUseCase
+import net.neoturbine.seshat.domain.usecase.EvaluateReflectionStatusUseCase
 import net.neoturbine.seshat.domain.usecase.ExecuteMonthlyReflectionUseCase
 import net.neoturbine.seshat.presentation.archive.ArchiveMonthViewModel
 import net.neoturbine.seshat.presentation.archive.ArchiveViewModel
@@ -43,6 +46,11 @@ import net.neoturbine.seshat.presentation.journal.JournalViewModel
 import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionViewModel
 import net.neoturbine.seshat.presentation.settings.AccountDeletionUiState
 import net.neoturbine.seshat.presentation.settings.SettingsViewModel
+import net.neoturbine.seshat.widget.AndroidReflectionWidgetSurface
+import net.neoturbine.seshat.widget.ReflectionWidgetCoordinator
+import net.neoturbine.seshat.widget.ReflectionWidgetSurface
+import net.neoturbine.seshat.widget.ReflectionWidgetWorkScheduler
+import net.neoturbine.seshat.widget.WorkManagerReflectionWidgetScheduler
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -132,8 +140,33 @@ class SeshatContainer internal constructor(
     }
 
     val buildMonthFeedUseCase: BuildMonthFeedUseCase = BuildMonthFeedUseCase()
+    val evaluateReflectionStatusUseCase: EvaluateReflectionStatusUseCase = EvaluateReflectionStatusUseCase()
     val buildRolloverQueueUseCase: BuildRolloverQueueUseCase = BuildRolloverQueueUseCase()
     val buildArchiveUseCase: BuildArchiveUseCase = BuildArchiveUseCase()
+
+    private val widgetSurface: ReflectionWidgetSurface by lazy {
+        overrides.widgetSurface
+            ?: AndroidReflectionWidgetSurface(
+                context = appContext,
+                launchActivityClass = MainActivity::class.java,
+            )
+    }
+
+    private val widgetWorkScheduler: ReflectionWidgetWorkScheduler by lazy {
+        overrides.widgetWorkScheduler ?: WorkManagerReflectionWidgetScheduler(context = appContext)
+    }
+
+    val reflectionWidgetCoordinator: ReflectionWidgetCoordinator by lazy {
+        ReflectionWidgetCoordinator(
+            authSessionRepository = authSessionRepository,
+            connectivityRepository = connectivityRepository,
+            clockProvider = clockProvider,
+            evaluateReflectionStatusUseCase = evaluateReflectionStatusUseCase,
+            taskRepositoryForUser = ::taskRepositoryForUser,
+            surface = widgetSurface,
+            scheduler = widgetWorkScheduler,
+        )
+    }
 
     private val _accountDeletedConfirmation = MutableStateFlow(false)
     val accountDeletedConfirmation: StateFlow<Boolean> = _accountDeletedConfirmation.asStateFlow()
@@ -185,8 +218,25 @@ class SeshatContainer internal constructor(
             clearQuickCaptureDraft = { userId -> userScope(userId).quickCaptureDraftRepository.clearDraft() },
             clearActiveSession = ::clearActiveSession,
             clearFirestorePersistence = ::clearFirestorePersistence,
+            onAccountTransition = { newUserId -> reflectionWidgetCoordinator.onAuthTransition(newUserId) },
             onCleanupStateChanged = onCleanupStateChanged,
         )
+
+    private fun taskRepositoryForUser(userId: String): TaskRepository =
+        synchronized(sessionLock) {
+            currentSession?.takeIf { it.userId == userId }?.scope?.taskRepository
+        } ?: userScope(userId).taskRepository
+
+    internal fun reflectionStatusObserverForUser(userId: String): ReflectionStatusObserver {
+        val observers =
+            buildList {
+                add(reflectionWidgetCoordinator.observerForUser(userId))
+                addAll(overrides.additionalReflectionStatusObservers)
+            }
+        return ReflectionStatusObserver { status ->
+            observers.forEach { observer -> observer.onReflectionStatusChanged(status) }
+        }
+    }
 
     fun userScope(userId: String): UserSessionScope = UserSessionScope(userId)
 
@@ -261,11 +311,13 @@ class SeshatContainer internal constructor(
                     JournalViewModel(
                         taskRepository = taskRepository,
                         buildMonthFeedUseCase = buildMonthFeedUseCase,
+                        evaluateReflectionStatusUseCase = evaluateReflectionStatusUseCase,
                         clockProvider = clockProvider,
                         connectivityRepository = connectivityRepository,
                         rolloverDraftRepository = rolloverDraftRepository,
                         quickCaptureDraftRepository = quickCaptureDraftRepository,
                         savedStateHandle = createSavedStateHandle(),
+                        reflectionStatusObserver = reflectionStatusObserverForUser(userId),
                     )
                 }
                 initializer {
@@ -314,4 +366,7 @@ internal data class SeshatContainerOverrides(
     val rolloverDraftRepositoryFactory: ((String) -> RolloverDraftRepository)? = null,
     val quickCaptureDraftRepositoryFactory: ((String) -> QuickCaptureDraftRepository)? = null,
     val clearFirestorePersistence: (suspend () -> Unit)? = null,
+    val widgetSurface: ReflectionWidgetSurface? = null,
+    val widgetWorkScheduler: ReflectionWidgetWorkScheduler? = null,
+    val additionalReflectionStatusObservers: List<ReflectionStatusObserver> = emptyList(),
 )
