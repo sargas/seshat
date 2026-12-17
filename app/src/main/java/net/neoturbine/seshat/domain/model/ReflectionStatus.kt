@@ -22,3 +22,13 @@ data class ReflectionEligibility(
     val pendingRolloverTarget: YearMonth?,
     val hasLateSyncedPriorOpenTasks: Boolean,
 )
+
+/**
+ * Server-confirmed journal snapshot used to evaluate [ReflectionStatus] during background
+ * refreshes without falling back to potentially stale local cache.
+ */
+data class ReflectionSnapshot(
+    val meta: JournalMeta,
+    val activeTasks: List<Task>,
+    val priorOpenTasks: List<Task>,
+)

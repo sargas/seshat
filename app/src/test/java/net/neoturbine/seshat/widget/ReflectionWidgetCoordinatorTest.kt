@@ -1,16 +1,19 @@
 package net.neoturbine.seshat.widget
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import net.neoturbine.seshat.domain.model.JournalMeta
+import net.neoturbine.seshat.domain.model.ReflectionSnapshot
 import net.neoturbine.seshat.domain.model.ReflectionStatus
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
@@ -22,12 +25,16 @@ import net.neoturbine.seshat.domain.usecase.EvaluateReflectionStatusUseCase
 import net.neoturbine.seshat.testutil.FakeClockProvider
 import net.neoturbine.seshat.testutil.FakeTaskRepository
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
+import java.util.Collections
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ReflectionWidgetCoordinatorTest {
@@ -111,8 +118,8 @@ class ReflectionWidgetCoordinatorTest {
     fun `refreshNow renders unavailable on repository failure or snapshot timeout`() =
         runTest {
             val failingRepo =
-                object : TaskRepository by FakeTaskRepository(november) {
-                    override fun observeJournalMeta(): Flow<JournalMeta> = flow { throw IOException("Network error") }
+                FakeTaskRepository(november).apply {
+                    failNextServerReflectionSnapshot = true
                 }
             val surface = FakeWidgetSurface(installed = true)
             val failingCoordinator =
@@ -126,7 +133,10 @@ class ReflectionWidgetCoordinatorTest {
 
             val hangingRepo =
                 object : TaskRepository by FakeTaskRepository(november) {
-                    override fun observeJournalMeta(): Flow<JournalMeta> = flow { CompletableDeferred<Unit>().await() }
+                    override suspend fun fetchServerReflectionSnapshot(): ReflectionSnapshot {
+                        CompletableDeferred<Unit>().await()
+                        error("unreachable")
+                    }
                 }
             val timeoutSurface = FakeWidgetSurface(installed = true)
             val timeoutCoordinator =
@@ -144,6 +154,43 @@ class ReflectionWidgetCoordinatorTest {
 
             assertEquals(WidgetRefreshOutcome.RETRY, outcome)
             assertEquals(listOf(ReflectionWidgetState.UNAVAILABLE), timeoutSurface.renders)
+        }
+
+    @Test
+    fun `refreshNow reads server reflection snapshot instead of cached observation flows`() =
+        runTest {
+            val staleCachedRepo =
+                object : TaskRepository by FakeTaskRepository(initialMonth = november) {
+                    override fun observeJournalMeta(): Flow<JournalMeta> =
+                        flow { error("refreshNow must not read cache-first observation flows") }
+
+                    override suspend fun fetchServerReflectionSnapshot(): ReflectionSnapshot =
+                        ReflectionSnapshot(
+                            meta = JournalMeta(activeYearMonth = november),
+                            activeTasks =
+                                listOf(
+                                    Task(
+                                        id = "server-yesterday",
+                                        title = "Fresh task from another device",
+                                        status = TaskStatus.OPEN,
+                                        loggedDate = LocalDate.of(2026, 11, 26),
+                                        activeMonth = november,
+                                        createdAt = Instant.ofEpochMilli(100L),
+                                    ),
+                                ),
+                            priorOpenTasks = emptyList(),
+                        )
+                }
+            val surface = FakeWidgetSurface(installed = true)
+            val coordinator =
+                createCoordinator(
+                    account = alice,
+                    surface = surface,
+                    taskRepositoryForUser = { staleCachedRepo },
+                )
+
+            assertEquals(WidgetRefreshOutcome.SUCCESS, coordinator.refreshNow())
+            assertEquals(listOf(ReflectionWidgetState.DAILY_PENDING), surface.renders)
         }
 
     @Test
@@ -201,25 +248,25 @@ class ReflectionWidgetCoordinatorTest {
             val surface = FakeWidgetSurface(installed = true)
             val scheduler = FakeWorkScheduler()
             val delayedRepo =
-                object : TaskRepository by FakeTaskRepository(
-                    initialMonth = november,
-                    initialTasks =
-                        listOf(
-                            Task(
-                                id = "nov-1",
-                                title = "Alice task",
-                                status = TaskStatus.OPEN,
-                                loggedDate = LocalDate.of(2026, 11, 20),
-                                activeMonth = november,
-                                createdAt = Instant.ofEpochMilli(100L),
-                            ),
-                        ),
-                ) {
-                    override fun observeJournalMeta(): Flow<JournalMeta> =
-                        flow {
-                            gate.await()
-                            emit(JournalMeta(activeYearMonth = november))
-                        }
+                object : TaskRepository by FakeTaskRepository(initialMonth = november) {
+                    override suspend fun fetchServerReflectionSnapshot(): ReflectionSnapshot {
+                        gate.await()
+                        return ReflectionSnapshot(
+                            meta = JournalMeta(activeYearMonth = november),
+                            activeTasks =
+                                listOf(
+                                    Task(
+                                        id = "nov-1",
+                                        title = "Alice task",
+                                        status = TaskStatus.OPEN,
+                                        loggedDate = LocalDate.of(2026, 11, 20),
+                                        activeMonth = november,
+                                        createdAt = Instant.ofEpochMilli(100L),
+                                    ),
+                                ),
+                            priorOpenTasks = emptyList(),
+                        )
+                    }
                 }
             val coordinator =
                 createCoordinator(
@@ -255,25 +302,25 @@ class ReflectionWidgetCoordinatorTest {
             val surface = FakeWidgetSurface(installed = true)
             val scheduler = FakeWorkScheduler()
             val aliceRepo =
-                object : TaskRepository by FakeTaskRepository(
-                    initialMonth = november,
-                    initialTasks =
-                        listOf(
-                            Task(
-                                id = "alice-task",
-                                title = "Alice task",
-                                status = TaskStatus.OPEN,
-                                loggedDate = LocalDate.of(2026, 11, 20),
-                                activeMonth = november,
-                                createdAt = Instant.ofEpochMilli(100L),
-                            ),
-                        ),
-                ) {
-                    override fun observeJournalMeta(): Flow<JournalMeta> =
-                        flow {
-                            aliceGate.await()
-                            emit(JournalMeta(activeYearMonth = november))
-                        }
+                object : TaskRepository by FakeTaskRepository(initialMonth = november) {
+                    override suspend fun fetchServerReflectionSnapshot(): ReflectionSnapshot {
+                        aliceGate.await()
+                        return ReflectionSnapshot(
+                            meta = JournalMeta(activeYearMonth = november),
+                            activeTasks =
+                                listOf(
+                                    Task(
+                                        id = "alice-task",
+                                        title = "Alice task",
+                                        status = TaskStatus.OPEN,
+                                        loggedDate = LocalDate.of(2026, 11, 20),
+                                        activeMonth = november,
+                                        createdAt = Instant.ofEpochMilli(100L),
+                                    ),
+                                ),
+                            priorOpenTasks = emptyList(),
+                        )
+                    }
                 }
             val bobRepo = FakeTaskRepository(initialMonth = november)
             val coordinator =
@@ -329,7 +376,9 @@ class ReflectionWidgetCoordinatorTest {
 
         aliceObserver.onReflectionStatusChanged(ReflectionStatus.DAILY_PENDING)
         assertEquals(listOf(ReflectionWidgetState.DAILY_PENDING), surface.renders)
-        assertTrue("Foreground updates must not enqueue redundant WorkManager reads", scheduler.events.isEmpty())
+        assertEquals(listOf("cancelImmediate"), scheduler.events)
+        assertFalse("Foreground updates must not enqueue redundant WorkManager reads", "immediate" in scheduler.events)
+        assertFalse("Foreground updates must not enqueue redundant WorkManager reads", "periodic" in scheduler.events)
 
         // Stale observer from Alice after switching to Bob is ignored
         authFlow.value = bob
@@ -340,6 +389,195 @@ class ReflectionWidgetCoordinatorTest {
         surface.installed = false
         coordinator.observerForUser(bob.uid).onReflectionStatusChanged(ReflectionStatus.CLEAR)
         assertEquals(listOf(ReflectionWidgetState.DAILY_PENDING), surface.renders)
+    }
+
+    @Test
+    fun `in-flight background refresh does not overwrite newer foreground status`() =
+        runTest {
+            val gate = CompletableDeferred<Unit>()
+            val surface = FakeWidgetSurface(installed = true)
+            val scheduler = FakeWorkScheduler()
+            val delayedRepo =
+                object : TaskRepository by FakeTaskRepository(initialMonth = november) {
+                    override suspend fun fetchServerReflectionSnapshot(): ReflectionSnapshot {
+                        gate.await()
+                        return ReflectionSnapshot(
+                            meta = JournalMeta(activeYearMonth = november),
+                            activeTasks =
+                                listOf(
+                                    Task(
+                                        id = "nov-1",
+                                        title = "Stale task before foreground completion",
+                                        status = TaskStatus.OPEN,
+                                        loggedDate = LocalDate.of(2026, 11, 20),
+                                        activeMonth = november,
+                                        createdAt = Instant.ofEpochMilli(100L),
+                                    ),
+                                ),
+                            priorOpenTasks = emptyList(),
+                        )
+                    }
+                }
+            val coordinator =
+                createCoordinator(
+                    account = alice,
+                    surface = surface,
+                    scheduler = scheduler,
+                    taskRepositoryForUser = { delayedRepo },
+                )
+
+            val refreshJob = launch { coordinator.refreshNow() }
+            runCurrent()
+
+            // Foreground reflection completes while the older background refresh is still in flight
+            coordinator.observerForUser(alice.uid).onReflectionStatusChanged(ReflectionStatus.CLEAR)
+            assertEquals(listOf(ReflectionWidgetState.CLEAR), surface.renders)
+            assertEquals(listOf("cancelImmediate"), scheduler.events)
+
+            // Older background refresh returns DAILY_PENDING -> must NOT overwrite CLEAR
+            gate.complete(Unit)
+            advanceUntilIdle()
+            refreshJob.join()
+
+            assertEquals(listOf(ReflectionWidgetState.CLEAR), surface.renders)
+        }
+
+    @Test
+    fun `onWidgetUpdated while signed out renders signed out without enqueueing immediate refresh`() {
+        val surface = FakeWidgetSurface(installed = true)
+        val scheduler = FakeWorkScheduler()
+        val coordinator = createCoordinator(account = null, surface = surface, scheduler = scheduler)
+
+        coordinator.onWidgetUpdated(intArrayOf(7))
+
+        assertEquals(listOf(listOf(7) to ReflectionWidgetState.SIGNED_OUT), surface.idRenders)
+        assertEquals(listOf("periodic"), scheduler.events)
+    }
+
+    @Test
+    fun `concurrent sign-out during refresh publication never ends with prior user status`() {
+        val authFlow = MutableStateFlow<UserAccount?>(alice)
+        val renderEntered = CountDownLatch(1)
+        val allowRenderFinish = CountDownLatch(1)
+        val renders = Collections.synchronizedList(mutableListOf<ReflectionWidgetState>())
+        val blockingSurface =
+            object : ReflectionWidgetSurface {
+                override fun hasInstalledWidgets(): Boolean = true
+
+                override fun render(state: ReflectionWidgetState) {
+                    renders += state
+                    if (state == ReflectionWidgetState.DAILY_PENDING) {
+                        renderEntered.countDown()
+                        assertTrue(allowRenderFinish.await(5, TimeUnit.SECONDS))
+                    }
+                }
+
+                override fun renderForIds(
+                    appWidgetIds: IntArray,
+                    state: ReflectionWidgetState,
+                ) {
+                    renders += state
+                }
+            }
+        val repo =
+            FakeTaskRepository(
+                initialMonth = november,
+                initialTasks =
+                    listOf(
+                        Task(
+                            id = "nov-1",
+                            title = "Alice task",
+                            status = TaskStatus.OPEN,
+                            loggedDate = LocalDate.of(2026, 11, 20),
+                            activeMonth = november,
+                            createdAt = Instant.ofEpochMilli(100L),
+                        ),
+                    ),
+            )
+        val coordinator =
+            createCoordinator(
+                accountFlow = authFlow,
+                surface = blockingSurface,
+                taskRepositoryForUser = { repo },
+            )
+
+        runBlocking {
+            val refreshJob = launch(Dispatchers.Default) { coordinator.refreshNow() }
+            assertTrue(renderEntered.await(5, TimeUnit.SECONDS))
+
+            val signOutJob =
+                launch(Dispatchers.Default) {
+                    authFlow.value = null
+                    coordinator.onAuthTransition(null)
+                }
+            // Wait briefly so signOutJob blocks on stateLock while refreshJob holds it in render()
+            Thread.sleep(50)
+            allowRenderFinish.countDown()
+
+            refreshJob.join()
+            signOutJob.join()
+        }
+
+        // Because stateLock serializes render + sign-out, SIGNED_OUT is guaranteed to be last.
+        assertEquals(
+            listOf(ReflectionWidgetState.DAILY_PENDING, ReflectionWidgetState.SIGNED_OUT),
+            renders.toList(),
+        )
+    }
+
+    @Test
+    fun `stale worker without installed widgets cannot cancel work scheduled for newly installed widget`() {
+        val cancelStarted = CountDownLatch(1)
+        val allowCancelFinish = CountDownLatch(1)
+        val schedulerEvents = Collections.synchronizedList(mutableListOf<String>())
+        val surface = FakeWidgetSurface(installed = false)
+        val blockingScheduler =
+            object : ReflectionWidgetWorkScheduler {
+                override fun schedulePeriodicRefresh() {
+                    schedulerEvents += "periodic"
+                }
+
+                override fun enqueueImmediateRefresh() {
+                    schedulerEvents += "immediate"
+                }
+
+                override fun cancelImmediateRefresh() {
+                    schedulerEvents += "cancelImmediate"
+                }
+
+                override fun cancelAllWork() {
+                    schedulerEvents += "cancelAll"
+                    cancelStarted.countDown()
+                    assertTrue(allowCancelFinish.await(5, TimeUnit.SECONDS))
+                }
+            }
+        val coordinator =
+            createCoordinator(
+                account = alice,
+                surface = surface,
+                scheduler = blockingScheduler,
+            )
+
+        runBlocking {
+            val staleWorkerJob = launch(Dispatchers.Default) { coordinator.refreshNow() }
+            assertTrue(cancelStarted.await(5, TimeUnit.SECONDS))
+
+            // User adds a widget while the stale worker is still in its no-widgets cleanup path
+            val installJob =
+                launch(Dispatchers.Default) {
+                    surface.installed = true
+                    coordinator.onWidgetEnabled()
+                }
+            Thread.sleep(50)
+            allowCancelFinish.countDown()
+
+            staleWorkerJob.join()
+            installJob.join()
+        }
+
+        // Because stateLock serializes check+cancel with onWidgetEnabled, cancelAll finishes
+        // strictly BEFORE the newly installed widget schedules periodic + immediate work.
+        assertEquals(listOf("cancelAll", "periodic", "immediate"), schedulerEvents.toList())
     }
 
     private fun createCoordinator(

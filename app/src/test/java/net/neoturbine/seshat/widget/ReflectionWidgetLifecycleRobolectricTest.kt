@@ -8,6 +8,7 @@ import android.widget.TextView
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.Configuration
 import androidx.work.ListenableWorker
+import androidx.work.NetworkType
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.testing.SynchronousExecutor
@@ -46,12 +47,16 @@ import java.time.YearMonth
 class ReflectionWidgetLifecycleRobolectricTest {
     private lateinit var app: SeshatApplication
     private lateinit var context: Context
+    private lateinit var signedInAccountFlow: MutableStateFlow<UserAccount?>
 
     @Before
     fun setUp() {
         app = ApplicationProvider.getApplicationContext()
         context = app
-        val signedOutFlow = MutableStateFlow<UserAccount?>(null)
+        signedInAccountFlow =
+            MutableStateFlow(
+                UserAccount(uid = "alice_uid_123", displayName = "Example User", email = "example@example.com"),
+            )
         val offlineFlow = MutableStateFlow(false)
         app.container =
             SeshatContainer(
@@ -60,9 +65,9 @@ class ReflectionWidgetLifecycleRobolectricTest {
                     SeshatContainerOverrides(
                         authSessionRepository =
                             object : AuthSessionRepository {
-                                override fun observeSignedInAccount(): Flow<UserAccount?> = signedOutFlow
+                                override fun observeSignedInAccount(): Flow<UserAccount?> = signedInAccountFlow
 
-                                override fun currentAccount(): UserAccount? = signedOutFlow.value
+                                override fun currentAccount(): UserAccount? = signedInAccountFlow.value
                             },
                         connectivityRepository =
                             object : ConnectivityRepository {
@@ -173,6 +178,8 @@ class ReflectionWidgetLifecycleRobolectricTest {
                 .get()
         assertTrue(periodicInfos.any { !it.state.isFinished })
         assertTrue(immediateInfos.isNotEmpty())
+        assertTrue(periodicInfos.all { it.constraints.requiredNetworkType == NetworkType.CONNECTED })
+        assertTrue(immediateInfos.all { it.constraints.requiredNetworkType == NetworkType.CONNECTED })
 
         // Multiple widgets updated and restored after restart
         provider.onUpdate(context, appWidgetManager, widgetIds)

@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.onStart
 import net.neoturbine.seshat.domain.model.JournalMeta
+import net.neoturbine.seshat.domain.model.ReflectionSnapshot
 import net.neoturbine.seshat.domain.model.RolloverCommitResult
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
@@ -36,6 +37,7 @@ class FakeTaskRepository(
     var failNextClosedMonthsStream: Boolean = false
     var failNextMonthDetailStream: Boolean = false
     var failNextDeleteAllUserData: Boolean = false
+    var failNextServerReflectionSnapshot: Boolean = false
     var nextRolloverCommitResult: RolloverCommitResult? = null
     var deleteAllUserDataCalls: Int = 0
     var rolloverCalls: Int = 0
@@ -103,6 +105,26 @@ class FakeTaskRepository(
             throw IOException("Simulated load error")
         }
         return store.value.values.filter { it.activeMonth.isBefore(beforeMonth) && it.status == TaskStatus.OPEN }
+    }
+
+    override suspend fun fetchServerReflectionSnapshot(): ReflectionSnapshot {
+        if (failNextServerReflectionSnapshot) {
+            failNextServerReflectionSnapshot = false
+            throw IOException("Simulated server reflection snapshot failure")
+        }
+        val currentActiveMonth = activeMonth.value
+        val allTasks = store.value.values
+        return ReflectionSnapshot(
+            meta =
+                JournalMeta(
+                    activeYearMonth = currentActiveMonth,
+                    lastDailyReflectionDate = lastDailyReflectionDate.value,
+                ),
+            activeTasks =
+                allTasks.filter { !it.activeMonth.isBefore(currentActiveMonth) && it.status != TaskStatus.MIGRATED },
+            priorOpenTasks =
+                allTasks.filter { it.activeMonth.isBefore(currentActiveMonth) && it.status == TaskStatus.OPEN },
+        )
     }
 
     override suspend fun getTaskById(id: String): Task? {

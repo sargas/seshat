@@ -2,6 +2,7 @@ package net.neoturbine.seshat.domain.port
 
 import kotlinx.coroutines.flow.Flow
 import net.neoturbine.seshat.domain.model.JournalMeta
+import net.neoturbine.seshat.domain.model.ReflectionSnapshot
 import net.neoturbine.seshat.domain.model.RolloverCommitResult
 import net.neoturbine.seshat.domain.model.Task
 import java.time.LocalDate
@@ -38,6 +39,13 @@ interface TaskRepository {
      * Returns all OPEN tasks from months strictly before [beforeMonth] for Monthly Reflection triage.
      */
     suspend fun getOpenTasksBeforeMonth(beforeMonth: YearMonth): List<Task>
+
+    /**
+     * Fetches a server-confirmed [ReflectionSnapshot] (`journal_meta`, active-month non-migrated
+     * tasks, and prior-month open tasks) without falling back to local cache, so background
+     * reflection checks do not render stale cross-device state as fresh.
+     */
+    suspend fun fetchServerReflectionSnapshot(): ReflectionSnapshot
 
     suspend fun getTaskById(id: String): Task?
 

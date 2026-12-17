@@ -30,19 +30,20 @@ class WorkManagerReflectionWidgetScheduler(
 
     private fun workManager(): WorkManager = WorkManager.getInstance(appContext)
 
+    private fun connectedConstraints(): Constraints =
+        Constraints
+            .Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .build()
+
     override fun schedulePeriodicRefresh() {
-        val constraints =
-            Constraints
-                .Builder()
-                .setRequiredNetworkType(NetworkType.CONNECTED)
-                .build()
         val request =
             PeriodicWorkRequestBuilder<ReflectionWidgetRefreshWorker>(
                 PERIODIC_INTERVAL_HOURS,
                 TimeUnit.HOURS,
                 FLEX_INTERVAL_HOURS,
                 TimeUnit.HOURS,
-            ).setConstraints(constraints)
+            ).setConstraints(connectedConstraints())
                 .build()
         workManager().enqueueUniquePeriodicWork(
             PERIODIC_WORK_NAME,
@@ -52,7 +53,10 @@ class WorkManagerReflectionWidgetScheduler(
     }
 
     override fun enqueueImmediateRefresh() {
-        val request = OneTimeWorkRequestBuilder<ReflectionWidgetRefreshWorker>().build()
+        val request =
+            OneTimeWorkRequestBuilder<ReflectionWidgetRefreshWorker>()
+                .setConstraints(connectedConstraints())
+                .build()
         workManager().enqueueUniqueWork(
             IMMEDIATE_WORK_NAME,
             ExistingWorkPolicy.REPLACE,
