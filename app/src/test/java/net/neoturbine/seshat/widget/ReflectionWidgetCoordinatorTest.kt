@@ -98,20 +98,23 @@ class ReflectionWidgetCoordinatorTest {
         }
 
     @Test
-    fun `refreshNow renders unavailable and requests retry when offline`() =
+    fun `refreshNow renders unavailable and enqueues connected reconnect refresh when offline`() =
         runTest {
             val surface = FakeWidgetSurface(installed = true)
+            val scheduler = FakeWorkScheduler()
             val coordinator =
                 createCoordinator(
                     account = alice,
                     isOffline = true,
                     surface = surface,
+                    scheduler = scheduler,
                 )
 
             val outcome = coordinator.refreshNow()
 
-            assertEquals(WidgetRefreshOutcome.RETRY, outcome)
+            assertEquals(WidgetRefreshOutcome.SUCCESS, outcome)
             assertEquals(listOf(ReflectionWidgetState.UNAVAILABLE), surface.renders)
+            assertEquals(listOf("immediate"), scheduler.events)
         }
 
     @Test
@@ -441,6 +444,100 @@ class ReflectionWidgetCoordinatorTest {
 
             assertEquals(listOf(ReflectionWidgetState.CLEAR), surface.renders)
         }
+
+    @Test
+    fun `older in-flight refresh does not overwrite newer concurrent refresh`() =
+        runTest {
+            val slowGate = CompletableDeferred<Unit>()
+            val surface = FakeWidgetSurface(installed = true)
+            var callCount = 0
+            val repo =
+                object : TaskRepository by FakeTaskRepository(initialMonth = november) {
+                    override suspend fun fetchServerReflectionSnapshot(): ReflectionSnapshot {
+                        val call = ++callCount
+                        return if (call == 1) {
+                            slowGate.await()
+                            ReflectionSnapshot(
+                                meta = JournalMeta(activeYearMonth = november),
+                                activeTasks =
+                                    listOf(
+                                        Task(
+                                            id = "stale-task",
+                                            title = "Older refresh task",
+                                            status = TaskStatus.OPEN,
+                                            loggedDate = LocalDate.of(2026, 11, 20),
+                                            activeMonth = november,
+                                            createdAt = Instant.ofEpochMilli(100L),
+                                        ),
+                                    ),
+                                priorOpenTasks = emptyList(),
+                            )
+                        } else {
+                            ReflectionSnapshot(
+                                meta = JournalMeta(activeYearMonth = november),
+                                activeTasks = emptyList(),
+                                priorOpenTasks = emptyList(),
+                            )
+                        }
+                    }
+                }
+            val coordinator =
+                createCoordinator(
+                    account = alice,
+                    surface = surface,
+                    taskRepositoryForUser = { repo },
+                )
+
+            val olderRefresh = launch { coordinator.refreshNow() }
+            runCurrent()
+
+            // Newer refresh starts and finishes with CLEAR while the older refresh is still in flight
+            assertEquals(WidgetRefreshOutcome.SUCCESS, coordinator.refreshNow())
+            assertEquals(listOf(ReflectionWidgetState.CLEAR), surface.renders)
+
+            // Older refresh finishes late with DAILY_PENDING -> must be dropped
+            slowGate.complete(Unit)
+            advanceUntilIdle()
+            olderRefresh.join()
+
+            assertEquals(listOf(ReflectionWidgetState.CLEAR), surface.renders)
+        }
+
+    @Test
+    fun `onWidgetUpdated restores same-day foreground status and ignores stale date or other user`() {
+        val authFlow = MutableStateFlow<UserAccount?>(alice)
+        val clock = FakeClockProvider(today = LocalDate.of(2026, 11, 27))
+        val surface = FakeWidgetSurface(installed = false)
+        val scheduler = FakeWorkScheduler()
+        val coordinator =
+            createCoordinator(
+                accountFlow = authFlow,
+                clock = clock,
+                surface = surface,
+                scheduler = scheduler,
+            )
+
+        // Foreground emits status while no widgets are installed yet
+        coordinator.observerForUser(alice.uid).onReflectionStatusChanged(ReflectionStatus.DAILY_PENDING)
+        assertTrue(surface.renders.isEmpty())
+
+        // User adds widget on the same day -> renders cached DAILY_PENDING immediately
+        surface.installed = true
+        coordinator.onWidgetUpdated(intArrayOf(42))
+        assertEquals(listOf(listOf(42) to ReflectionWidgetState.DAILY_PENDING), surface.idRenders)
+
+        // Next calendar day -> cached status is stale, falls back to UNAVAILABLE
+        clock.jumpTo(LocalDate.of(2026, 11, 28))
+        coordinator.onWidgetUpdated(intArrayOf(43))
+        assertEquals(listOf(43) to ReflectionWidgetState.UNAVAILABLE, surface.idRenders.last())
+
+        // Re-cache today's status, then switch account -> never leaked to Bob
+        coordinator.observerForUser(alice.uid).onReflectionStatusChanged(ReflectionStatus.MONTHLY_PENDING)
+        authFlow.value = bob
+        coordinator.onAuthTransition(bob.uid)
+        coordinator.onWidgetUpdated(intArrayOf(44))
+        assertEquals(listOf(44) to ReflectionWidgetState.UNAVAILABLE, surface.idRenders.last())
+    }
 
     @Test
     fun `onWidgetUpdated while signed out renders signed out without enqueueing immediate refresh`() {

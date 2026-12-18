@@ -7,15 +7,24 @@ import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.core.app.ApplicationProvider
+import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import net.neoturbine.seshat.presentation.settings.AccountDeletionUiState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mockito.Mockito.mock
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
@@ -97,4 +106,58 @@ class SeshatContainerTest {
             )
         assertSame(customController, container.authController)
     }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `clearFirestorePersistence blocks repository creation until termination finishes`() =
+        runTest {
+            val firstFirestore = mock(FirebaseFirestore::class.java)
+            val secondFirestore = mock(FirebaseFirestore::class.java)
+            val provided = ArrayDeque(listOf(firstFirestore, secondFirestore))
+            var providerCalls = 0
+            val terminateStarted = CompletableDeferred<FirebaseFirestore>()
+            val allowTerminateFinish = CompletableDeferred<Unit>()
+
+            val container =
+                SeshatContainer(
+                    context = ApplicationProvider.getApplicationContext<Context>(),
+                    overrides =
+                        SeshatContainerOverrides(
+                            firestoreProvider = {
+                                providerCalls++
+                                provided.removeFirst()
+                            },
+                            terminateAndClearFirestore = { instance ->
+                                terminateStarted.complete(instance)
+                                allowTerminateFinish.await()
+                            },
+                        ),
+                )
+
+            // Seed cached Firestore instance
+            assertSame(firstFirestore, container.getOrCreateFirestore())
+            assertEquals(1, providerCalls)
+
+            // Start cleanup and suspend while terminate/clearPersistence is in flight
+            val cleanupJob = launch { container.clearFirestorePersistence() }
+            runCurrent()
+            assertSame(firstFirestore, terminateStarted.await())
+
+            // Concurrent acquisition during cleanup must fail instead of re-caching a terminating instance
+            try {
+                container.getOrCreateFirestore()
+                fail("Expected IllegalStateException while Firestore cleanup is in flight")
+            } catch (_: IllegalStateException) {
+                // Expected
+            }
+            assertEquals(1, providerCalls)
+
+            // Finish cleanup -> subsequent sign-in acquires a fresh Firestore instance
+            allowTerminateFinish.complete(Unit)
+            advanceUntilIdle()
+            cleanupJob.join()
+
+            assertSame(secondFirestore, container.getOrCreateFirestore())
+            assertEquals(2, providerCalls)
+        }
 }

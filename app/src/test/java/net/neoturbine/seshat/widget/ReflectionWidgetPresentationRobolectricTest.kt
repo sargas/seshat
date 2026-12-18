@@ -45,6 +45,8 @@ class ReflectionWidgetPresentationRobolectricTest {
         val launchIntent = ReflectionWidgetRenderer.createLaunchPendingIntent(context, MainActivity::class.java)
         val widthPx = dpToPx(context, WIDGET_WIDTH_DP)
         val heightPx = dpToPx(context, WIDGET_HEIGHT_DP)
+        val minWidthPx = dpToPx(context, WIDGET_MIN_WIDTH_DP)
+        val minHeightPx = dpToPx(context, WIDGET_MIN_HEIGHT_DP)
 
         for (state in ReflectionWidgetState.entries) {
             val spec = ReflectionWidgetRenderer.visualSpecFor(state)
@@ -52,8 +54,11 @@ class ReflectionWidgetPresentationRobolectricTest {
             val parent = FrameLayout(context)
             val view = remoteViews.apply(context, parent)
 
-            val title = view.findViewById<TextView>(R.id.widget_title).text.toString()
-            val subtitle = view.findViewById<TextView>(R.id.widget_subtitle).text.toString()
+            val titleView = view.findViewById<TextView>(R.id.widget_title)
+            val subtitleView = view.findViewById<TextView>(R.id.widget_subtitle)
+            val badgeView = view.findViewById<View>(R.id.widget_badge)
+            val title = titleView.text.toString()
+            val subtitle = subtitleView.text.toString()
             val contentDescription = view.findViewById<View>(R.id.widget_root).contentDescription?.toString()
 
             assertEquals(context.getString(spec.titleRes), title)
@@ -64,6 +69,17 @@ class ReflectionWidgetPresentationRobolectricTest {
             assertFalse("Widget title must not expose counts: $title", title.any(Char::isDigit))
             assertFalse("Widget subtitle must not expose counts: $subtitle", subtitle.any(Char::isDigit))
             assertFalse("Widget must not expose emails", title.contains("@") || subtitle.contains("@"))
+
+            // Verify declared minimum resize bounds fit badge and text without clipping
+            renderViewToBitmap(view, minWidthPx, minHeightPx)
+            assertTrue("Badge clipped vertically at minHeight for $state", badgeView.bottom <= minHeightPx)
+            assertTrue("Title clipped horizontally at minWidth for $state", titleView.width > 0)
+            assertTrue("Subtitle clipped horizontally at minWidth for $state", subtitleView.width > 0)
+            assertTrue("Title clipped vertically at minHeight for $state", titleView.measuredHeight <= minHeightPx)
+            assertTrue(
+                "Subtitle clipped vertically at minHeight for $state",
+                subtitleView.measuredHeight <= minHeightPx,
+            )
 
             val bitmap = renderViewToBitmap(view, widthPx, heightPx)
             assertNonBlankBitmap(bitmap, "${state.name} ($themeDir)")
@@ -124,6 +140,8 @@ class ReflectionWidgetPresentationRobolectricTest {
     ): Int = (dp * context.resources.displayMetrics.density).toInt()
 
     private companion object {
+        const val WIDGET_MIN_WIDTH_DP = 180
+        const val WIDGET_MIN_HEIGHT_DP = 60
         const val WIDGET_WIDTH_DP = 200
         const val WIDGET_HEIGHT_DP = 76
         const val PNG_QUALITY = 100

@@ -95,6 +95,21 @@ class ReflectionWidgetLifecycleRobolectricTest {
                 MutableStateFlow<UserAccount?>(
                     UserAccount(uid = "alice_uid_123", displayName = "Example User", email = "example@example.com"),
                 )
+            val taskRepository =
+                FakeTaskRepository(
+                    initialMonth = YearMonth.of(2026, 11),
+                    initialTasks =
+                        listOf(
+                            Task(
+                                id = "t-1",
+                                title = "Private task",
+                                status = TaskStatus.OPEN,
+                                loggedDate = LocalDate.of(2026, 11, 1),
+                                activeMonth = YearMonth.of(2026, 11),
+                                createdAt = Instant.ofEpochMilli(100L),
+                            ),
+                        ),
+                )
             val surface = RecordingSurface(installed = true)
             val container =
                 SeshatContainer(
@@ -113,22 +128,7 @@ class ReflectionWidgetLifecycleRobolectricTest {
 
                                     override fun isCurrentlyOffline(): Boolean = offline.value
                                 },
-                            taskRepositoryFactory = {
-                                FakeTaskRepository(
-                                    initialMonth = YearMonth.of(2026, 11),
-                                    initialTasks =
-                                        listOf(
-                                            Task(
-                                                id = "t-1",
-                                                title = "Private task",
-                                                status = TaskStatus.OPEN,
-                                                loggedDate = LocalDate.of(2026, 11, 1),
-                                                activeMonth = YearMonth.of(2026, 11),
-                                                createdAt = Instant.ofEpochMilli(100L),
-                                            ),
-                                        ),
-                                )
-                            },
+                            taskRepositoryFactory = { taskRepository },
                             widgetSurface = surface,
                         ),
                 )
@@ -141,8 +141,25 @@ class ReflectionWidgetLifecycleRobolectricTest {
             assertEquals(ListenableWorker.Result.success(), successWorker.doWork())
             assertEquals(1, surface.renders.size)
 
-            // Offline triggers retry up to MAX_RETRY_ATTEMPTS then failure
+            // Offline invalidates stale state to UNAVAILABLE, enqueues connected immediate work, and succeeds
             offline.value = true
+            val offlineWorker =
+                TestListenableWorkerBuilder<ReflectionWidgetRefreshWorker>(context)
+                    .setWorkerFactory(factory)
+                    .setRunAttemptCount(0)
+                    .build()
+            assertEquals(ListenableWorker.Result.success(), offlineWorker.doWork())
+            assertEquals(ReflectionWidgetState.UNAVAILABLE, surface.renders.last())
+            val reconnectWork =
+                WorkManager
+                    .getInstance(context)
+                    .getWorkInfosForUniqueWork(WorkManagerReflectionWidgetScheduler.IMMEDIATE_WORK_NAME)
+                    .get()
+            assertTrue(reconnectWork.any { it.constraints.requiredNetworkType == NetworkType.CONNECTED })
+
+            // Server fetch failure triggers retry up to MAX_RETRY_ATTEMPTS then failure
+            offline.value = false
+            taskRepository.failNextServerReflectionSnapshot = true
             val retryWorker =
                 TestListenableWorkerBuilder<ReflectionWidgetRefreshWorker>(context)
                     .setWorkerFactory(factory)
@@ -151,6 +168,7 @@ class ReflectionWidgetLifecycleRobolectricTest {
             assertEquals(ListenableWorker.Result.retry(), retryWorker.doWork())
             assertEquals(ReflectionWidgetState.UNAVAILABLE, surface.renders.last())
 
+            taskRepository.failNextServerReflectionSnapshot = true
             val exhaustedWorker =
                 TestListenableWorkerBuilder<ReflectionWidgetRefreshWorker>(context)
                     .setWorkerFactory(factory)
@@ -178,7 +196,7 @@ class ReflectionWidgetLifecycleRobolectricTest {
                 .get()
         assertTrue(periodicInfos.any { !it.state.isFinished })
         assertTrue(immediateInfos.isNotEmpty())
-        assertTrue(periodicInfos.all { it.constraints.requiredNetworkType == NetworkType.CONNECTED })
+        assertTrue(periodicInfos.all { it.constraints.requiredNetworkType == NetworkType.NOT_REQUIRED })
         assertTrue(immediateInfos.all { it.constraints.requiredNetworkType == NetworkType.CONNECTED })
 
         // Multiple widgets updated and restored after restart

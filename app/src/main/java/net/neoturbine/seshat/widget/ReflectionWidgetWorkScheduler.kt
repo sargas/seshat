@@ -43,8 +43,7 @@ class WorkManagerReflectionWidgetScheduler(
                 TimeUnit.HOURS,
                 FLEX_INTERVAL_HOURS,
                 TimeUnit.HOURS,
-            ).setConstraints(connectedConstraints())
-                .build()
+            ).build()
         workManager().enqueueUniquePeriodicWork(
             PERIODIC_WORK_NAME,
             ExistingPeriodicWorkPolicy.KEEP,

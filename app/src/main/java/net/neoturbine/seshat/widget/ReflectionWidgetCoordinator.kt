@@ -10,6 +10,7 @@ import net.neoturbine.seshat.domain.port.ConnectivityRepository
 import net.neoturbine.seshat.domain.port.ReflectionStatusObserver
 import net.neoturbine.seshat.domain.port.TaskRepository
 import net.neoturbine.seshat.domain.usecase.EvaluateReflectionStatusUseCase
+import java.time.LocalDate
 
 /**
  * Implemented by the Android `Application` so [ReflectionStatusWidgetProvider] can obtain the
@@ -45,10 +46,11 @@ class ReflectionWidgetCoordinator(
      *
      * Must be held when:
      * - Reading, comparing, or incrementing [renderGeneration].
+     * - Reading, updating, or clearing [lastForegroundStatus].
      * - Checking installed-widget presence (`surface.hasInstalledWidgets()`) and the signed-in
      *   account (`authSessionRepository.currentAccount()`) together with any [surface] render
      *   (`render` / `renderForIds`), preventing a concurrent or stale refresh from overwriting a
-     *   newer foreground status or a `SIGNED_OUT` clear.
+     *   newer foreground status, a newer refresh, or a `SIGNED_OUT` clear.
      * - Checking installed-widget presence together with [scheduler] mutations
      *   (`schedulePeriodicRefresh`, `enqueueImmediateRefresh`, `cancelImmediateRefresh`,
      *   `cancelAllWork`), preventing a stale worker from canceling work scheduled for a newly
@@ -61,6 +63,14 @@ class ReflectionWidgetCoordinator(
 
     private var renderGeneration: Long = 0L
 
+    private data class CachedForegroundStatus(
+        val userId: String,
+        val status: ReflectionStatus,
+        val evaluatedDate: LocalDate,
+    )
+
+    private var lastForegroundStatus: CachedForegroundStatus? = null
+
     fun onWidgetEnabled() {
         synchronized(stateLock) {
             scheduler.schedulePeriodicRefresh()
@@ -72,16 +82,22 @@ class ReflectionWidgetCoordinator(
 
     fun onWidgetUpdated(appWidgetIds: IntArray) {
         synchronized(stateLock) {
-            val signedIn = authSessionRepository.currentAccount() != null
+            val account = authSessionRepository.currentAccount()
+            val cachedStatus =
+                account?.let { currentAccount ->
+                    lastForegroundStatus
+                        ?.takeIf { it.userId == currentAccount.uid && it.evaluatedDate == clockProvider.today() }
+                        ?.status
+                }
             val initialState =
-                if (signedIn) {
-                    ReflectionWidgetState.UNAVAILABLE
-                } else {
-                    ReflectionWidgetState.SIGNED_OUT
+                when {
+                    account == null -> ReflectionWidgetState.SIGNED_OUT
+                    cachedStatus != null -> cachedStatus.toWidgetState()
+                    else -> ReflectionWidgetState.UNAVAILABLE
                 }
             surface.renderForIds(appWidgetIds, initialState)
             scheduler.schedulePeriodicRefresh()
-            if (signedIn) {
+            if (account != null) {
                 scheduler.enqueueImmediateRefresh()
             }
         }
@@ -101,6 +117,7 @@ class ReflectionWidgetCoordinator(
     fun onAuthTransition(newUserId: String?) {
         synchronized(stateLock) {
             renderGeneration++
+            lastForegroundStatus = null
             scheduler.cancelImmediateRefresh()
             if (!surface.hasInstalledWidgets()) return
 
@@ -129,8 +146,14 @@ class ReflectionWidgetCoordinator(
         status: ReflectionStatus,
     ) {
         synchronized(stateLock) {
-            if (!surface.hasInstalledWidgets()) return
             if (authSessionRepository.currentAccount()?.uid != userId) return
+            lastForegroundStatus =
+                CachedForegroundStatus(
+                    userId = userId,
+                    status = status,
+                    evaluatedDate = clockProvider.today(),
+                )
+            if (!surface.hasInstalledWidgets()) return
             renderGeneration++
             scheduler.cancelImmediateRefresh()
             surface.render(status.toWidgetState())
@@ -146,19 +169,27 @@ class ReflectionWidgetCoordinator(
                 }
                 val currentAccount = authSessionRepository.currentAccount()
                 if (currentAccount == null) {
+                    renderGeneration++
+                    lastForegroundStatus = null
                     surface.render(ReflectionWidgetState.SIGNED_OUT)
                     return WidgetRefreshOutcome.SUCCESS
                 }
+                renderGeneration++
                 renderGeneration to currentAccount
             }
 
         if (connectivityRepository.isCurrentlyOffline()) {
-            publishIfStillCurrent(
-                expectedUserId = account.uid,
-                expectedGeneration = generation,
-                state = ReflectionWidgetState.UNAVAILABLE,
-            )
-            return WidgetRefreshOutcome.RETRY
+            synchronized(stateLock) {
+                if (renderGeneration == generation &&
+                    authSessionRepository.currentAccount()?.uid == account.uid &&
+                    surface.hasInstalledWidgets()
+                ) {
+                    lastForegroundStatus = null
+                    surface.render(ReflectionWidgetState.UNAVAILABLE)
+                    scheduler.enqueueImmediateRefresh()
+                }
+            }
+            return WidgetRefreshOutcome.SUCCESS
         }
 
         val evaluatedStatus =
