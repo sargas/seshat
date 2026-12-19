@@ -1065,8 +1065,8 @@ class SeshatScreenshotFlowRobolectricTest {
                 ),
                 Triple(
                     ReflectionWidgetState.CLEAR,
-                    "Widget — All Caught Up",
-                    "Calm neutral widget state once reflection is complete for the day.",
+                    "Widget — Open Tasks",
+                    "Calm neutral shortcut to open the task list when no reflection is needed.",
                 ),
                 Triple(
                     ReflectionWidgetState.SIGNED_OUT,

@@ -224,9 +224,9 @@
     <string name="widget_status_daily_title">Daily reflection</string>
     <string name="widget_status_daily_subtitle">Time to reflect</string>
     <string name="widget_status_daily_cd">Seshat. Daily reflection ready. Open Seshat.</string>
-    <string name="widget_status_clear_title">All caught up</string>
-    <string name="widget_status_clear_subtitle">Open Seshat</string>
-    <string name="widget_status_clear_cd">Seshat. All caught up. Open Seshat.</string>
+    <string name="widget_status_clear_title">Seshat</string>
+    <string name="widget_status_clear_subtitle">Open tasks</string>
+    <string name="widget_status_clear_cd">Seshat. Open tasks.</string>
     <string name="widget_status_signed_out_title">Sign in</string>
     <string name="widget_status_signed_out_subtitle">Open Seshat</string>
     <string name="widget_status_signed_out_cd">Seshat. Sign in to view reflection status. Open Seshat.</string>
