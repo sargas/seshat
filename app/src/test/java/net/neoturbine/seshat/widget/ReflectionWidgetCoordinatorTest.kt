@@ -20,6 +20,7 @@ import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.model.UserAccount
 import net.neoturbine.seshat.domain.port.AuthSessionRepository
 import net.neoturbine.seshat.domain.port.ConnectivityRepository
+import net.neoturbine.seshat.domain.port.DiagnosticReporter
 import net.neoturbine.seshat.domain.port.TaskRepository
 import net.neoturbine.seshat.domain.usecase.EvaluateReflectionStatusUseCase
 import net.neoturbine.seshat.testutil.FakeClockProvider
@@ -127,8 +128,13 @@ class ReflectionWidgetCoordinatorTest {
         }
 
     @Test
-    fun `refreshNow renders unavailable on repository failure or snapshot timeout`() =
+    fun `refreshNow renders unavailable and reports diagnostics on repository failure or snapshot timeout`() =
         runTest {
+            val recordedErrors = mutableListOf<Pair<String, Map<String, String>>>()
+            val reporter =
+                DiagnosticReporter { category, _, _, attributes ->
+                    recordedErrors += category to attributes
+                }
             val failingRepo =
                 FakeTaskRepository(november).apply {
                     failNextServerReflectionSnapshot = true
@@ -139,9 +145,13 @@ class ReflectionWidgetCoordinatorTest {
                     account = alice,
                     surface = surface,
                     taskRepositoryForUser = { failingRepo },
+                    diagnosticReporter = reporter,
                 )
             assertEquals(WidgetRefreshOutcome.RETRY, failingCoordinator.refreshNow())
             assertEquals(listOf(ReflectionWidgetState.UNAVAILABLE), surface.renders)
+            assertEquals(1, recordedErrors.size)
+            assertEquals("widget_refresh", recordedErrors.single().first)
+            assertEquals("false", recordedErrors.single().second["is_timeout"])
 
             val hangingRepo =
                 object : TaskRepository by FakeTaskRepository(november) {
@@ -157,6 +167,7 @@ class ReflectionWidgetCoordinatorTest {
                     surface = timeoutSurface,
                     taskRepositoryForUser = { hangingRepo },
                     snapshotTimeoutMillis = 500L,
+                    diagnosticReporter = reporter,
                 )
             var outcome: WidgetRefreshOutcome? = null
             val job = launch { outcome = timeoutCoordinator.refreshNow() }
@@ -166,6 +177,9 @@ class ReflectionWidgetCoordinatorTest {
 
             assertEquals(WidgetRefreshOutcome.RETRY, outcome)
             assertEquals(listOf(ReflectionWidgetState.UNAVAILABLE), timeoutSurface.renders)
+            assertEquals(2, recordedErrors.size)
+            assertEquals("widget_refresh", recordedErrors.last().first)
+            assertEquals("true", recordedErrors.last().second["is_timeout"])
         }
 
     @Test
@@ -704,6 +718,7 @@ class ReflectionWidgetCoordinatorTest {
         scheduler: ReflectionWidgetWorkScheduler = FakeWorkScheduler(),
         taskRepositoryForUser: (String) -> TaskRepository = { FakeTaskRepository(november) },
         snapshotTimeoutMillis: Long = ReflectionWidgetCoordinator.DEFAULT_SNAPSHOT_TIMEOUT_MILLIS,
+        diagnosticReporter: DiagnosticReporter = DiagnosticReporter.NoOp,
     ): ReflectionWidgetCoordinator =
         ReflectionWidgetCoordinator(
             authSessionRepository =
@@ -724,6 +739,7 @@ class ReflectionWidgetCoordinatorTest {
             surface = surface,
             scheduler = scheduler,
             snapshotTimeoutMillis = snapshotTimeoutMillis,
+            diagnosticReporter = diagnosticReporter,
         )
 
     private class FakeWidgetSurface(

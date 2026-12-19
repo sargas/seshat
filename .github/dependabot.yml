@@ -88,10 +88,10 @@ updates:
         exclude-patterns:
           - "androidx.test*"
 
-      # Firebase BOM, Google Services plugin, and Credential Manager Google ID.
+      # Firebase BOM, Crashlytics/Google Services plugins, and Credential Manager Google ID.
       firebase-and-google:
         patterns:
-          - "com.google.firebase:*"
+          - "com.google.firebase*"
           - "com.google.gms*"
           - "com.google.android.libraries.identity.googleid:*"
 

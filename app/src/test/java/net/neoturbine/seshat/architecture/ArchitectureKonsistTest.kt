@@ -259,6 +259,24 @@ class ArchitectureKonsistTest {
     }
 
     @Test
+    fun `production code isolates crashlytics SDK inside data remote adapter and forbids user IDs`() {
+        mainScope
+            .files
+            .filterNot { it.nameWithExtension == "CrashlyticsDiagnosticReporter.kt" }
+            .assertFalse { file ->
+                file.imports.any { import ->
+                    import.name.startsWith("com.google.firebase.crashlytics.")
+                }
+            }
+
+        mainScope
+            .files
+            .assertFalse { file ->
+                file.text.contains("setUserId(")
+            }
+    }
+
+    @Test
     fun `presentation layer centralizes DateTimeFormatter patterns`() {
         mainScope
             .files

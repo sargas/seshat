@@ -2,6 +2,7 @@ package net.neoturbine.seshat.data.remote
 
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import net.neoturbine.seshat.domain.port.DiagnosticReporter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -54,22 +55,30 @@ class FirestoreErrorHandlerTest {
     @Test
     fun `logFirestoreFailureInternal skips cancellation and transient network errors`() {
         val logged = mutableListOf<Pair<String, String>>()
+        val reported = mutableListOf<String>()
         val logger: (String, String) -> Unit = { tag, msg -> logged += tag to msg }
+        val reporter =
+            DiagnosticReporter { category, message, _, _ ->
+                reported += "$category:$message"
+            }
 
         logFirestoreFailureInternal(
             path = "users/alice_uid_123/tasks/task-1",
             error = CancellationException("scope cancelled"),
             logger = logger,
+            diagnosticReporter = reporter,
         )
         logFirestoreFailureInternal(
             path = "users/alice_uid_123/tasks/task-1",
             error = FirebaseFirestoreException("offline", FirebaseFirestoreException.Code.UNAVAILABLE),
             logger = logger,
+            diagnosticReporter = reporter,
         )
         logFirestoreFailureInternal(
             path = "users/alice_uid_123/tasks/task-1",
             error = FirebaseFirestoreException("timeout", FirebaseFirestoreException.Code.DEADLINE_EXCEEDED),
             logger = logger,
+            diagnosticReporter = reporter,
         )
         logFirestoreFailureInternal(
             path = "users/alice_uid_123/tasks/task-1",
@@ -79,14 +88,20 @@ class FirestoreErrorHandlerTest {
                     FirebaseFirestoreException("offline", FirebaseFirestoreException.Code.UNAVAILABLE),
                 ),
             logger = logger,
+            diagnosticReporter = reporter,
         )
 
         assertTrue("Expected no logs for cancellation or transient errors, got: $logged", logged.isEmpty())
+        assertTrue(
+            "Expected no diagnostic reports for cancellation or transient errors, got: $reported",
+            reported.isEmpty(),
+        )
     }
 
     @Test
     fun `logFirestoreFailureInternal logs fatal firestore errors with redacted path and message`() {
         val logged = mutableListOf<Pair<String, String>>()
+        val reported = mutableListOf<Triple<String, Throwable, Map<String, String>>>()
         val error =
             FirebaseFirestoreException(
                 "Missing permissions for users/alice_uid_123/tasks/task-99",
@@ -97,6 +112,9 @@ class FirestoreErrorHandlerTest {
             path = "users/alice_uid_123/tasks/task-99",
             error = error,
             logger = { tag, msg -> logged += tag to msg },
+            diagnosticReporter = { category, _, recordedError, attributes ->
+                reported += Triple(category, recordedError, attributes)
+            },
         )
 
         assertEquals(1, logged.size)
@@ -106,6 +124,13 @@ class FirestoreErrorHandlerTest {
         assertTrue(message.contains("[PERMISSION_DENIED]"))
         assertTrue(message.contains("users/<redacted>/tasks/task-99"))
         assertTrue(message.contains("Missing permissions for users/<redacted>/tasks/task-99"))
+
+        assertEquals(1, reported.size)
+        val (category, recordedError, attributes) = reported.single()
+        assertEquals("firestore", category)
+        assertSame(error, recordedError)
+        assertEquals("PERMISSION_DENIED", attributes["firestore_code"])
+        assertEquals("users/<redacted>/tasks/task-99", attributes["firestore_path"])
     }
 
     @Test

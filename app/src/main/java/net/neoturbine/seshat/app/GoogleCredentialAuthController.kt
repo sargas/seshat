@@ -34,6 +34,7 @@ import kotlinx.coroutines.withContext
 import net.neoturbine.seshat.BuildConfig
 import net.neoturbine.seshat.R
 import net.neoturbine.seshat.data.repository.SilentSignInSuppressionStore
+import net.neoturbine.seshat.domain.port.DiagnosticReporter
 import net.neoturbine.seshat.domain.port.TaskRepository
 
 /**
@@ -41,7 +42,9 @@ import net.neoturbine.seshat.domain.port.TaskRepository
  * per [GetCredentialRequest] for Android API 36 bottom-sheet responsiveness) and bridges
  * Google ID tokens into Firebase Authentication.
  */
-open class GoogleCredentialAuthController {
+open class GoogleCredentialAuthController(
+    private val diagnosticReporter: DiagnosticReporter = DiagnosticReporter.NoOp,
+) {
     /**
      * Silent auto sign-in on startup for returning users who already authorized this app.
      */
@@ -290,11 +293,24 @@ open class GoogleCredentialAuthController {
         message: String,
         error: Throwable,
     ) {
+        val summary = "$message (${error::class.java.simpleName})"
         if (BuildConfig.DEBUG) {
             Log.e(TAG, "$message: ${error.message}", error)
         } else {
-            Log.e(TAG, "$message (${error::class.java.simpleName})")
+            Log.e(TAG, summary)
         }
+        diagnosticReporter.recordNonFatal(
+            category = DIAGNOSTIC_CATEGORY_AUTH,
+            message = summary,
+            error = error,
+            attributes =
+                buildMap {
+                    put("error_type", error::class.java.simpleName)
+                    if (error is FirebaseAuthException) {
+                        put("firebase_auth_code", error.errorCode)
+                    }
+                },
+        )
     }
 
     // Resolved dynamically so debug builds still compile under MissingGoogleServicesStrategy.WARN
@@ -317,6 +333,7 @@ open class GoogleCredentialAuthController {
 
     private companion object {
         const val TAG = "Auth"
+        const val DIAGNOSTIC_CATEGORY_AUTH = "auth"
         const val DEFAULT_WEB_CLIENT_ID_RES_NAME = "default_web_client_id"
         const val ERROR_USER_MISMATCH = "ERROR_USER_MISMATCH"
     }

@@ -7,6 +7,7 @@ import net.neoturbine.seshat.domain.model.ReflectionStatus
 import net.neoturbine.seshat.domain.port.AuthSessionRepository
 import net.neoturbine.seshat.domain.port.ClockProvider
 import net.neoturbine.seshat.domain.port.ConnectivityRepository
+import net.neoturbine.seshat.domain.port.DiagnosticReporter
 import net.neoturbine.seshat.domain.port.ReflectionStatusObserver
 import net.neoturbine.seshat.domain.port.TaskRepository
 import net.neoturbine.seshat.domain.usecase.EvaluateReflectionStatusUseCase
@@ -38,6 +39,7 @@ class ReflectionWidgetCoordinator(
     private val surface: ReflectionWidgetSurface,
     private val scheduler: ReflectionWidgetWorkScheduler,
     private val snapshotTimeoutMillis: Long = DEFAULT_SNAPSHOT_TIMEOUT_MILLIS,
+    private val diagnosticReporter: DiagnosticReporter = DiagnosticReporter.NoOp,
 ) {
     /**
      * Serializes all mutable widget-coordination state and side effects that must remain
@@ -196,7 +198,17 @@ class ReflectionWidgetCoordinator(
                 )
                 WidgetRefreshOutcome.SUCCESS
             },
-            onFailure = {
+            onFailure = { error ->
+                diagnosticReporter.recordNonFatal(
+                    category = DIAGNOSTIC_CATEGORY_WIDGET_REFRESH,
+                    message = "Widget reflection snapshot refresh failed (${error::class.java.simpleName})",
+                    error = error,
+                    attributes =
+                        mapOf(
+                            "is_timeout" to (error is TimeoutCancellationException).toString(),
+                            "enqueue_reconnect_on_offline" to enqueueReconnectOnOffline.toString(),
+                        ),
+                )
                 publishIfStillCurrent(
                     expectedUserId = account.uid,
                     expectedGeneration = generation,
@@ -269,5 +281,6 @@ class ReflectionWidgetCoordinator(
 
     companion object {
         const val DEFAULT_SNAPSHOT_TIMEOUT_MILLIS = 15_000L
+        private const val DIAGNOSTIC_CATEGORY_WIDGET_REFRESH = "widget_refresh"
     }
 }

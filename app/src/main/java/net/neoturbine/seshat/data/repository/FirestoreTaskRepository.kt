@@ -49,6 +49,7 @@ import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.port.ClockProvider
 import net.neoturbine.seshat.domain.port.ConnectivityRepository
+import net.neoturbine.seshat.domain.port.DiagnosticReporter
 import net.neoturbine.seshat.domain.port.TaskRepository
 import java.time.LocalDate
 import java.time.YearMonth
@@ -70,6 +71,7 @@ class FirestoreTaskRepository(
     private val auth: FirebaseAuth = Firebase.auth,
     private val onFatalWriteError: (Throwable) -> Unit = ::crashOnMainLooper,
     private val deleteUserDataStepTimeoutMillis: Long = DELETE_USER_DATA_STEP_TIMEOUT_MILLIS,
+    private val diagnosticReporter: DiagnosticReporter = DiagnosticReporter.NoOp,
 ) : TaskRepository {
     constructor(
         context: Context,
@@ -521,10 +523,10 @@ class FirestoreTaskRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: FirebaseException) {
-            logFirestoreFailure(path, e)
+            logFirestoreFailure(path, e, diagnosticReporter)
             throw e
         } catch (e: IllegalStateException) {
-            logFirestoreFailure(path, e)
+            logFirestoreFailure(path, e, diagnosticReporter)
             throw e
         }
 
@@ -550,7 +552,7 @@ class FirestoreTaskRepository(
         error: Exception,
         path: String,
     ): Nothing {
-        logFirestoreFailure(path, error)
+        logFirestoreFailure(path, error, diagnosticReporter)
         throw error
     }
 
@@ -629,7 +631,7 @@ class FirestoreTaskRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: FirebaseException) {
-            logFirestoreFailure(metaRef.path, e)
+            logFirestoreFailure(metaRef.path, e, diagnosticReporter)
         }
     }
 
@@ -654,6 +656,7 @@ class FirestoreTaskRepository(
         isSameSignedInUser = { auth.currentUser?.uid == uid },
         onFatalWriteError = onFatalWriteError,
         ignoreNotFound = ignoreNotFound,
+        diagnosticReporter = diagnosticReporter,
     )
 
     private fun handleFlowError(
@@ -667,7 +670,7 @@ class FirestoreTaskRepository(
         }
         val exceptionToLog = firestoreError ?: error
         if (auth.currentUser?.uid == uid) {
-            logFirestoreFailure(path, exceptionToLog)
+            logFirestoreFailure(path, exceptionToLog, diagnosticReporter)
         }
     }
 

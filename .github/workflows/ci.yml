@@ -271,7 +271,7 @@ jobs:
       - name: Run release vital lint and build release APK & AAB (R8 minification & resource shrinking)
         run: |
           chmod +x gradlew
-          ./gradlew :app:lintVitalRelease :app:assembleRelease :app:bundleRelease --stacktrace
+          ./gradlew :app:lintVitalRelease :app:assembleRelease :app:bundleRelease -PskipCrashlyticsMappingUpload --stacktrace
 
       - name: Clean up ephemeral release keystore
         if: always()

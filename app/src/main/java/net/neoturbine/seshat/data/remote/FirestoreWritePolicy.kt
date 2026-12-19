@@ -11,6 +11,7 @@ import com.google.firebase.firestore.Source
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeoutOrNull
+import net.neoturbine.seshat.domain.port.DiagnosticReporter
 
 internal const val ONLINE_WRITE_ACK_TIMEOUT_MS = 3_000L
 
@@ -120,9 +121,17 @@ internal suspend fun commitFirestoreWrite(
     isSameSignedInUser: () -> Boolean,
     onFatalWriteError: (Throwable) -> Unit,
     ignoreNotFound: Boolean = false,
+    diagnosticReporter: DiagnosticReporter = DiagnosticReporter.NoOp,
 ) {
     if (isOffline) {
-        attachWriteFailureListener(task, path, isSameSignedInUser, onFatalWriteError, ignoreNotFound)
+        attachWriteFailureListener(
+            task = task,
+            path = path,
+            isSameSignedInUser = isSameSignedInUser,
+            onFatalWriteError = onFatalWriteError,
+            ignoreNotFound = ignoreNotFound,
+            diagnosticReporter = diagnosticReporter,
+        )
         return
     }
     val acked =
@@ -132,12 +141,33 @@ internal suspend fun commitFirestoreWrite(
                 true
             } ?: false
         } catch (e: FirebaseException) {
-            rethrowWriteFailure(e, path, isSameSignedInUser, onFatalWriteError, ignoreNotFound)
+            rethrowWriteFailure(
+                error = e,
+                path = path,
+                isSameSignedInUser = isSameSignedInUser,
+                onFatalWriteError = onFatalWriteError,
+                ignoreNotFound = ignoreNotFound,
+                diagnosticReporter = diagnosticReporter,
+            )
         } catch (e: IllegalStateException) {
-            rethrowWriteFailure(e, path, isSameSignedInUser, onFatalWriteError, ignoreNotFound)
+            rethrowWriteFailure(
+                error = e,
+                path = path,
+                isSameSignedInUser = isSameSignedInUser,
+                onFatalWriteError = onFatalWriteError,
+                ignoreNotFound = ignoreNotFound,
+                diagnosticReporter = diagnosticReporter,
+            )
         }
     if (!acked) {
-        attachWriteFailureListener(task, path, isSameSignedInUser, onFatalWriteError, ignoreNotFound)
+        attachWriteFailureListener(
+            task = task,
+            path = path,
+            isSameSignedInUser = isSameSignedInUser,
+            onFatalWriteError = onFatalWriteError,
+            ignoreNotFound = ignoreNotFound,
+            diagnosticReporter = diagnosticReporter,
+        )
     }
 }
 
@@ -147,9 +177,10 @@ private fun rethrowWriteFailure(
     isSameSignedInUser: () -> Boolean,
     onFatalWriteError: (Throwable) -> Unit,
     ignoreNotFound: Boolean,
+    diagnosticReporter: DiagnosticReporter,
 ): Nothing {
     if (isSameSignedInUser() && isFatalFirestoreWriteFailure(error, ignoreNotFound = ignoreNotFound)) {
-        logFirestoreFailure(path, error)
+        logFirestoreFailure(path, error, diagnosticReporter)
         onFatalWriteError(error)
     }
     throw error
@@ -161,10 +192,11 @@ private fun attachWriteFailureListener(
     isSameSignedInUser: () -> Boolean,
     onFatalWriteError: (Throwable) -> Unit,
     ignoreNotFound: Boolean,
+    diagnosticReporter: DiagnosticReporter,
 ) {
     task.addOnFailureListener { error ->
         if (isSameSignedInUser() && isFatalFirestoreWriteFailure(error, ignoreNotFound = ignoreNotFound)) {
-            logFirestoreFailure(path, error)
+            logFirestoreFailure(path, error, diagnosticReporter)
             onFatalWriteError(error)
         }
     }

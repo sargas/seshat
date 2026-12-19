@@ -97,14 +97,16 @@
     <h1>Privacy Policy</h1>
     <p class="meta">
       Applies to: <strong>Seshat</strong> (Android app, package <code>net.neoturbine.seshat</code>)<br>
-      Developer: Joseph Booker &middot; Last updated: December 6, 2026
+      Developer: Joseph Booker &middot; Last updated: December 19, 2026
     </p>
 
     <div class="callout">
       <p>
-        <strong>Summary:</strong> Seshat uses Google Sign-In and Google Cloud Firestore solely to
-        authenticate you and privately sync your bullet journal across your devices. We do not run
-        ads, analytics, or third-party trackers, and we never sell or share your personal data.
+        <strong>Summary:</strong> Seshat uses Google Sign-In and Google Cloud Firestore to
+        authenticate you and privately sync your bullet journal across your devices, and Firebase
+        Crashlytics in release builds to diagnose crashes and non-fatal technical errors. We do not
+        run ads, usage analytics, or third-party trackers, and we never sell or share your personal
+        data.
       </p>
     </div>
 
@@ -128,14 +130,22 @@
         Material You dynamic color setting) are stored locally on your device using Android
         DataStore and may be included in encrypted Android Auto Backup if enabled on your device.
       </li>
+      <li>
+        <strong>Crash and Error Diagnostics (Firebase Crashlytics):</strong> Release builds of
+        Seshat use Firebase Crashlytics to collect crash stack traces, device and Android OS
+        metadata, a Crashlytics installation identifier, and PII-free non-fatal diagnostic metadata
+        (such as redacted Firestore error codes, widget refresh failure types, and authentication
+        error types). Crashlytics reports never include your task text, journal entries, email
+        address, display name, or Firebase user ID.
+      </li>
     </ul>
 
     <h2>2. Information We Do Not Collect</h2>
     <p>
-      Seshat does <strong>not</strong> include advertising SDKs, analytics frameworks (such as
-      Firebase Analytics), crash-reporting telemetry SDKs, or third-party trackers. Seshat requests
-      only network permissions (<code>INTERNET</code> and <code>ACCESS_NETWORK_STATE</code>) to
-      sync your journal and display an offline indicator.
+      Seshat does <strong>not</strong> include advertising SDKs, usage analytics frameworks (such as
+      Firebase Analytics), or third-party trackers. Seshat requests only network permissions
+      (<code>INTERNET</code> and <code>ACCESS_NETWORK_STATE</code>) to sync your journal, send
+      crash diagnostics, and display an offline indicator.
     </p>
 
     <h2>3. How We Use Information</h2>
@@ -143,21 +153,24 @@
       <li>Authenticate your Google account and keep you signed in across sessions.</li>
       <li>Store and sync your journal entries and archives across devices signed into your account.</li>
       <li>Keep your journal usable offline and reconcile edits when connectivity returns.</li>
+      <li>Diagnose crashes, stability issues, and non-fatal sync, auth, or widget errors.</li>
     </ul>
     <p>
       For users in the European Economic Area, the United Kingdom, and Switzerland, our legal basis
-      for processing this information under the GDPR is performance of a contract (Art. 6(1)(b))—to
-      provide the cloud-sync service you request when you sign in.
+      for processing account and journal data under the GDPR is performance of a contract
+      (Art. 6(1)(b))—to provide the cloud-sync service you request when you sign in—and our legal
+      basis for processing crash and error diagnostics is our legitimate interest in maintaining app
+      stability and reliability (Art. 6(1)(f)).
     </p>
 
     <h2>4. Third-Party Service Providers</h2>
     <p>
-      Seshat relies solely on <strong>Google LLC (Firebase Authentication and Cloud Firestore)</strong>
-      as its cloud infrastructure provider to authenticate accounts and store your journal data.
-      We do not sell your data or share it with advertisers, data brokers, or any other third
-      parties. Your account and journal data may be processed and stored internationally on Google
-      Cloud and Firebase infrastructure, subject to Google's data-protection safeguards. You can
-      review Google's Privacy Policy at
+      Seshat relies solely on <strong>Google LLC (Firebase Authentication, Cloud Firestore, and
+      Firebase Crashlytics)</strong> as its cloud infrastructure provider to authenticate accounts,
+      store your journal data, and diagnose crashes. We do not sell your data or share it with
+      advertisers, data brokers, or any other third parties. Your account, journal, and diagnostic
+      data may be processed and stored internationally on Google Cloud and Firebase infrastructure,
+      subject to Google's data-protection safeguards. You can review Google's Privacy Policy at
       <a href="https://policies.google.com/privacy" rel="noopener noreferrer">https://policies.google.com/privacy</a>.
     </p>
 
@@ -171,7 +184,9 @@
     <h2 id="data-deletion">6. Data Retention and Deletion</h2>
     <p>
       Your journal data is retained in Cloud Firestore while your account remains active so it
-      stays available across your devices.
+      stays available across your devices. Crash and non-fatal diagnostic reports sent to Firebase
+      Crashlytics are not tied to your Firebase user ID or email address and are automatically
+      retained by Firebase for up to 90 days before expiring.
     </p>
     <ul>
       <li>

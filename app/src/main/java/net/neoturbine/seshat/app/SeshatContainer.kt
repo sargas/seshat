@@ -20,6 +20,7 @@ import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import net.neoturbine.seshat.MainActivity
 import net.neoturbine.seshat.R
+import net.neoturbine.seshat.data.remote.CrashlyticsDiagnosticReporter
 import net.neoturbine.seshat.data.repository.AndroidConnectivityRepository
 import net.neoturbine.seshat.data.repository.DataStorePreferencesRepository
 import net.neoturbine.seshat.data.repository.DataStoreQuickCaptureDraftRepository
@@ -30,6 +31,7 @@ import net.neoturbine.seshat.data.repository.SilentSignInSuppressionStore
 import net.neoturbine.seshat.domain.port.AuthSessionRepository
 import net.neoturbine.seshat.domain.port.ClockProvider
 import net.neoturbine.seshat.domain.port.ConnectivityRepository
+import net.neoturbine.seshat.domain.port.DiagnosticReporter
 import net.neoturbine.seshat.domain.port.JournalPreferencesRepository
 import net.neoturbine.seshat.domain.port.QuickCaptureDraftRepository
 import net.neoturbine.seshat.domain.port.ReflectionStatusObserver
@@ -85,8 +87,10 @@ class SeshatContainer internal constructor(
     private val appContext = context.applicationContext
 
     val clockProvider: ClockProvider = overrides.clockProvider ?: SystemClockProvider()
+    val diagnosticReporter: DiagnosticReporter =
+        overrides.diagnosticReporter ?: CrashlyticsDiagnosticReporter(context = appContext)
     val authController: GoogleCredentialAuthController =
-        overrides.authController ?: GoogleCredentialAuthController()
+        overrides.authController ?: GoogleCredentialAuthController(diagnosticReporter = diagnosticReporter)
 
     private val dataStorePreferencesRepository: DataStorePreferencesRepository by lazy {
         DataStorePreferencesRepository(context = appContext)
@@ -226,6 +230,7 @@ class SeshatContainer internal constructor(
             taskRepositoryForUser = ::taskRepositoryForUser,
             surface = widgetSurface,
             scheduler = widgetWorkScheduler,
+            diagnosticReporter = diagnosticReporter,
         )
     }
 
@@ -338,6 +343,7 @@ class SeshatContainer internal constructor(
                     clockProvider = clockProvider,
                     connectivityRepository = connectivityRepository,
                     scopedUserId = userId,
+                    diagnosticReporter = diagnosticReporter,
                 )
         }
 
@@ -419,6 +425,7 @@ class SeshatContainer internal constructor(
 
 internal data class SeshatContainerOverrides(
     val clockProvider: ClockProvider? = null,
+    val diagnosticReporter: DiagnosticReporter? = null,
     val authController: GoogleCredentialAuthController? = null,
     val preferencesRepository: JournalPreferencesRepository? = null,
     val silentSignInSuppressionStore: SilentSignInSuppressionStore? = null,

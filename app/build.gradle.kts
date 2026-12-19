@@ -1,3 +1,4 @@
+import com.google.firebase.crashlytics.buildtools.gradle.CrashlyticsExtension
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
 import dev.detekt.gradle.Detekt
 import dev.detekt.gradle.report.ReportMergeTask
@@ -20,6 +21,7 @@ plugins {
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.google.services)
+    alias(libs.plugins.firebase.crashlytics)
     alias(libs.plugins.detekt)
     alias(libs.plugins.kover)
 }
@@ -82,11 +84,19 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            manifestPlaceholders["crashlyticsCollectionEnabled"] = true
+            configure<CrashlyticsExtension> {
+                mappingFileUploadEnabled = !providers.gradleProperty("skipCrashlyticsMappingUpload").isPresent
+            }
             // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
             // AI Studio.
             signingConfig = signingConfigs.getByName("release")
         }
         debug {
+            manifestPlaceholders["crashlyticsCollectionEnabled"] = false
+            configure<CrashlyticsExtension> {
+                mappingFileUploadEnabled = false
+            }
             val localDebugKeystore = file("$rootDir/debug.keystore")
             if (localDebugKeystore.exists()) {
                 signingConfig = signingConfigs.getByName("debugConfig")
@@ -280,6 +290,7 @@ dependencies {
     implementation(libs.kotlinx.serialization.core)
     implementation(libs.kotlinx.serialization.json)
     implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.crashlytics)
     implementation(libs.firebase.firestore)
     implementation(libs.firebase.auth)
     implementation(libs.androidx.credentials)
