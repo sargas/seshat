@@ -35,6 +35,8 @@ import java.time.YearMonth
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.LockSupport
+import kotlin.concurrent.thread
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ReflectionWidgetCoordinatorTest {
@@ -98,7 +100,7 @@ class ReflectionWidgetCoordinatorTest {
         }
 
     @Test
-    fun `refreshNow renders unavailable and enqueues connected reconnect refresh when offline`() =
+    fun `refreshNow when offline retries immediate refreshes and enqueues reconnect only for periodic refreshes`() =
         runTest {
             val surface = FakeWidgetSurface(installed = true)
             val scheduler = FakeWorkScheduler()
@@ -110,10 +112,17 @@ class ReflectionWidgetCoordinatorTest {
                     scheduler = scheduler,
                 )
 
-            val outcome = coordinator.refreshNow()
-
-            assertEquals(WidgetRefreshOutcome.SUCCESS, outcome)
+            val immediateOutcome = coordinator.refreshNow(enqueueReconnectOnOffline = false)
+            assertEquals(WidgetRefreshOutcome.RETRY, immediateOutcome)
             assertEquals(listOf(ReflectionWidgetState.UNAVAILABLE), surface.renders)
+            assertTrue(scheduler.events.isEmpty())
+
+            val periodicOutcome = coordinator.refreshNow(enqueueReconnectOnOffline = true)
+            assertEquals(WidgetRefreshOutcome.SUCCESS, periodicOutcome)
+            assertEquals(
+                listOf(ReflectionWidgetState.UNAVAILABLE, ReflectionWidgetState.UNAVAILABLE),
+                surface.renders,
+            )
             assertEquals(listOf("immediate"), scheduler.events)
         }
 
@@ -602,17 +611,17 @@ class ReflectionWidgetCoordinatorTest {
             val refreshJob = launch(Dispatchers.Default) { coordinator.refreshNow() }
             assertTrue(renderEntered.await(5, TimeUnit.SECONDS))
 
-            val signOutJob =
-                launch(Dispatchers.Default) {
+            val signOutThread =
+                thread(name = "widget-signout-contention") {
                     authFlow.value = null
                     coordinator.onAuthTransition(null)
                 }
-            // Wait briefly so signOutJob blocks on stateLock while refreshJob holds it in render()
-            Thread.sleep(50)
+            awaitThreadBlocked(signOutThread)
             allowRenderFinish.countDown()
 
             refreshJob.join()
-            signOutJob.join()
+            signOutThread.join(5_000)
+            assertFalse(signOutThread.isAlive)
         }
 
         // Because stateLock serializes render + sign-out, SIGNED_OUT is guaranteed to be last.
@@ -660,21 +669,30 @@ class ReflectionWidgetCoordinatorTest {
             assertTrue(cancelStarted.await(5, TimeUnit.SECONDS))
 
             // User adds a widget while the stale worker is still in its no-widgets cleanup path
-            val installJob =
-                launch(Dispatchers.Default) {
+            val installThread =
+                thread(name = "widget-install-contention") {
                     surface.installed = true
                     coordinator.onWidgetEnabled()
                 }
-            Thread.sleep(50)
+            awaitThreadBlocked(installThread)
             allowCancelFinish.countDown()
 
             staleWorkerJob.join()
-            installJob.join()
+            installThread.join(5_000)
+            assertFalse(installThread.isAlive)
         }
 
         // Because stateLock serializes check+cancel with onWidgetEnabled, cancelAll finishes
         // strictly BEFORE the newly installed widget schedules periodic + immediate work.
         assertEquals(listOf("cancelAll", "periodic", "immediate"), schedulerEvents.toList())
+    }
+
+    private fun awaitThreadBlocked(target: Thread) {
+        val deadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+        while (target.state != Thread.State.BLOCKED && System.nanoTime() < deadlineNanos) {
+            LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(1))
+        }
+        assertEquals("Expected ${target.name} to contend on stateLock", Thread.State.BLOCKED, target.state)
     }
 
     private fun createCoordinator(

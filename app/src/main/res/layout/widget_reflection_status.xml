@@ -1,22 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/widget_background"
-    android:baselineAligned="false"
     android:clipToOutline="true"
     android:contentDescription="@string/widget_status_unavailable_cd"
-    android:gravity="center_vertical"
-    android:orientation="horizontal"
     android:paddingHorizontal="14dp"
-    android:paddingVertical="10dp">
+    android:paddingVertical="6dp">
 
     <FrameLayout
         android:id="@+id/widget_badge"
         android:layout_width="36dp"
         android:layout_height="36dp"
+        android:layout_alignParentStart="true"
+        android:layout_centerVertical="true"
         android:background="@drawable/widget_icon_badge"
         android:importantForAccessibility="no">
 
@@ -33,18 +32,27 @@
     </FrameLayout>
 
     <LinearLayout
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
+        android:id="@+id/widget_text_container"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
         android:layout_marginStart="12dp"
-        android:layout_weight="1"
+        android:layout_toEndOf="@id/widget_badge"
+        android:gravity="center_vertical"
         android:importantForAccessibility="noHideDescendants"
         android:orientation="vertical">
 
         <TextView
             android:id="@+id/widget_title"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:autoSizeMaxTextSize="14sp"
+            android:autoSizeMinTextSize="9dp"
+            android:autoSizeStepGranularity="1dp"
+            android:autoSizeTextType="uniform"
             android:ellipsize="end"
+            android:gravity="bottom"
+            android:includeFontPadding="false"
             android:maxLines="1"
             android:text="@string/widget_status_unavailable_title"
             android:textColor="@color/widget_on_surface"
@@ -54,12 +62,19 @@
         <TextView
             android:id="@+id/widget_subtitle"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
+            android:layout_height="0dp"
             android:layout_marginTop="2dp"
+            android:layout_weight="1"
+            android:autoSizeMaxTextSize="12sp"
+            android:autoSizeMinTextSize="9dp"
+            android:autoSizeStepGranularity="1dp"
+            android:autoSizeTextType="uniform"
             android:ellipsize="end"
+            android:gravity="top"
+            android:includeFontPadding="false"
             android:maxLines="1"
             android:text="@string/widget_status_unavailable_subtitle"
             android:textColor="@color/widget_on_surface_variant"
             android:textSize="12sp" />
     </LinearLayout>
-</LinearLayout>
+</RelativeLayout>

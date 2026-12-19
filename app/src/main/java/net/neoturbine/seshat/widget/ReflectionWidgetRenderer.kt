@@ -21,6 +21,16 @@ interface ReflectionWidgetSurface {
 
     fun render(state: ReflectionWidgetState)
 
+    /**
+     * Renders [state] to all installed widgets in a single lookup, returning `true` if at least
+     * one widget instance was present.
+     */
+    fun renderIfInstalled(state: ReflectionWidgetState): Boolean {
+        if (!hasInstalledWidgets()) return false
+        render(state)
+        return true
+    }
+
     fun renderForIds(
         appWidgetIds: IntArray,
         state: ReflectionWidgetState,
@@ -146,10 +156,15 @@ class AndroidReflectionWidgetSurface(
         appWidgetManager()?.getAppWidgetIds(providerComponent)?.isNotEmpty() == true
 
     override fun render(state: ReflectionWidgetState) {
-        val manager = appWidgetManager() ?: return
+        renderIfInstalled(state)
+    }
+
+    override fun renderIfInstalled(state: ReflectionWidgetState): Boolean {
+        val manager = appWidgetManager() ?: return false
         val ids = manager.getAppWidgetIds(providerComponent)
-        if (ids.isEmpty()) return
+        if (ids.isEmpty()) return false
         renderForIds(ids, state)
+        return true
     }
 
     override fun renderForIds(

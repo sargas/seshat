@@ -14,6 +14,7 @@ import androidx.work.WorkManager
 import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.TestListenableWorkerBuilder
 import androidx.work.testing.WorkManagerTestInitHelper
+import androidx.work.workDataOf
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
@@ -28,6 +29,7 @@ import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.model.UserAccount
 import net.neoturbine.seshat.domain.port.AuthSessionRepository
 import net.neoturbine.seshat.domain.port.ConnectivityRepository
+import net.neoturbine.seshat.testutil.FakeClockProvider
 import net.neoturbine.seshat.testutil.FakeTaskRepository
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -116,6 +118,7 @@ class ReflectionWidgetLifecycleRobolectricTest {
                     context = context,
                     overrides =
                         SeshatContainerOverrides(
+                            clockProvider = FakeClockProvider(today = LocalDate.of(2026, 11, 15)),
                             authSessionRepository =
                                 object : AuthSessionRepository {
                                     override fun observeSignedInAccount(): Flow<UserAccount?> = account
@@ -139,16 +142,26 @@ class ReflectionWidgetLifecycleRobolectricTest {
                     .setWorkerFactory(factory)
                     .build()
             assertEquals(ListenableWorker.Result.success(), successWorker.doWork())
-            assertEquals(1, surface.renders.size)
+            assertEquals(listOf(ReflectionWidgetState.DAILY_PENDING), surface.renders)
 
-            // Offline invalidates stale state to UNAVAILABLE, enqueues connected immediate work, and succeeds
+            // Immediate refresh offline invalidates stale state to UNAVAILABLE and retries with backoff
             offline.value = true
-            val offlineWorker =
+            val immediateOfflineWorker =
                 TestListenableWorkerBuilder<ReflectionWidgetRefreshWorker>(context)
                     .setWorkerFactory(factory)
                     .setRunAttemptCount(0)
                     .build()
-            assertEquals(ListenableWorker.Result.success(), offlineWorker.doWork())
+            assertEquals(ListenableWorker.Result.retry(), immediateOfflineWorker.doWork())
+            assertEquals(ReflectionWidgetState.UNAVAILABLE, surface.renders.last())
+
+            // Periodic refresh offline invalidates stale state, enqueues connected reconnect work, and succeeds
+            val periodicOfflineWorker =
+                TestListenableWorkerBuilder<ReflectionWidgetRefreshWorker>(context)
+                    .setWorkerFactory(factory)
+                    .setInputData(workDataOf(ReflectionWidgetRefreshWorker.KEY_IS_PERIODIC to true))
+                    .setRunAttemptCount(0)
+                    .build()
+            assertEquals(ListenableWorker.Result.success(), periodicOfflineWorker.doWork())
             assertEquals(ReflectionWidgetState.UNAVAILABLE, surface.renders.last())
             val reconnectWork =
                 WorkManager

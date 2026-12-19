@@ -9,8 +9,9 @@ class ReflectionWidgetRefreshWorker(
     params: WorkerParameters,
     private val coordinator: ReflectionWidgetCoordinator,
 ) : CoroutineWorker(appContext, params) {
-    override suspend fun doWork(): Result =
-        when (coordinator.refreshNow()) {
+    override suspend fun doWork(): Result {
+        val isPeriodic = inputData.getBoolean(KEY_IS_PERIODIC, false)
+        return when (coordinator.refreshNow(enqueueReconnectOnOffline = isPeriodic)) {
             WidgetRefreshOutcome.SUCCESS -> {
                 Result.success()
             }
@@ -23,8 +24,10 @@ class ReflectionWidgetRefreshWorker(
                 }
             }
         }
+    }
 
     companion object {
+        const val KEY_IS_PERIODIC = "is_periodic"
         const val MAX_RETRY_ATTEMPTS = 3
     }
 }

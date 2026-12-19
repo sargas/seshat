@@ -84,7 +84,7 @@ class SeshatContainer internal constructor(
 
     private val appContext = context.applicationContext
 
-    val clockProvider: ClockProvider = SystemClockProvider()
+    val clockProvider: ClockProvider = overrides.clockProvider ?: SystemClockProvider()
     val authController: GoogleCredentialAuthController =
         overrides.authController ?: GoogleCredentialAuthController()
 
@@ -418,6 +418,7 @@ class SeshatContainer internal constructor(
 }
 
 internal data class SeshatContainerOverrides(
+    val clockProvider: ClockProvider? = null,
     val authController: GoogleCredentialAuthController? = null,
     val preferencesRepository: JournalPreferencesRepository? = null,
     val silentSignInSuppressionStore: SilentSignInSuppressionStore? = null,

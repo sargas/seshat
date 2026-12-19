@@ -80,6 +80,8 @@ updates:
           - "org.jetbrains.kotlinx.kover*"
 
       # Compose BOM and runtime AndroidX libraries.
+      # androidx.work:work-testing intentionally stays here alongside work-runtime-ktx
+      # because both share version.ref = "work" in gradle/libs.versions.toml.
       androidx-and-compose:
         patterns:
           - "androidx.*"

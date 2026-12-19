@@ -119,13 +119,12 @@ class ReflectionWidgetCoordinator(
             renderGeneration++
             lastForegroundStatus = null
             scheduler.cancelImmediateRefresh()
-            if (!surface.hasInstalledWidgets()) return
 
             if (newUserId == null) {
-                surface.render(ReflectionWidgetState.SIGNED_OUT)
+                surface.renderIfInstalled(ReflectionWidgetState.SIGNED_OUT)
             } else {
                 // Clear any prior account's rendered state immediately before refreshing.
-                surface.render(ReflectionWidgetState.UNAVAILABLE)
+                if (!surface.renderIfInstalled(ReflectionWidgetState.UNAVAILABLE)) return
                 scheduler.schedulePeriodicRefresh()
                 scheduler.enqueueImmediateRefresh()
             }
@@ -153,43 +152,21 @@ class ReflectionWidgetCoordinator(
                     status = status,
                     evaluatedDate = clockProvider.today(),
                 )
-            if (!surface.hasInstalledWidgets()) return
+            if (!surface.renderIfInstalled(status.toWidgetState())) return
             renderGeneration++
             scheduler.cancelImmediateRefresh()
-            surface.render(status.toWidgetState())
         }
     }
 
-    suspend fun refreshNow(): WidgetRefreshOutcome {
-        val (generation, account) =
-            synchronized(stateLock) {
-                if (!surface.hasInstalledWidgets()) {
-                    scheduler.cancelAllWork()
-                    return WidgetRefreshOutcome.SUCCESS
-                }
-                val currentAccount = authSessionRepository.currentAccount()
-                if (currentAccount == null) {
-                    renderGeneration++
-                    lastForegroundStatus = null
-                    surface.render(ReflectionWidgetState.SIGNED_OUT)
-                    return WidgetRefreshOutcome.SUCCESS
-                }
-                renderGeneration++
-                renderGeneration to currentAccount
-            }
+    suspend fun refreshNow(enqueueReconnectOnOffline: Boolean = false): WidgetRefreshOutcome {
+        val (generation, account) = beginRefresh() ?: return WidgetRefreshOutcome.SUCCESS
 
         if (connectivityRepository.isCurrentlyOffline()) {
-            synchronized(stateLock) {
-                if (renderGeneration == generation &&
-                    authSessionRepository.currentAccount()?.uid == account.uid &&
-                    surface.hasInstalledWidgets()
-                ) {
-                    lastForegroundStatus = null
-                    surface.render(ReflectionWidgetState.UNAVAILABLE)
-                    scheduler.enqueueImmediateRefresh()
-                }
-            }
-            return WidgetRefreshOutcome.SUCCESS
+            return handleOfflineRefresh(
+                expectedUserId = account.uid,
+                expectedGeneration = generation,
+                enqueueReconnectOnOffline = enqueueReconnectOnOffline,
+            )
         }
 
         val evaluatedStatus =
@@ -230,6 +207,54 @@ class ReflectionWidgetCoordinator(
         )
     }
 
+    private fun beginRefresh() =
+        synchronized(stateLock) {
+            val currentAccount = authSessionRepository.currentAccount()
+            when {
+                currentAccount == null -> {
+                    if (!surface.renderIfInstalled(ReflectionWidgetState.SIGNED_OUT)) {
+                        scheduler.cancelAllWork()
+                    } else {
+                        renderGeneration++
+                        lastForegroundStatus = null
+                    }
+                    null
+                }
+
+                !surface.hasInstalledWidgets() -> {
+                    scheduler.cancelAllWork()
+                    null
+                }
+
+                else -> {
+                    renderGeneration++
+                    renderGeneration to currentAccount
+                }
+            }
+        }
+
+    private fun handleOfflineRefresh(
+        expectedUserId: String,
+        expectedGeneration: Long,
+        enqueueReconnectOnOffline: Boolean,
+    ): WidgetRefreshOutcome {
+        var shouldRetry = false
+        synchronized(stateLock) {
+            if (renderGeneration == expectedGeneration &&
+                authSessionRepository.currentAccount()?.uid == expectedUserId &&
+                surface.renderIfInstalled(ReflectionWidgetState.UNAVAILABLE)
+            ) {
+                lastForegroundStatus = null
+                if (enqueueReconnectOnOffline) {
+                    scheduler.enqueueImmediateRefresh()
+                } else {
+                    shouldRetry = true
+                }
+            }
+        }
+        return if (shouldRetry) WidgetRefreshOutcome.RETRY else WidgetRefreshOutcome.SUCCESS
+    }
+
     private fun publishIfStillCurrent(
         expectedUserId: String,
         expectedGeneration: Long,
@@ -238,8 +263,7 @@ class ReflectionWidgetCoordinator(
         synchronized(stateLock) {
             if (renderGeneration != expectedGeneration) return
             if (authSessionRepository.currentAccount()?.uid != expectedUserId) return
-            if (!surface.hasInstalledWidgets()) return
-            surface.render(state)
+            surface.renderIfInstalled(state)
         }
     }
 

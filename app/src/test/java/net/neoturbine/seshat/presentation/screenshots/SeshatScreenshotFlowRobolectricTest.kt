@@ -1,6 +1,10 @@
 package net.neoturbine.seshat.presentation.screenshots
 
+import android.annotation.SuppressLint
+import android.content.res.Configuration
 import android.os.Looper
+import android.view.LayoutInflater
+import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -15,11 +19,16 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import net.neoturbine.seshat.MainActivity
+import net.neoturbine.seshat.R
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.model.ThemePreference
 import net.neoturbine.seshat.presentation.journal.JournalIntent
 import net.neoturbine.seshat.testutil.SeshatUiTestHarness
+import net.neoturbine.seshat.widget.ReflectionWidgetPresentationRobolectricTest
+import net.neoturbine.seshat.widget.ReflectionWidgetRenderer
+import net.neoturbine.seshat.widget.ReflectionWidgetState
 import org.junit.AfterClass
 import org.junit.Assert.assertTrue
 import org.junit.BeforeClass
@@ -67,6 +76,9 @@ class SeshatScreenshotFlowRobolectricTest {
                 galleryFile.exists() && galleryFile.length() > 0L,
             )
         }
+
+        private const val WIDGET_GALLERY_WIDTH_DP = 200
+        private const val WIDGET_GALLERY_HEIGHT_DP = 76
     }
 
     @Test
@@ -1003,6 +1015,109 @@ class SeshatScreenshotFlowRobolectricTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("auth_screen").assertIsDisplayed()
         composeTestRule.onNodeWithTag("auth_privacy_policy_button").performScrollTo().assertIsDisplayed()
+
+        // =====================================================================
+        // Journey 8: Home-Screen Reflection Status Widget (Phone Light / Dark / 2×)
+        // =====================================================================
+        if (device == ScreenshotDevice.PHONE) {
+            captureWidgetScreenshots(
+                theme = theme,
+                simulatedDate = harness.clock.today(),
+                nextSequence = { sequenceCounter++ },
+            )
+        }
+    }
+
+    @SuppressLint("ThreadConstraint")
+    private fun captureWidgetScreenshots(
+        theme: ScreenshotThemeVariant,
+        simulatedDate: LocalDate,
+        nextSequence: () -> Int,
+    ) {
+        val baseContext = composeTestRule.activity
+        val nightFlag =
+            if (theme == ScreenshotThemeVariant.DARK) {
+                Configuration.UI_MODE_NIGHT_YES
+            } else {
+                Configuration.UI_MODE_NIGHT_NO
+            }
+        val themedConfig =
+            Configuration(baseContext.resources.configuration).apply {
+                uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or nightFlag
+            }
+        val widgetContext = baseContext.createConfigurationContext(themedConfig)
+        val launchIntent = ReflectionWidgetRenderer.createLaunchPendingIntent(widgetContext, MainActivity::class.java)
+        val widthPx = ReflectionWidgetPresentationRobolectricTest.dpToPx(widgetContext, WIDGET_GALLERY_WIDTH_DP)
+        val heightPx = ReflectionWidgetPresentationRobolectricTest.dpToPx(widgetContext, WIDGET_GALLERY_HEIGHT_DP)
+        val sectionWidget = "8. Home-Screen Reflection Status Widget"
+
+        val states =
+            listOf(
+                Triple(
+                    ReflectionWidgetState.MONTHLY_PENDING,
+                    "Widget — Monthly Reflection Ready",
+                    "Home-screen widget prompting monthly reflection when a new month starts or prior open tasks sync.",
+                ),
+                Triple(
+                    ReflectionWidgetState.DAILY_PENDING,
+                    "Widget — Daily Reflection Ready",
+                    "Guilt-free home-screen widget showing daily reflection is ready without counts or private text.",
+                ),
+                Triple(
+                    ReflectionWidgetState.CLEAR,
+                    "Widget — All Caught Up",
+                    "Calm neutral widget state once reflection is complete for the day.",
+                ),
+                Triple(
+                    ReflectionWidgetState.SIGNED_OUT,
+                    "Widget — Signed Out",
+                    "Signed-out widget state cleared immediately on sign-out or account deletion.",
+                ),
+                Triple(
+                    ReflectionWidgetState.UNAVAILABLE,
+                    "Widget — Status Unavailable",
+                    "Fallback widget state shown when offline or unable to confirm server status.",
+                ),
+            )
+
+        states.forEach { (state, title, description) ->
+            val remoteViews = ReflectionWidgetRenderer.buildRemoteViews(widgetContext, state, launchIntent)
+            val view = remoteViews.apply(widgetContext, FrameLayout(widgetContext))
+            val bitmap = ReflectionWidgetPresentationRobolectricTest.renderViewToBitmap(view, widthPx, heightPx)
+            ScreenshotRecorder.captureBitmap(
+                bitmap = bitmap,
+                theme = theme,
+                sequence = nextSequence(),
+                section = sectionWidget,
+                stepKey = "widget_${state.name.lowercase()}",
+                title = title,
+                description = description,
+                simulatedDate = simulatedDate,
+                device = ScreenshotDevice.PHONE,
+            )
+        }
+
+        val previewView =
+            LayoutInflater
+                .from(widgetContext)
+                .inflate(R.layout.widget_reflection_status_preview, FrameLayout(widgetContext), false)
+        val previewBitmap =
+            ReflectionWidgetPresentationRobolectricTest.renderViewToBitmap(
+                previewView,
+                widthPx,
+                heightPx,
+            )
+        ScreenshotRecorder.captureBitmap(
+            bitmap = previewBitmap,
+            theme = theme,
+            sequence = nextSequence(),
+            section = sectionWidget,
+            stepKey = "widget_picker_preview",
+            title = "Widget — Launcher Picker Preview",
+            description = "Static preview layout displayed in the Android home-screen widget picker.",
+            simulatedDate = simulatedDate,
+            device = ScreenshotDevice.PHONE,
+        )
     }
 
     private fun quickCapture(title: String) {

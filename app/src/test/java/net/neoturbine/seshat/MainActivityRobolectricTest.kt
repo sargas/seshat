@@ -170,6 +170,61 @@ class MainActivityRobolectricTest {
         }
     }
 
+    @Test
+    fun `re-signing in while sign-out cleanup is in flight stays on auth checking until cleanup finishes`() {
+        val app = ApplicationProvider.getApplicationContext<SeshatApplication>()
+        val alice = UserAccount(uid = "alice_uid_123", displayName = "Example User", email = "example@example.com")
+        val authFlow = MutableStateFlow<UserAccount?>(alice)
+        val cleanupGate = CompletableDeferred<Unit>()
+        val container =
+            createTestContainer(
+                app = app,
+                authController = fakeAuthController(),
+                prefsFlow = flowOf(DisplayPreferences(themePreference = ThemePreference.LIGHT, dynamicColor = false)),
+                authFlow = authFlow,
+                onClearPersistence = { cleanupGate.await() },
+            )
+
+        try {
+            composeTestRule.setContent {
+                SeshatTheme(darkTheme = false, dynamicColor = false) {
+                    SeshatAuthenticatedRoot(
+                        activity = composeTestRule.activity,
+                        container = container,
+                    )
+                }
+            }
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("feed_screen").assertIsDisplayed()
+            assertEquals("alice_uid_123", container.activeSessionUserId)
+
+            // Sign out and pause inside async Firestore persistence cleanup
+            composeTestRule.mainClock.autoAdvance = false
+            composeTestRule.runOnUiThread {
+                authFlow.value = null
+            }
+            composeTestRule.mainClock.advanceTimeBy(100L)
+            composeTestRule.onNodeWithTag("auth_checking_screen").assertIsDisplayed()
+
+            // Account emits non-null before cleanup finishes -> must remain on AuthCheckingScreen
+            composeTestRule.runOnUiThread {
+                authFlow.value = alice
+            }
+            composeTestRule.mainClock.advanceTimeBy(100L)
+            composeTestRule.onNodeWithTag("auth_checking_screen").assertIsDisplayed()
+            assertEquals(null, container.activeSessionUserId)
+
+            // Once cleanup finishes, signed-in session mounts safely
+            cleanupGate.complete(Unit)
+            composeTestRule.mainClock.autoAdvance = true
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("feed_screen").assertIsDisplayed()
+            assertEquals("alice_uid_123", container.activeSessionUserId)
+        } finally {
+            cleanupGate.complete(Unit)
+        }
+    }
+
     private fun createTestContainer(
         app: SeshatApplication,
         authController: GoogleCredentialAuthController,

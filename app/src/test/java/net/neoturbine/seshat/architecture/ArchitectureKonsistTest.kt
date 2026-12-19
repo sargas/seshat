@@ -43,7 +43,10 @@ class ArchitectureKonsistTest {
             .files
             .filter { it.nameWithExtension == "MainActivity.kt" }
             .assertFalse { file ->
-                file.imports.any { import -> import.name.startsWith("net.neoturbine.seshat.data.") }
+                file.imports.any { import ->
+                    import.name.startsWith("net.neoturbine.seshat.data.") ||
+                        import.name.startsWith("net.neoturbine.seshat.widget.")
+                }
             }
     }
 
@@ -94,9 +97,11 @@ class ArchitectureKonsistTest {
         val forbiddenPrefixes =
             listOf(
                 "androidx.compose.",
+                "androidx.room.",
                 "androidx.datastore.",
                 "com.google.firebase.",
                 "androidx.credentials.",
+                "com.google.android.libraries.identity.",
                 "net.neoturbine.seshat.data.",
                 "net.neoturbine.seshat.presentation.",
             )
@@ -112,21 +117,20 @@ class ArchitectureKonsistTest {
     }
 
     @Test
-    fun `domain repository ports are declared strictly as interfaces`() {
-        val repositoryInterfaces =
+    fun `domain ports are declared strictly as interfaces`() {
+        val portInterfaces =
             mainScope
                 .interfaces()
                 .withPackage("net.neoturbine.seshat.domain.port..")
-                .withNameEndingWith("Repository")
                 .map { it.fullyQualifiedName }
                 .toSet()
 
         mainScope
-            .classesAndInterfacesAndObjects()
+            .classesAndInterfacesAndObjects(includeNested = false)
             .withPackage("net.neoturbine.seshat.domain.port..")
-            .withNameEndingWith("Repository")
+            .filterNot { it.name == "SystemClockProvider" }
             .assertTrue { declaration ->
-                declaration.fullyQualifiedName in repositoryInterfaces
+                declaration.fullyQualifiedName in portInterfaces
             }
     }
 

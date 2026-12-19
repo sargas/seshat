@@ -145,7 +145,7 @@ internal fun SeshatAuthenticatedRoot(
     val account = signedInAccount
 
     when {
-        account == null && (!hasAttemptedAutoSignIn || isCleaningSignedOutSession) -> {
+        isCleaningSignedOutSession || (account == null && !hasAttemptedAutoSignIn) -> {
             AuthCheckingScreen()
         }
 
