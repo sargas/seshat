@@ -15,6 +15,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import net.neoturbine.seshat.domain.model.ReflectionStatus
 import net.neoturbine.seshat.domain.model.RolloverDraft
 import net.neoturbine.seshat.domain.model.RolloverDraftChoice
 import net.neoturbine.seshat.domain.model.RolloverDraftEntry
@@ -22,9 +23,11 @@ import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.port.ConnectivityRepository
 import net.neoturbine.seshat.domain.port.QuickCaptureDraftRepository
+import net.neoturbine.seshat.domain.port.ReflectionStatusObserver
 import net.neoturbine.seshat.domain.port.RolloverDraftRepository
 import net.neoturbine.seshat.domain.port.TaskRepository
 import net.neoturbine.seshat.domain.usecase.BuildMonthFeedUseCase
+import net.neoturbine.seshat.domain.usecase.EvaluateReflectionStatusUseCase
 import net.neoturbine.seshat.testutil.FakeClockProvider
 import net.neoturbine.seshat.testutil.FakeQuickCaptureDraftRepository
 import net.neoturbine.seshat.testutil.FakeRolloverDraftRepository
@@ -70,16 +73,19 @@ class JournalViewModelTest {
         connectivityRepository: ConnectivityRepository = FakeConnectivityRepository(),
         rolloverDraftRepository: RolloverDraftRepository = FakeRolloverDraftRepository(),
         quickCaptureDraftRepository: QuickCaptureDraftRepository = FakeQuickCaptureDraftRepository(),
+        reflectionStatusObserver: ReflectionStatusObserver = ReflectionStatusObserver.NoOp,
         idGenerator: () -> String = { "task-1" },
         savedStateHandle: SavedStateHandle = SavedStateHandle(),
     ): JournalViewModel =
         JournalViewModel(
             taskRepository = taskRepository,
             buildMonthFeedUseCase = BuildMonthFeedUseCase(),
+            evaluateReflectionStatusUseCase = EvaluateReflectionStatusUseCase(),
             clockProvider = fakeClock,
             connectivityRepository = connectivityRepository,
             rolloverDraftRepository = rolloverDraftRepository,
             quickCaptureDraftRepository = quickCaptureDraftRepository,
+            reflectionStatusObserver = reflectionStatusObserver,
             idGenerator = idGenerator,
             savedStateHandle = savedStateHandle,
         )
@@ -1358,6 +1364,78 @@ class JournalViewModelTest {
             advanceUntilIdle()
 
             assertTrue(vm.uiState.value.hasRolloverDraftInProgress)
+        }
+
+    @Test
+    fun `reflectionStatusObserver receives distinct status transitions across completion and clock changes`() =
+        runTest {
+            val nov = YearMonth.of(2026, 11)
+            val repo =
+                FakeTaskRepository(
+                    initialMonth = nov,
+                    initialTasks =
+                        listOf(
+                            Task(
+                                id = "nov-prior",
+                                title = "Prior day task",
+                                status = TaskStatus.OPEN,
+                                loggedDate = LocalDate.of(2026, 11, 20),
+                                activeMonth = nov,
+                                createdAt = Instant.ofEpochMilli(100L),
+                            ),
+                        ),
+                )
+            val observedStatuses = mutableListOf<ReflectionStatus>()
+            val vm =
+                createViewModel(
+                    taskRepository = repo,
+                    reflectionStatusObserver = { status -> observedStatuses += status },
+                )
+            backgroundScope.launch { vm.uiState.collect {} }
+            advanceUntilIdle()
+
+            assertEquals(listOf(ReflectionStatus.DAILY_PENDING), observedStatuses)
+
+            // Capturing a task today does not change status, so observer is not notified again
+            vm.onIntent(JournalIntent.CaptureTextChanged("Today task"))
+            vm.onIntent(JournalIntent.SubmitCapture)
+            advanceUntilIdle()
+            assertEquals(listOf(ReflectionStatus.DAILY_PENDING), observedStatuses)
+
+            // Completing daily reflection transitions to CLEAR
+            vm.onIntent(JournalIntent.CompleteDailyReflection)
+            advanceUntilIdle()
+            assertEquals(
+                listOf(ReflectionStatus.DAILY_PENDING, ReflectionStatus.CLEAR),
+                observedStatuses,
+            )
+
+            // Advancing clock to next day in the same month transitions back to DAILY_PENDING
+            fakeClock.today = LocalDate.of(2026, 11, 28)
+            vm.onIntent(JournalIntent.RefreshClock)
+            advanceUntilIdle()
+            assertEquals(
+                listOf(
+                    ReflectionStatus.DAILY_PENDING,
+                    ReflectionStatus.CLEAR,
+                    ReflectionStatus.DAILY_PENDING,
+                ),
+                observedStatuses,
+            )
+
+            // Advancing clock into December transitions to MONTHLY_PENDING
+            fakeClock.today = LocalDate.of(2026, 12, 1)
+            vm.onIntent(JournalIntent.RefreshClock)
+            advanceUntilIdle()
+            assertEquals(
+                listOf(
+                    ReflectionStatus.DAILY_PENDING,
+                    ReflectionStatus.CLEAR,
+                    ReflectionStatus.DAILY_PENDING,
+                    ReflectionStatus.MONTHLY_PENDING,
+                ),
+                observedStatuses,
+            )
         }
 
     private class FakeConnectivityRepository(

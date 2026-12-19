@@ -815,6 +815,104 @@ class FirestoreTaskRepositoryTest {
             )
         }
 
+    @Test
+    fun `fetchServerReflectionSnapshot reads meta and tasks strictly from Source SERVER`() =
+        runTest {
+            val metaSnapshot = Mockito.mock(DocumentSnapshot::class.java)
+            Mockito.`when`(metaSnapshot.exists()).thenReturn(true)
+            Mockito
+                .`when`(
+                    metaSnapshot.toObject(
+                        FirestoreJournalMetaDto::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+                    ),
+                ).thenReturn(
+                    FirestoreJournalMetaDto(
+                        activeYearMonth = "2026-11",
+                        lastDailyReflectionDate = "2026-11-26",
+                    ),
+                )
+            Mockito.`when`(metaDocument.get(Source.SERVER)).thenReturn(Tasks.forResult(metaSnapshot))
+
+            val activeQuery = Mockito.mock(Query::class.java)
+            val activeSnapshot = Mockito.mock(QuerySnapshot::class.java)
+            val activeTaskDto =
+                FirestoreTaskDto(
+                    id = "nov_open",
+                    title = "Active task",
+                    status = TaskStatus.OPEN.name,
+                    loggedDate = "2026-11-25",
+                    activeMonth = "2026-11",
+                    carryoverCount = 0L,
+                    sortOrder = 0L,
+                    clientCreatedAtEpochMillis = Instant.parse("2026-11-25T10:00:00Z").toEpochMilli(),
+                    createdAt = Timestamp(Instant.parse("2026-11-25T10:00:00Z")),
+                    updatedAt = Timestamp(Instant.parse("2026-11-25T10:00:00Z")),
+                )
+            val migratedTaskDto =
+                FirestoreTaskDto(
+                    id = "nov_migrated",
+                    title = "Migrated task",
+                    status = TaskStatus.MIGRATED.name,
+                    loggedDate = "2026-11-20",
+                    activeMonth = "2026-11",
+                    carryoverCount = 0L,
+                    sortOrder = 0L,
+                    clientCreatedAtEpochMillis = Instant.parse("2026-11-20T10:00:00Z").toEpochMilli(),
+                    createdAt = Timestamp(Instant.parse("2026-11-20T10:00:00Z")),
+                    updatedAt = Timestamp(Instant.parse("2026-11-20T10:00:00Z")),
+                )
+            Mockito.`when`(tasksCollection.whereGreaterThanOrEqualTo("activeMonth", "2026-11")).thenReturn(activeQuery)
+            Mockito.`when`(activeQuery.get(Source.SERVER)).thenReturn(Tasks.forResult(activeSnapshot))
+            Mockito
+                .`when`(
+                    activeSnapshot.toObjects(
+                        FirestoreTaskDto::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+                    ),
+                ).thenReturn(listOf(activeTaskDto, migratedTaskDto))
+
+            val statusQuery = Mockito.mock(Query::class.java)
+            val priorQuery = Mockito.mock(Query::class.java)
+            val priorSnapshot = Mockito.mock(QuerySnapshot::class.java)
+            val priorOpenDto =
+                FirestoreTaskDto(
+                    id = "oct_late",
+                    title = "Late synced prior open task",
+                    status = TaskStatus.OPEN.name,
+                    loggedDate = "2026-10-29",
+                    activeMonth = "2026-10",
+                    carryoverCount = 0L,
+                    sortOrder = 0L,
+                    clientCreatedAtEpochMillis = Instant.parse("2026-10-29T10:00:00Z").toEpochMilli(),
+                    createdAt = Timestamp(Instant.parse("2026-10-29T10:00:00Z")),
+                    updatedAt = Timestamp(Instant.parse("2026-10-29T10:00:00Z")),
+                )
+            Mockito.`when`(tasksCollection.whereEqualTo("status", TaskStatus.OPEN.name)).thenReturn(statusQuery)
+            Mockito.`when`(statusQuery.whereLessThan("activeMonth", "2026-11")).thenReturn(priorQuery)
+            Mockito.`when`(priorQuery.get(Source.SERVER)).thenReturn(Tasks.forResult(priorSnapshot))
+            Mockito
+                .`when`(
+                    priorSnapshot.toObjects(
+                        FirestoreTaskDto::class.java,
+                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+                    ),
+                ).thenReturn(listOf(priorOpenDto))
+
+            val snapshot = repository().fetchServerReflectionSnapshot()
+
+            assertEquals(YearMonth.of(2026, 11), snapshot.meta.activeYearMonth)
+            assertEquals(LocalDate.of(2026, 11, 26), snapshot.meta.lastDailyReflectionDate)
+            assertEquals(listOf("nov_open"), snapshot.activeTasks.map { it.id })
+            assertEquals(listOf("oct_late"), snapshot.priorOpenTasks.map { it.id })
+            Mockito.verify(metaDocument).get(Source.SERVER)
+            Mockito.verify(activeQuery).get(Source.SERVER)
+            Mockito.verify(priorQuery).get(Source.SERVER)
+            Mockito.verify(metaDocument, Mockito.never()).get(Source.CACHE)
+            Mockito.verify(activeQuery, Mockito.never()).get(Source.CACHE)
+            Mockito.verify(priorQuery, Mockito.never()).get(Source.CACHE)
+        }
+
     private fun repository(
         scopedUserId: String? = uid,
         connectivityRepository: ConnectivityRepository = offlineConnectivity,

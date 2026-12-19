@@ -29,19 +29,24 @@ class ArchitectureKonsistTest {
                 val data = Layer("Data", "net.neoturbine.seshat.data..")
                 val presentation = Layer("Presentation", "net.neoturbine.seshat.presentation..")
                 val theme = Layer("Theme", "net.neoturbine.seshat.ui.theme..")
+                val widget = Layer("Widget", "net.neoturbine.seshat.widget..")
                 val app = Layer("App", "net.neoturbine.seshat.app..")
 
                 domain.dependsOnNothing()
                 data.dependsOn(domain)
                 presentation.dependsOn(domain, theme)
-                app.dependsOn(domain, data, presentation)
+                widget.dependsOn(domain)
+                app.dependsOn(domain, data, presentation, widget)
             }
 
         mainScope
             .files
             .filter { it.nameWithExtension == "MainActivity.kt" }
             .assertFalse { file ->
-                file.imports.any { import -> import.name.startsWith("net.neoturbine.seshat.data.") }
+                file.imports.any { import ->
+                    import.name.startsWith("net.neoturbine.seshat.data.") ||
+                        import.name.startsWith("net.neoturbine.seshat.widget.")
+                }
             }
     }
 
@@ -88,21 +93,44 @@ class ArchitectureKonsistTest {
     }
 
     @Test
-    fun `domain repository ports are declared strictly as interfaces`() {
-        val repositoryInterfaces =
+    fun `widget layer never imports persistence cloud auth compose or data frameworks`() {
+        val forbiddenPrefixes =
+            listOf(
+                "androidx.compose.",
+                "androidx.room.",
+                "androidx.datastore.",
+                "com.google.firebase.",
+                "androidx.credentials.",
+                "com.google.android.libraries.identity.",
+                "net.neoturbine.seshat.data.",
+                "net.neoturbine.seshat.presentation.",
+            )
+
+        mainScope
+            .files
+            .withPackage("net.neoturbine.seshat.widget..")
+            .assertFalse { file ->
+                file.imports.any { import ->
+                    forbiddenPrefixes.any { prefix -> import.name.startsWith(prefix) }
+                }
+            }
+    }
+
+    @Test
+    fun `domain ports are declared strictly as interfaces`() {
+        val portInterfaces =
             mainScope
                 .interfaces()
                 .withPackage("net.neoturbine.seshat.domain.port..")
-                .withNameEndingWith("Repository")
                 .map { it.fullyQualifiedName }
                 .toSet()
 
         mainScope
-            .classesAndInterfacesAndObjects()
+            .classesAndInterfacesAndObjects(includeNested = false)
             .withPackage("net.neoturbine.seshat.domain.port..")
-            .withNameEndingWith("Repository")
+            .filterNot { it.name == "SystemClockProvider" }
             .assertTrue { declaration ->
-                declaration.fullyQualifiedName in repositoryInterfaces
+                declaration.fullyQualifiedName in portInterfaces
             }
     }
 

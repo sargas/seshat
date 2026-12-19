@@ -17,10 +17,10 @@ Seshat uses **Decoupled MVI + Ports & Adapters (Hexagonal / Clean Architecture)*
 
 ```text
 app/src/main/java/net/neoturbine/seshat/
-├── domain/          # Pure Kotlin ONLY — immutable models, outbound repository/clock ports, and pure business use cases
-│   ├── model/       # Task, TaskStatus, MonthFeed, RolloverDecision, Archive models, DisplayPreferences, UserAccount
-│   ├── port/        # TaskRepository, AuthSessionRepository, ConnectivityRepository, JournalPreferencesRepository, ClockProvider
-│   └── usecase/     # BuildMonthFeedUseCase, BuildRolloverQueueUseCase, ExecuteMonthlyReflectionUseCase, BuildArchiveUseCase
+├── domain/          # Pure Kotlin ONLY — immutable models, outbound repository/clock/observer ports, and pure business use cases
+│   ├── model/       # Task, TaskStatus, MonthFeed, ReflectionStatus, RolloverDecision, Archive models, DisplayPreferences, UserAccount
+│   ├── port/        # TaskRepository, AuthSessionRepository, ConnectivityRepository, JournalPreferencesRepository, ClockProvider, ReflectionStatusObserver
+│   └── usecase/     # BuildMonthFeedUseCase, EvaluateReflectionStatusUseCase, BuildRolloverQueueUseCase, ExecuteMonthlyReflectionUseCase, BuildArchiveUseCase
 ├── data/            # Android & cloud persistence adapters implementing domain ports
 │   ├── remote/      # Firestore DTOs, rule-aligned payload builders, and structured error logging
 │   └── repository/  # FirestoreTaskRepository, FirebaseAuthSessionRepository, AndroidConnectivityRepository, DataStorePreferencesRepository
@@ -35,7 +35,8 @@ app/src/main/java/net/neoturbine/seshat/
 │   ├── screens/     # Auth, Feed, Daily Reflection, Monthly Reflection, Archive list-detail, and Settings screens
 │   └── SeshatApp.kt # M3 NavigationSuiteScaffold shell, SnackbarHost, type-safe NavHost, and ON_RESUME clock refresh
 ├── ui/theme/        # Warm Paper & Ink M3 Light/Dark schemes, calibrated SeshatExtendedColors tokens, and bundled fonts
-├── app/             # Composition root (SeshatApplication, SeshatContainer, GoogleCredentialAuthController)
+├── widget/          # Native AppWidgetProvider/RemoteViews home-screen reflection status widget and WorkManager refresh worker (depends only on domain)
+├── app/             # Composition root (SeshatApplication + Configuration.Provider, SeshatContainer, SeshatWorkerFactory, AuthSessionCleanup, GoogleCredentialAuthController)
 └── MainActivity.kt  # Cold-start theme pre-draw gate, edge-to-edge system bars, and Google Sign-In auth gate
 ```
 
@@ -60,7 +61,7 @@ app/src/main/java/net/neoturbine/seshat/
    - `domain` must stay **100% pure Kotlin** (`kotlin.*`, `java.time.*`, `kotlinx.coroutines.*` only)—never import `android.*`, `androidx.*`, Firebase, DataStore, or Compose.
    - `data` may depend only on `domain` (never `presentation`). Keep Firestore DTOs/builders in `data.remote`.
    - `presentation` may depend only on `domain` and `ui.theme` (never `data`, Firebase, or DataStore). Keep `presentation.components` stateless (no `ViewModel` parameters).
-   - Only `app` (Composition Root) wires concrete `data` adapters and Credential Manager auth flows into `presentation` via a single type-safe Jetpack `viewModelFactory { initializer { ... } }` per `UserSessionScope` (revisit Hilt/Dagger only when multi-entry-point features such as WorkManager nudges, Glance widgets, or Wear OS land).
+   - Only `app` (Composition Root) wires concrete `data` adapters, Credential Manager auth flows, and WorkManager/widget entry points (`SeshatApplication` + `SeshatWorkerFactory` + `ReflectionWidgetCoordinatorProvider`) into `presentation` and `widget` via `SeshatContainer` and a single type-safe Jetpack `viewModelFactory { initializer { ... } }` per `UserSessionScope` (revisit Hilt/Dagger only when additional multi-entry-point features such as WorkManager nudges, Glance widgets, or Wear OS land).
    - `ArchitectureKonsistTest` enforces layer boundaries, domain/presentation import bans, immutable `domain.model` properties, explicit `@Immutable` presentation `UiState` contracts, MVI `ViewModel` contracts, stateless components, M3 theme tokens (no hardcoded `Color(0x...)`), `DateTimeFormatter.ofPattern` centralization, and zero-trust Firebase/Firestore guards (while Detekt `ForbiddenMethodCall` enforces deterministic `ClockProvider` usage and bans `Locale.getDefault` in production code). **Whenever you introduce or change architectural patterns, packages, MVI contracts, or persistence/design/security rules, update `ArchitectureKonsistTest` alongside the change so guardrails stay aligned with the codebase.** Keep screens, components, and repositories cohesive without imposing arbitrary line-count ceilings.
 2. **MVI Unidirectional Data Flow & Lifecycle Hygiene**:
    - Observe a single `@Immutable` `StateFlow<UiState>` per screen via `collectAsStateWithLifecycle()`.

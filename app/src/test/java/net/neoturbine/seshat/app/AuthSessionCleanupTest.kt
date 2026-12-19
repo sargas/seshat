@@ -110,6 +110,29 @@ class AuthSessionCleanupTest {
             assertEquals(listOf("session", "firestore"), cleanupEvents)
         }
 
+    @Test
+    fun `account transition callback fires on sign-in, direct account switch, and sign-out`() =
+        runTest {
+            val transitions = mutableListOf<String?>()
+            val cleanup =
+                AuthSessionCleanup(
+                    initialUserId = null,
+                    clearRolloverDraft = {},
+                    clearQuickCaptureDraft = {},
+                    clearActiveSession = {},
+                    clearFirestorePersistence = {},
+                    onAccountTransition = { transitions.add(it) },
+                )
+
+            cleanup.onAccountChanged(null)
+            cleanup.onAccountChanged("alice_uid_123")
+            cleanup.onAccountChanged("alice_uid_123")
+            cleanup.onAccountChanged("bob_uid_456")
+            cleanup.onAccountChanged(null)
+
+            assertEquals(listOf("alice_uid_123", "bob_uid_456", null), transitions)
+        }
+
     private fun cleanup(
         initialUserId: String?,
         events: MutableList<String>,

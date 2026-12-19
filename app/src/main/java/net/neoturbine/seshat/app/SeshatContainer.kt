@@ -8,6 +8,7 @@ import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -17,6 +18,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import net.neoturbine.seshat.MainActivity
 import net.neoturbine.seshat.R
 import net.neoturbine.seshat.data.repository.AndroidConnectivityRepository
 import net.neoturbine.seshat.data.repository.DataStorePreferencesRepository
@@ -30,12 +32,14 @@ import net.neoturbine.seshat.domain.port.ClockProvider
 import net.neoturbine.seshat.domain.port.ConnectivityRepository
 import net.neoturbine.seshat.domain.port.JournalPreferencesRepository
 import net.neoturbine.seshat.domain.port.QuickCaptureDraftRepository
+import net.neoturbine.seshat.domain.port.ReflectionStatusObserver
 import net.neoturbine.seshat.domain.port.RolloverDraftRepository
 import net.neoturbine.seshat.domain.port.SystemClockProvider
 import net.neoturbine.seshat.domain.port.TaskRepository
 import net.neoturbine.seshat.domain.usecase.BuildArchiveUseCase
 import net.neoturbine.seshat.domain.usecase.BuildMonthFeedUseCase
 import net.neoturbine.seshat.domain.usecase.BuildRolloverQueueUseCase
+import net.neoturbine.seshat.domain.usecase.EvaluateReflectionStatusUseCase
 import net.neoturbine.seshat.domain.usecase.ExecuteMonthlyReflectionUseCase
 import net.neoturbine.seshat.presentation.archive.ArchiveMonthViewModel
 import net.neoturbine.seshat.presentation.archive.ArchiveViewModel
@@ -43,6 +47,11 @@ import net.neoturbine.seshat.presentation.journal.JournalViewModel
 import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionViewModel
 import net.neoturbine.seshat.presentation.settings.AccountDeletionUiState
 import net.neoturbine.seshat.presentation.settings.SettingsViewModel
+import net.neoturbine.seshat.widget.AndroidReflectionWidgetSurface
+import net.neoturbine.seshat.widget.ReflectionWidgetCoordinator
+import net.neoturbine.seshat.widget.ReflectionWidgetSurface
+import net.neoturbine.seshat.widget.ReflectionWidgetWorkScheduler
+import net.neoturbine.seshat.widget.WorkManagerReflectionWidgetScheduler
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -75,7 +84,7 @@ class SeshatContainer internal constructor(
 
     private val appContext = context.applicationContext
 
-    val clockProvider: ClockProvider = SystemClockProvider()
+    val clockProvider: ClockProvider = overrides.clockProvider ?: SystemClockProvider()
     val authController: GoogleCredentialAuthController =
         overrides.authController ?: GoogleCredentialAuthController()
 
@@ -99,16 +108,59 @@ class SeshatContainer internal constructor(
 
     // CRITICAL: Always initialize Firestore with the provisioned named database ID (never default).
     private val firestoreLock = Any()
-
-    @Volatile
     private var firestoreInstance: FirebaseFirestore? = null
+    private var firestoreCleanupInFlight: CompletableDeferred<Unit>? = null
 
-    private fun getOrCreateFirestore(): FirebaseFirestore {
-        firestoreInstance?.let { return it }
-        return synchronized(firestoreLock) {
-            firestoreInstance ?: FirebaseFirestore
-                .getInstance(appContext.getString(R.string.firestore_database_id))
-                .also { firestoreInstance = it }
+    private sealed interface FirestoreCleanupClaim {
+        data object NothingToClear : FirestoreCleanupClaim
+
+        data class AwaitInFlight(
+            val deferred: CompletableDeferred<Unit>,
+        ) : FirestoreCleanupClaim
+
+        data class Acquired(
+            val instance: FirebaseFirestore,
+            val completion: CompletableDeferred<Unit>,
+        ) : FirestoreCleanupClaim
+    }
+
+    private fun acquireFirestore(): FirebaseFirestore =
+        overrides.firestoreProvider?.invoke()
+            ?: FirebaseFirestore.getInstance(appContext.getString(R.string.firestore_database_id))
+
+    internal fun getOrCreateFirestore(): FirebaseFirestore =
+        synchronized(firestoreLock) {
+            check(firestoreCleanupInFlight == null) {
+                "Firestore persistence cleanup is in progress; refusing to acquire a terminating instance."
+            }
+            firestoreInstance ?: acquireFirestore().also { firestoreInstance = it }
+        }
+
+    private fun claimFirestoreCleanup(): FirestoreCleanupClaim =
+        synchronized(firestoreLock) {
+            val activeCleanup = firestoreCleanupInFlight
+            if (activeCleanup != null) {
+                FirestoreCleanupClaim.AwaitInFlight(activeCleanup)
+            } else {
+                val existing = firestoreInstance
+                if (existing == null) {
+                    FirestoreCleanupClaim.NothingToClear
+                } else {
+                    firestoreInstance = null
+                    val deferred = CompletableDeferred<Unit>()
+                    firestoreCleanupInFlight = deferred
+                    FirestoreCleanupClaim.Acquired(existing, deferred)
+                }
+            }
+        }
+
+    private suspend fun terminateAndClear(instance: FirebaseFirestore) {
+        val customTerminate = overrides.terminateAndClearFirestore
+        if (customTerminate != null) {
+            customTerminate(instance)
+        } else {
+            instance.terminate().await()
+            instance.clearPersistence().await()
         }
     }
 
@@ -121,19 +173,61 @@ class SeshatContainer internal constructor(
             withContext(NonCancellable) { customClear() }
             return
         }
-        val instance =
-            synchronized(firestoreLock) {
-                firestoreInstance.also { firestoreInstance = null }
-            } ?: return
-        withContext(NonCancellable) {
-            instance.terminate().await()
-            instance.clearPersistence().await()
+        while (true) {
+            when (val claim = claimFirestoreCleanup()) {
+                FirestoreCleanupClaim.NothingToClear -> {
+                    return
+                }
+
+                is FirestoreCleanupClaim.AwaitInFlight -> {
+                    claim.deferred.await()
+                }
+
+                is FirestoreCleanupClaim.Acquired -> {
+                    withContext(NonCancellable) {
+                        try {
+                            terminateAndClear(claim.instance)
+                        } finally {
+                            synchronized(firestoreLock) {
+                                firestoreCleanupInFlight = null
+                            }
+                            claim.completion.complete(Unit)
+                        }
+                    }
+                    return
+                }
+            }
         }
     }
 
     val buildMonthFeedUseCase: BuildMonthFeedUseCase = BuildMonthFeedUseCase()
+    val evaluateReflectionStatusUseCase: EvaluateReflectionStatusUseCase = EvaluateReflectionStatusUseCase()
     val buildRolloverQueueUseCase: BuildRolloverQueueUseCase = BuildRolloverQueueUseCase()
     val buildArchiveUseCase: BuildArchiveUseCase = BuildArchiveUseCase()
+
+    private val widgetSurface: ReflectionWidgetSurface by lazy {
+        overrides.widgetSurface
+            ?: AndroidReflectionWidgetSurface(
+                context = appContext,
+                launchActivityClass = MainActivity::class.java,
+            )
+    }
+
+    private val widgetWorkScheduler: ReflectionWidgetWorkScheduler by lazy {
+        overrides.widgetWorkScheduler ?: WorkManagerReflectionWidgetScheduler(context = appContext)
+    }
+
+    val reflectionWidgetCoordinator: ReflectionWidgetCoordinator by lazy {
+        ReflectionWidgetCoordinator(
+            authSessionRepository = authSessionRepository,
+            connectivityRepository = connectivityRepository,
+            clockProvider = clockProvider,
+            evaluateReflectionStatusUseCase = evaluateReflectionStatusUseCase,
+            taskRepositoryForUser = ::taskRepositoryForUser,
+            surface = widgetSurface,
+            scheduler = widgetWorkScheduler,
+        )
+    }
 
     private val _accountDeletedConfirmation = MutableStateFlow(false)
     val accountDeletedConfirmation: StateFlow<Boolean> = _accountDeletedConfirmation.asStateFlow()
@@ -185,8 +279,25 @@ class SeshatContainer internal constructor(
             clearQuickCaptureDraft = { userId -> userScope(userId).quickCaptureDraftRepository.clearDraft() },
             clearActiveSession = ::clearActiveSession,
             clearFirestorePersistence = ::clearFirestorePersistence,
+            onAccountTransition = { newUserId -> reflectionWidgetCoordinator.onAuthTransition(newUserId) },
             onCleanupStateChanged = onCleanupStateChanged,
         )
+
+    private fun taskRepositoryForUser(userId: String): TaskRepository =
+        synchronized(sessionLock) {
+            currentSession?.takeIf { it.userId == userId }?.scope?.taskRepository
+        } ?: userScope(userId).taskRepository
+
+    internal fun reflectionStatusObserverForUser(userId: String): ReflectionStatusObserver {
+        val observers =
+            buildList {
+                add(reflectionWidgetCoordinator.observerForUser(userId))
+                addAll(overrides.additionalReflectionStatusObservers)
+            }
+        return ReflectionStatusObserver { status ->
+            observers.forEach { observer -> observer.onReflectionStatusChanged(status) }
+        }
+    }
 
     fun userScope(userId: String): UserSessionScope = UserSessionScope(userId)
 
@@ -261,11 +372,13 @@ class SeshatContainer internal constructor(
                     JournalViewModel(
                         taskRepository = taskRepository,
                         buildMonthFeedUseCase = buildMonthFeedUseCase,
+                        evaluateReflectionStatusUseCase = evaluateReflectionStatusUseCase,
                         clockProvider = clockProvider,
                         connectivityRepository = connectivityRepository,
                         rolloverDraftRepository = rolloverDraftRepository,
                         quickCaptureDraftRepository = quickCaptureDraftRepository,
                         savedStateHandle = createSavedStateHandle(),
+                        reflectionStatusObserver = reflectionStatusObserverForUser(userId),
                     )
                 }
                 initializer {
@@ -305,6 +418,7 @@ class SeshatContainer internal constructor(
 }
 
 internal data class SeshatContainerOverrides(
+    val clockProvider: ClockProvider? = null,
     val authController: GoogleCredentialAuthController? = null,
     val preferencesRepository: JournalPreferencesRepository? = null,
     val silentSignInSuppressionStore: SilentSignInSuppressionStore? = null,
@@ -314,4 +428,9 @@ internal data class SeshatContainerOverrides(
     val rolloverDraftRepositoryFactory: ((String) -> RolloverDraftRepository)? = null,
     val quickCaptureDraftRepositoryFactory: ((String) -> QuickCaptureDraftRepository)? = null,
     val clearFirestorePersistence: (suspend () -> Unit)? = null,
+    val firestoreProvider: (() -> FirebaseFirestore)? = null,
+    val terminateAndClearFirestore: (suspend (FirebaseFirestore) -> Unit)? = null,
+    val widgetSurface: ReflectionWidgetSurface? = null,
+    val widgetWorkScheduler: ReflectionWidgetWorkScheduler? = null,
+    val additionalReflectionStatusObservers: List<ReflectionStatusObserver> = emptyList(),
 )

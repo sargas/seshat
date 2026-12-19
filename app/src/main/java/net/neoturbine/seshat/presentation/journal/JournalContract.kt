@@ -2,6 +2,7 @@ package net.neoturbine.seshat.presentation.journal
 
 import androidx.compose.runtime.Immutable
 import net.neoturbine.seshat.domain.model.MonthFeed
+import net.neoturbine.seshat.domain.model.ReflectionStatus
 import net.neoturbine.seshat.domain.model.RolloverMode
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
@@ -24,6 +25,7 @@ data class JournalUiState(
     val hasLateSyncedPriorOpenTasks: Boolean = false,
     val hasRolloverDraftInProgress: Boolean = false,
     val lastDailyReflectionDate: LocalDate? = null,
+    val reflectionStatus: ReflectionStatus = ReflectionStatus.CLEAR,
     val feed: MonthFeed,
     val reflectionFeed: MonthFeed,
     val isLoading: Boolean = true,
@@ -45,10 +47,7 @@ data class JournalUiState(
         get() =
             !isLoading &&
                 !hasLoadError &&
-                !hasPendingRollover &&
-                !hasLateSyncedPriorOpenTasks &&
-                reflectionFeed.hasEntriesOutsideDate(today) &&
-                (lastDailyReflectionDate == null || lastDailyReflectionDate.isBefore(today))
+                reflectionStatus == ReflectionStatus.DAILY_PENDING
 }
 
 sealed interface JournalIntent {

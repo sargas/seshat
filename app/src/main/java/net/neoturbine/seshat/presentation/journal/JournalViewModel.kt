@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
@@ -28,15 +29,18 @@ import kotlinx.coroutines.sync.withLock
 import net.neoturbine.seshat.domain.model.FeedOrdering
 import net.neoturbine.seshat.domain.model.JournalMeta
 import net.neoturbine.seshat.domain.model.MonthFeed
+import net.neoturbine.seshat.domain.model.ReflectionStatus
 import net.neoturbine.seshat.domain.model.RolloverDraft
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.port.ClockProvider
 import net.neoturbine.seshat.domain.port.ConnectivityRepository
 import net.neoturbine.seshat.domain.port.QuickCaptureDraftRepository
+import net.neoturbine.seshat.domain.port.ReflectionStatusObserver
 import net.neoturbine.seshat.domain.port.RolloverDraftRepository
 import net.neoturbine.seshat.domain.port.TaskRepository
 import net.neoturbine.seshat.domain.usecase.BuildMonthFeedUseCase
+import net.neoturbine.seshat.domain.usecase.EvaluateReflectionStatusUseCase
 import java.time.LocalDate
 import java.time.YearMonth
 import java.util.UUID
@@ -46,11 +50,13 @@ import java.util.concurrent.ConcurrentHashMap
 class JournalViewModel(
     private val taskRepository: TaskRepository,
     buildMonthFeedUseCase: BuildMonthFeedUseCase,
+    evaluateReflectionStatusUseCase: EvaluateReflectionStatusUseCase = EvaluateReflectionStatusUseCase(),
     private val clockProvider: ClockProvider,
     private val connectivityRepository: ConnectivityRepository,
     rolloverDraftRepository: RolloverDraftRepository,
     quickCaptureDraftRepository: QuickCaptureDraftRepository,
     private val savedStateHandle: SavedStateHandle,
+    private val reflectionStatusObserver: ReflectionStatusObserver = ReflectionStatusObserver.NoOp,
     private val idGenerator: () -> String = { UUID.randomUUID().toString() },
 ) : ViewModel() {
     // Kept outside `uiState`'s combine pipeline so typing in Quick Capture never re-runs
@@ -78,6 +84,18 @@ class JournalViewModel(
     private var latestJournalMeta: JournalMeta? = null
 
     private val activeTasksById = MutableStateFlow<Map<String, Task>>(emptyMap())
+    private val latestReflectionStatus = MutableStateFlow<ReflectionStatus?>(null)
+
+    init {
+        viewModelScope.launch {
+            latestReflectionStatus
+                .filterNotNull()
+                .distinctUntilChanged()
+                .collect { status ->
+                    reflectionStatusObserver.onReflectionStatusChanged(status)
+                }
+        }
+    }
 
     private fun initialUiState(
         isLoading: Boolean,
@@ -174,17 +192,20 @@ class JournalViewModel(
                     offlineFlow,
                 ) { builtFeeds, metaAndDraft, _, isOffline ->
                     val today = clockProvider.today()
-                    val currentMonth = YearMonth.from(today)
-                    val pendingTarget =
-                        if (currentMonth.isAfter(builtFeeds.activeMonth) &&
-                            (builtFeeds.feed.hasEntriesOutsideDate(today) || builtFeeds.priorOpenTasks.isNotEmpty())
-                        ) {
-                            currentMonth
-                        } else {
-                            null
-                        }
-                    val hasLateSyncedPriorOpenTasks =
-                        pendingTarget == null && builtFeeds.priorOpenTasks.isNotEmpty()
+                    val eligibility =
+                        evaluateReflectionStatusUseCase.evaluateDetailed(
+                            today = today,
+                            meta =
+                                JournalMeta(
+                                    activeYearMonth = builtFeeds.activeMonth,
+                                    lastDailyReflectionDate = metaAndDraft.lastDailyReflectionDate,
+                                ),
+                            activeTasks = builtFeeds.tasks,
+                            priorOpenTasks = builtFeeds.priorOpenTasks,
+                        )
+                    latestReflectionStatus.value = eligibility.status
+                    val pendingTarget = eligibility.pendingRolloverTarget
+                    val hasLateSyncedPriorOpenTasks = eligibility.hasLateSyncedPriorOpenTasks
                     val hasDraftInProgress =
                         !metaAndDraft.rolloverDraft.isEmpty &&
                             when {
@@ -217,6 +238,7 @@ class JournalViewModel(
                         hasLateSyncedPriorOpenTasks = hasLateSyncedPriorOpenTasks,
                         hasRolloverDraftInProgress = hasDraftInProgress,
                         lastDailyReflectionDate = metaAndDraft.lastDailyReflectionDate,
+                        reflectionStatus = eligibility.status,
                         feed = builtFeeds.feed,
                         reflectionFeed = builtFeeds.reflectionFeed,
                         isLoading = false,

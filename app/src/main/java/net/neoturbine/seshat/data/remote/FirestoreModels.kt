@@ -3,9 +3,12 @@ package net.neoturbine.seshat.data.remote
 import androidx.annotation.Keep
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.IgnoreExtraProperties
+import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.ServerTimestamp
+import net.neoturbine.seshat.domain.model.JournalMeta
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import java.time.Instant
@@ -71,6 +74,35 @@ fun FirestoreTaskDto.toDomainOrNull(): Task? {
         )
     }.getOrNull()
 }
+
+internal fun DocumentSnapshot.toJournalMeta(fallbackMonth: YearMonth): JournalMeta {
+    val dto =
+        toObject(
+            FirestoreJournalMetaDto::class.java,
+            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+        )
+    val activeMonth =
+        dto
+            ?.activeYearMonth
+            ?.takeIf { it.isNotBlank() }
+            ?.let { runCatching { YearMonth.parse(it) }.getOrNull() }
+            ?: fallbackMonth
+    val lastDailyReflectionDate =
+        dto
+            ?.lastDailyReflectionDate
+            ?.takeIf { it.isNotBlank() }
+            ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+    return JournalMeta(
+        activeYearMonth = activeMonth,
+        lastDailyReflectionDate = lastDailyReflectionDate,
+    )
+}
+
+internal fun QuerySnapshot.toDomainTasks(): List<Task> =
+    toObjects(
+        FirestoreTaskDto::class.java,
+        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+    ).mapNotNull { it.toDomainOrNull() }
 
 internal fun requireValidFirestoreDocumentId(id: String) {
     require(Task.isValidId(id)) {

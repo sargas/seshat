@@ -131,6 +131,30 @@ object ScreenshotRecorder {
             renderAllVisibleWindows(composeRule)
                 ?: composeRule.onRoot().captureToImage().asAndroidBitmap()
 
+        return captureBitmap(
+            bitmap = bitmap,
+            theme = theme,
+            sequence = sequence,
+            section = section,
+            stepKey = stepKey,
+            title = title,
+            description = description,
+            simulatedDate = simulatedDate,
+            device = device,
+        )
+    }
+
+    fun captureBitmap(
+        bitmap: Bitmap,
+        theme: ScreenshotThemeVariant,
+        sequence: Int,
+        section: String,
+        stepKey: String,
+        title: String,
+        description: String,
+        simulatedDate: LocalDate,
+        device: ScreenshotDevice = ScreenshotDevice.PHONE,
+    ): File {
         val rootDir = outputRootDir()
         val relativeDir =
             if (device == ScreenshotDevice.PHONE) {

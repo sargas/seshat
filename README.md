@@ -13,6 +13,7 @@
 - **Offline-First Cross-Device Sync**: Sign in with Google via Android Credential Manager to sync across devices through Firebase Firestore's persistent offline cache. Edits work seamlessly offline with a quiet `Offline · changes saved locally` indicator and sync automatically on reconnect.
 - **Warm Paper & Ink Design**: Tactile Material 3 Light and Dark themes with optional Dynamic Color, bundled editorial typography (`Newsreader`, `Plus Jakarta Sans`, `JetBrains Mono`), and per-device appearance preferences.
 - **Adaptive Tablet & Foldable Support**: Responsive Material 3 `WindowSizeClass` layouts with `NavigationSuiteScaffold` (bottom bar on phones, navigation rail on wider displays), two-pane List-Detail Past Months Archive, two-column Monthly Reflection triage on expanded screens, and compact-height Feed scrolling with sticky Quick Capture.
+- **Reflection Status Home-Screen Widget**: Native API 35+ Material You home-screen widget showing whether a monthly or daily reflection is ready—with zero task counts or private text, foreground observer updates, best-effort WorkManager background refreshes, and immediate invalidation on sign-out or account switches.
 
 ---
 
@@ -58,7 +59,8 @@ Seshat follows **Decoupled MVI + Ports & Adapters (Hexagonal / Clean Architectur
 - **`domain`**: Pure Kotlin models, outbound ports (repositories, clock), and business use cases with zero Android or framework dependencies.
 - **`data`**: Concrete adapters implementing domain ports—Firebase Firestore (using a user-scoped named database and zero-trust `firestore.rules`), Firebase Auth, Android connectivity monitoring, and Jetpack DataStore for per-device appearance preferences.
 - **`presentation` & `ui/theme`**: Jetpack Compose Material 3 screens and stateless components observing immutable `StateFlow` UI states, dispatching sealed MVI `Intent`s, and handling one-off `Effect`s, styled with Warm Paper & Ink M3 tokens.
-- **`app`**: Composition root wiring concrete adapters, Android Credential Manager Google Sign-In, and session-scoped `ViewModel` factories.
+- **`widget`**: Native `AppWidgetProvider` / `RemoteViews` reflection-status home-screen widget and WorkManager refresh coordinator depending strictly on `domain`.
+- **`app`**: Composition root wiring concrete adapters, Android Credential Manager Google Sign-In, WorkManager worker factory, and session-scoped `ViewModel` factories.
 
 For the full package layout, persistence/security contracts, architectural guardrails, and contributor coding guidelines, see [`AGENTS.md`](./AGENTS.md).
 
@@ -91,7 +93,7 @@ Single unified todo list (unprioritized; engineering work includes dedicated uni
 - **Custom `:baselineprofile` Generator Module**: Add a dedicated Macrobenchmark `:baselineprofile` module (`androidx.baselineprofile`) run on a real Android device or Gradle Managed Device to generate and verify an app-specific `baseline-prof.txt` alongside `androidx.profileinstaller`.
 - **Commit Executable Bit (`100755`) on `gradlew`**: Run `git update-index --chmod=+x gradlew` from a local clone (and remove the temporary `chmod +x gradlew` workarounds in `.github/workflows/ci.yml` and `.github/workflows/dependency-submission.yml`) so fresh checkouts can invoke `./gradlew` directly without losing permissions during GitHub sync.
 - **Two-Way Plain-Text Sync**: Support two-way sync with human-readable plain-text files compatible with **Obsidian** (`.md`) or **Emacs Org-mode** (`.org`).
-- **Home-Screen Widget (Jetpack Glance)**: Display open task count, quick-add trigger, and recent open items.
+- **Home-Screen Widget (Jetpack Glance)**: Display open task count, quick-add trigger, and recent open items (and consider migrating the Reflection Status widget to Jetpack Glance when/if this richer widget is built).
 - **Gentle Daily Review Nudge**: Optional morning notification to prompt top-down reflection on non-commute days.
 - **Fixed, Lightweight Context Tags**: Add optional lightweight tags (e.g., `Home`, `Errand`, `Quick`, `Deep`) for filtering the Monthly Spread on weekends.
 - **Wear OS Companion UIs**: Build smartwatch companion views, including an optional quick voice-capture tile or companion sync.

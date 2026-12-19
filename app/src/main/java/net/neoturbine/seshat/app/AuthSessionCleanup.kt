@@ -9,18 +9,24 @@ internal class AuthSessionCleanup(
     private val clearQuickCaptureDraft: suspend (String) -> Unit = {},
     private val clearActiveSession: () -> Unit,
     private val clearFirestorePersistence: suspend () -> Unit,
+    private val onAccountTransition: (String?) -> Unit = {},
     private val onCleanupStateChanged: (Boolean) -> Unit = {},
 ) {
     private val lock = Any()
     private var observedUserId: String? = initialUserId
 
     suspend fun onAccountChanged(userId: String?) {
-        val signedOutUserId =
+        val (previousUserId, changed) =
             synchronized(lock) {
-                val previousUserId = observedUserId
+                val previous = observedUserId
                 observedUserId = userId
-                previousUserId?.takeIf { it.isNotBlank() && userId == null }
-            } ?: return
+                previous to (previous != userId)
+            }
+        if (changed) {
+            onAccountTransition(userId)
+        }
+        val signedOutUserId =
+            previousUserId?.takeIf { it.isNotBlank() && userId == null } ?: return
 
         val firstFailure =
             withContext(NonCancellable) {
