@@ -339,7 +339,7 @@ object ScreenshotRecorder {
         }
     }
 
-    private fun buildGalleryHtml(items: List<ScreenshotEntry>): String {
+    internal fun buildGalleryHtml(items: List<ScreenshotEntry>): String {
         val stepsByKey = linkedMapOf<String, MutableList<ScreenshotEntry>>()
         items.forEach { entry ->
             stepsByKey.getOrPut(entry.stepKey) { mutableListOf() }.add(entry)
@@ -367,19 +367,22 @@ object ScreenshotRecorder {
         val jumpPillsHtml =
             buildString {
                 sectionAnchors.forEach { (anchorId, _, shortLabel) ->
-                    appendLine("""        <a class="jump-pill" href="#$anchorId">${escapeHtml(shortLabel)}</a>""")
+                    appendLine(
+                        """        <a class="jump-pill" href="#$anchorId" """ +
+                            """data-section-target="$anchorId">${escapeHtml(shortLabel)}</a>""",
+                    )
                 }
             }
 
         val deviceTabsHtml =
             buildString {
                 appendLine(
-                    """      <button class="device-tab active" data-device="all" """ +
+                    """      <button type="button" class="device-tab active" data-device="all" """ +
                         """onclick="setDeviceFilter('all')">All Devices</button>""",
                 )
                 capturedDevices.forEach { device ->
                     appendLine(
-                        """      <button class="device-tab" data-device="${device.dirName}" """ +
+                        """      <button type="button" class="device-tab" data-device="${device.dirName}" """ +
                             """onclick="setDeviceFilter('${device.dirName}')">${escapeHtml(device.label)}</button>""",
                     )
                 }
@@ -389,8 +392,15 @@ object ScreenshotRecorder {
             buildString {
                 sectionAnchors.forEach { (anchorId, sectionName, _) ->
                     val steps = sections[sectionName].orEmpty()
-                    appendLine("""    <section id="$anchorId" class="journey-section">""")
-                    appendLine("""      <h2 class="section-heading">${escapeHtml(sectionName)}</h2>""")
+                    val totalShots = steps.sumOf { (_, variants) -> variants.size }
+                    val statesLabel = if (steps.size == 1) "1 state" else "${steps.size} states"
+                    val shotsLabel = if (totalShots == 1) "1 PNG" else "$totalShots PNGs"
+                    appendLine("""    <details id="$anchorId" class="journey-section">""")
+                    appendLine("""      <summary class="section-summary">""")
+                    appendLine("""        <span class="section-heading">${escapeHtml(sectionName)}</span>""")
+                    appendLine("""        <span class="section-meta">$statesLabel · $shotsLabel</span>""")
+                    appendLine("""      </summary>""")
+                    appendLine("""      <div class="section-content">""")
                     steps.forEach { (_, variants) ->
                         val primary =
                             variants.firstOrNull {
@@ -398,44 +408,44 @@ object ScreenshotRecorder {
                             } ?: variants.first()
                         val formattedDate = primary.simulatedDate.format(dateFormatter)
                         val seqLabel = "%02d".format(Locale.US, primary.sequence)
-                        appendLine("""      <article class="step-card">""")
-                        appendLine("""        <header class="step-header">""")
-                        appendLine("""          <div class="step-title-row">""")
-                        appendLine("""            <span class="step-seq">$seqLabel</span>""")
-                        appendLine("""            <h3>${escapeHtml(primary.title)}</h3>""")
-                        appendLine("""            <span class="date-pill">${escapeHtml(formattedDate)}</span>""")
-                        appendLine("""          </div>""")
-                        appendLine("""          <p class="step-desc">${escapeHtml(primary.description)}</p>""")
-                        appendLine("""        </header>""")
-                        appendLine("""        <div class="pair-grid">""")
+                        appendLine("""        <article class="step-card">""")
+                        appendLine("""          <header class="step-header">""")
+                        appendLine("""            <div class="step-title-row">""")
+                        appendLine("""              <span class="step-seq">$seqLabel</span>""")
+                        appendLine("""              <h3>${escapeHtml(primary.title)}</h3>""")
+                        appendLine("""              <span class="date-pill">${escapeHtml(formattedDate)}</span>""")
+                        appendLine("""            </div>""")
+                        appendLine("""            <p class="step-desc">${escapeHtml(primary.description)}</p>""")
+                        appendLine("""          </header>""")
+                        appendLine("""          <div class="pair-grid">""")
                         variants.forEach { shot ->
                             val caption =
                                 "$seqLabel · ${shot.title} — ${shot.device.label} · ${shot.theme.label} ($formattedDate)"
                             val wideClass = if (shot.device.isLandscape) " wide" else ""
                             val frameClasses = "${shot.theme.dirName} ${shot.device.dirName}$wideClass"
                             val figLabel = "${shot.device.label} · ${shot.theme.label}"
+                            val altText = "${shot.title} (${shot.device.dirName}, ${shot.theme.dirName})"
                             appendLine(
-                                """          <figure class="shot-frame $frameClasses" """ +
-                                    """data-theme="${shot.theme.dirName}" data-device="${shot.device.dirName}">""",
+                                """            <figure class="shot-frame $frameClasses" """ +
+                                    """data-theme="${shot.theme.dirName}" """ +
+                                    """data-device="${shot.device.dirName}" """ +
+                                    """data-src="${escapeHtml(shot.relativePath)}" """ +
+                                    """data-alt="${escapeHtml(altText)}" """ +
+                                    """data-caption="${escapeHtml(caption)}" """ +
+                                    """data-width="${shot.widthPx}" """ +
+                                    """data-height="${shot.heightPx}">""",
                             )
                             appendLine(
-                                """            <figcaption>${escapeHtml(figLabel)} """ +
+                                """              <figcaption>${escapeHtml(figLabel)} """ +
                                     """<span>${shot.widthPx}×${shot.heightPx}</span></figcaption>""",
                             )
-                            appendLine(
-                                """            <img class="shot-img" src="${escapeHtml(shot.relativePath)}" """ +
-                                    """alt="${escapeHtml(
-                                        "${shot.title} (${shot.device.dirName}, ${shot.theme.dirName})",
-                                    )}" """ +
-                                    """data-caption="${escapeHtml(caption)}" loading="lazy" """ +
-                                    """onclick="openLightboxFor(this)" />""",
-                            )
-                            appendLine("""          </figure>""")
+                            appendLine("""            </figure>""")
                         }
-                        appendLine("""        </div>""")
-                        appendLine("""      </article>""")
+                        appendLine("""          </div>""")
+                        appendLine("""        </article>""")
                     }
-                    appendLine("""    </section>""")
+                    appendLine("""      </div>""")
+                    appendLine("""    </details>""")
                 }
             }
 
@@ -579,15 +589,93 @@ object ScreenshotRecorder {
       margin: 0 auto;
     }
     .journey-section {
-      margin-bottom: 32px;
-      scroll-margin-top: 120px;
+      margin-bottom: 14px;
+      scroll-margin-top: 156px;
+    }
+    .journey-section[open] {
+      margin-bottom: 28px;
+    }
+    .journey-section.empty-filter,
+    .jump-pill.empty-filter {
+      display: none;
+    }
+    .section-summary {
+      list-style: none;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 14px 16px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      cursor: pointer;
+      user-select: none;
+    }
+    .section-summary::-webkit-details-marker {
+      display: none;
+    }
+    .section-summary:hover {
+      background: var(--surface-alt);
+    }
+    .section-summary:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+    .section-summary::before {
+      content: "";
+      inline-size: 16px;
+      block-size: 16px;
+      flex-shrink: 0;
+      background-color: var(--muted);
+      -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' d='M4 6l4 4 4-4'/%3E%3C/svg%3E") no-repeat center / contain;
+      mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' d='M4 6l4 4 4-4'/%3E%3C/svg%3E") no-repeat center / contain;
+      rotate: -90deg;
+    }
+    .journey-section[open] > .section-summary::before {
+      rotate: 0deg;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      .section-summary::before {
+        transition: rotate 0.2s ease;
+      }
     }
     .section-heading {
       font-size: 13px;
+      font-weight: 700;
       text-transform: uppercase;
-      letter-spacing: 0.08em;
+      letter-spacing: 0.06em;
+      color: var(--text);
+      flex: 1;
+    }
+    .section-meta {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
       color: var(--muted);
-      margin: 0 0 12px;
+      white-space: nowrap;
+    }
+    .section-content {
+      padding-top: 12px;
+    }
+    .action-btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font: inherit;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 8px 13px;
+      min-height: 36px;
+      border-radius: 999px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .action-btn:hover {
+      background: var(--surface-alt);
+    }
+    .action-btn[aria-expanded="true"] .expand,
+    .action-btn[aria-expanded="false"] .collapse {
+      display: none;
     }
     .step-card {
       background: var(--surface);
@@ -706,6 +794,7 @@ object ScreenshotRecorder {
     }
     .shot-frame img {
       width: 100%;
+      height: auto;
       max-width: 380px;
       align-self: center;
       border-radius: 12px;
@@ -781,11 +870,6 @@ object ScreenshotRecorder {
     }
     @media (min-width: 720px) {
       body { padding: 28px 24px 64px; }
-      .toolbar {
-        flex-direction: row;
-        align-items: center;
-        justify-content: space-between;
-      }
       .step-card { padding: 18px 20px 20px; }
       .step-title-row h3 { font-size: 18px; }
     }
@@ -794,34 +878,38 @@ object ScreenshotRecorder {
 <body data-theme-filter="all" data-device-filter="all">
   <header class="page-header">
     <h1>Seshat UI Screenshot Gallery</h1>
-    <p>${stepsByKey.size} user-flow states captured across ${capturedDevices.size} form factors and themes (${items.size} PNGs total). Tap any screenshot to zoom and swipe.</p>
+    <p>${stepsByKey.size} user-flow states captured across ${capturedDevices.size} form factors and themes (${items.size} PNGs total). Expand a section to render its screenshots; tap any image to zoom and swipe.</p>
     <div id="build-meta" class="build-meta"></div>
   </header>
   <nav class="toolbar" aria-label="Gallery controls">
     <div class="filter-rows">
       <div class="theme-tabs" role="tablist" aria-label="Theme filter">
-        <button class="theme-tab active" data-mode="all" onclick="setThemeFilter('all')">All Themes</button>
-        <button class="theme-tab" data-mode="light" onclick="setThemeFilter('light')">Light</button>
-        <button class="theme-tab" data-mode="dark" onclick="setThemeFilter('dark')">Dark</button>
-        <button class="theme-tab" data-mode="light-2x" onclick="setThemeFilter('light-2x')">Light 2×</button>
+        <button type="button" class="theme-tab active" data-mode="all" onclick="setThemeFilter('all')">All Themes</button>
+        <button type="button" class="theme-tab" data-mode="light" onclick="setThemeFilter('light')">Light</button>
+        <button type="button" class="theme-tab" data-mode="dark" onclick="setThemeFilter('dark')">Dark</button>
+        <button type="button" class="theme-tab" data-mode="light-2x" onclick="setThemeFilter('light-2x')">Light 2×</button>
       </div>
       <div class="device-tabs" role="tablist" aria-label="Device filter">
 $deviceTabsHtml      </div>
+      <button type="button" id="toggle-all-sections" class="action-btn" commandfor="gallery-sections" command="--toggle-all" aria-expanded="false">
+        <span class="expand">Expand all</span>
+        <span class="collapse">Collapse all</span>
+      </button>
     </div>
     <div class="jump-bar">
 $jumpPillsHtml    </div>
   </nav>
-  <main>
+  <main id="gallery-sections">
 $sectionsHtml  </main>
   <div id="lightbox" onclick="if (event.target === this) closeLightbox()">
-    <button id="lb-close" class="lb-btn" aria-label="Close" onclick="closeLightbox()">×</button>
+    <button type="button" id="lb-close" class="lb-btn" aria-label="Close" onclick="closeLightbox()">×</button>
     <div class="lightbox-stage">
-      <img id="lightbox-img" src="" alt="" />
+      <img id="lightbox-img" alt="" />
     </div>
     <div class="lb-controls">
-      <button class="lb-btn" aria-label="Previous screenshot" onclick="stepLightbox(-1)">‹</button>
+      <button type="button" class="lb-btn" aria-label="Previous screenshot" onclick="stepLightbox(-1)">‹</button>
       <div id="lightbox-caption"></div>
-      <button class="lb-btn" aria-label="Next screenshot" onclick="stepLightbox(1)">›</button>
+      <button type="button" class="lb-btn" aria-label="Next screenshot" onclick="stepLightbox(1)">›</button>
     </div>
   </div>
   <script>
@@ -838,19 +926,97 @@ $sectionsHtml  </main>
       return themeOk && deviceOk;
     }
 
-    function updateEmptyStepCards() {
-      document.querySelectorAll('.step-card').forEach(function(card) {
-        var hasVisible = Array.prototype.some.call(
-          card.querySelectorAll('.shot-frame'),
-          frameMatchesFilters
-        );
-        card.classList.toggle('empty-filter', !hasVisible);
+    function mountFrameImage(frame) {
+      if (!frame || frame.querySelector('.shot-img')) return;
+      var src = frame.getAttribute('data-src');
+      if (!src) return;
+      var img = document.createElement('img');
+      img.className = 'shot-img';
+      img.src = src;
+      img.alt = frame.getAttribute('data-alt') || '';
+      img.setAttribute('data-caption', frame.getAttribute('data-caption') || '');
+      var w = Number(frame.getAttribute('data-width'));
+      var h = Number(frame.getAttribute('data-height'));
+      if (w > 0) img.width = w;
+      if (h > 0) img.height = h;
+      img.loading = 'lazy';
+      img.decoding = 'async';
+      frame.appendChild(img);
+    }
+
+    function unmountFrameImage(frame) {
+      if (!frame) return;
+      var img = frame.querySelector('.shot-img');
+      if (img) img.remove();
+    }
+
+    function syncSectionImages(section) {
+      if (!section) return;
+      var isOpen = section.open;
+      section.querySelectorAll('.shot-frame').forEach(function(frame) {
+        if (isOpen && frameMatchesFilters(frame)) {
+          mountFrameImage(frame);
+        } else {
+          unmountFrameImage(frame);
+        }
       });
+    }
+
+    function syncToggleAllButton() {
+      var btn = document.getElementById('toggle-all-sections');
+      if (!btn) return;
+      var visibleSections = Array.prototype.slice.call(
+        document.querySelectorAll('.journey-section:not(.empty-filter)')
+      );
+      var allOpen = visibleSections.length > 0 && visibleSections.every(function(section) {
+        return section.open;
+      });
+      btn.setAttribute('aria-expanded', String(allOpen));
+    }
+
+    function toggleAllSections(expand) {
+      document.querySelectorAll('.journey-section:not(.empty-filter)').forEach(function(section) {
+        section.open = expand;
+        syncSectionImages(section);
+      });
+      syncToggleAllButton();
+    }
+
+    function updateFilterVisibility() {
+      document.querySelectorAll('.journey-section').forEach(function(section) {
+        var visibleSteps = 0;
+        var visibleFrames = 0;
+        section.querySelectorAll('.step-card').forEach(function(card) {
+          var matchingFrames = Array.prototype.filter.call(
+            card.querySelectorAll('.shot-frame'),
+            frameMatchesFilters
+          );
+          var hasVisible = matchingFrames.length > 0;
+          card.classList.toggle('empty-filter', !hasVisible);
+          if (hasVisible) {
+            visibleSteps += 1;
+            visibleFrames += matchingFrames.length;
+          }
+        });
+        var sectionEmpty = visibleSteps === 0;
+        section.classList.toggle('empty-filter', sectionEmpty);
+        var meta = section.querySelector('.section-meta');
+        if (meta) {
+          var statesLabel = visibleSteps === 1 ? '1 state' : visibleSteps + ' states';
+          var shotsLabel = visibleFrames === 1 ? '1 PNG' : visibleFrames + ' PNGs';
+          meta.textContent = statesLabel + ' · ' + shotsLabel;
+        }
+        var pill = document.querySelector('.jump-pill[data-section-target="' + section.id + '"]');
+        if (pill) pill.classList.toggle('empty-filter', sectionEmpty);
+        syncSectionImages(section);
+      });
+      syncToggleAllButton();
     }
 
     function visibleShots() {
       return Array.prototype.slice.call(document.querySelectorAll('.shot-img')).filter(function(img) {
-        return frameMatchesFilters(img.closest('.shot-frame'));
+        var section = img.closest('.journey-section');
+        return (!section || section.open) && frameMatchesFilters(img.closest('.shot-frame'));
       });
     }
 
@@ -859,7 +1025,7 @@ $sectionsHtml  </main>
       document.querySelectorAll('.theme-tab').forEach(function(btn) {
         btn.classList.toggle('active', btn.getAttribute('data-mode') === mode);
       });
-      updateEmptyStepCards();
+      updateFilterVisibility();
       try { sessionStorage.setItem('seshatGalleryTheme', mode); } catch (e) {}
     }
 
@@ -868,8 +1034,20 @@ $sectionsHtml  </main>
       document.querySelectorAll('.device-tab').forEach(function(btn) {
         btn.classList.toggle('active', btn.getAttribute('data-device') === device);
       });
-      updateEmptyStepCards();
+      updateFilterVisibility();
       try { sessionStorage.setItem('seshatGalleryDevice', device); } catch (e) {}
+    }
+
+    function openSectionForHash(hash) {
+      if (!hash || hash.length < 2) return;
+      var target = document.getElementById(hash.slice(1));
+      if (!target) return;
+      var section = target.matches('.journey-section') ? target : target.closest('.journey-section');
+      if (section && !section.open) {
+        section.open = true;
+        syncSectionImages(section);
+        syncToggleAllButton();
+      }
     }
 
     function renderLightbox() {
@@ -897,8 +1075,49 @@ $sectionsHtml  </main>
 
     function closeLightbox() {
       document.getElementById('lightbox').classList.remove('open');
+      document.getElementById('lightbox-img').removeAttribute('src');
       document.body.style.overflow = '';
     }
+
+    document.addEventListener('toggle', function(event) {
+      if (!event.target || !event.target.matches('.journey-section')) return;
+      syncSectionImages(event.target);
+      syncToggleAllButton();
+    }, true);
+
+    document.addEventListener('command', function(event) {
+      if (event.command !== '--toggle-all') return;
+      var expand = event.source && event.source.getAttribute('aria-expanded') !== 'true';
+      toggleAllSections(expand);
+    }, true);
+
+    if (!('commandForElement' in HTMLButtonElement.prototype)) {
+      var toggleAllBtn = document.getElementById('toggle-all-sections');
+      if (toggleAllBtn) {
+        toggleAllBtn.addEventListener('click', function() {
+          var expand = toggleAllBtn.getAttribute('aria-expanded') !== 'true';
+          toggleAllSections(expand);
+        });
+      }
+    }
+
+    var sectionsRoot = document.getElementById('gallery-sections');
+    if (sectionsRoot) {
+      sectionsRoot.addEventListener('click', function(event) {
+        var img = event.target && event.target.closest('.shot-img');
+        if (img) openLightboxFor(img);
+      });
+    }
+
+    document.querySelectorAll('.jump-pill').forEach(function(pill) {
+      pill.addEventListener('click', function() {
+        openSectionForHash(pill.getAttribute('href'));
+      });
+    });
+
+    window.addEventListener('hashchange', function() {
+      openSectionForHash(location.hash);
+    });
 
     document.addEventListener('keydown', function(e) {
       if (!document.getElementById('lightbox').classList.contains('open')) return;
@@ -929,6 +1148,8 @@ $sectionsHtml  </main>
         if (matchingTab) setDeviceFilter(savedDevice);
       }
     } catch (e) {}
+
+    openSectionForHash(location.hash);
 
     if (location.protocol === 'http:' || location.protocol === 'https:') {
       fetch('build-meta.json', { cache: 'no-store' })
