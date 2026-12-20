@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+
+    <!-- Top apex: open task dot (•) -->
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M12,2.6A3.15,3.15 0 1,0 12,8.9A3.15,3.15 0 1,0 12,2.6Z" />
+
+    <!-- Bottom-left vertex: completed task cross (x) -->
+    <path
+        android:pathData="M3,14.8L8.4,20.2M8.4,14.8L3,20.2"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.1" />
+
+    <!-- Bottom-right vertex: carried-over chevron (>) -->
+    <path
+        android:pathData="M17,14.6L21,17.5L17,20.4"
+        android:strokeColor="#FF000000"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="2.1" />
+</vector>

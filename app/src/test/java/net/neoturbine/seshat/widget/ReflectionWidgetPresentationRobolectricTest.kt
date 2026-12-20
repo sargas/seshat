@@ -26,6 +26,30 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ReflectionWidgetPresentationRobolectricTest {
     @Test
+    fun `clear and signed out states use the Seshat triad mark icon`() {
+        assertEquals(
+            R.drawable.ic_seshat_mark,
+            ReflectionWidgetRenderer.visualSpecFor(ReflectionWidgetState.CLEAR).iconRes,
+        )
+        assertEquals(
+            R.drawable.ic_seshat_mark,
+            ReflectionWidgetRenderer.visualSpecFor(ReflectionWidgetState.SIGNED_OUT).iconRes,
+        )
+        assertEquals(
+            R.drawable.ic_event_repeat,
+            ReflectionWidgetRenderer.visualSpecFor(ReflectionWidgetState.MONTHLY_PENDING).iconRes,
+        )
+        assertEquals(
+            R.drawable.ic_menu_book_outlined,
+            ReflectionWidgetRenderer.visualSpecFor(ReflectionWidgetState.DAILY_PENDING).iconRes,
+        )
+        assertEquals(
+            R.drawable.ic_cloud_off,
+            ReflectionWidgetRenderer.visualSpecFor(ReflectionWidgetState.UNAVAILABLE).iconRes,
+        )
+    }
+
+    @Test
     @Config(sdk = [36], qualifiers = "w411dp-h915dp-notnight-xxhdpi")
     fun `all widget states and preview render cleanly in light theme without exposing private data`() {
         verifyAllStates(label = "light")

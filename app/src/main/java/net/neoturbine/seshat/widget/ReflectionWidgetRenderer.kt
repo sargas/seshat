@@ -76,7 +76,7 @@ object ReflectionWidgetRenderer {
                     titleRes = R.string.widget_status_clear_title,
                     subtitleRes = R.string.widget_status_clear_subtitle,
                     contentDescriptionRes = R.string.widget_status_clear_cd,
-                    iconRes = R.drawable.ic_calendar_today,
+                    iconRes = R.drawable.ic_seshat_mark,
                     badgeBackgroundColorRes = R.color.widget_badge_neutral_bg,
                     badgeIconColorRes = R.color.widget_badge_neutral_fg,
                 )
@@ -87,7 +87,7 @@ object ReflectionWidgetRenderer {
                     titleRes = R.string.widget_status_signed_out_title,
                     subtitleRes = R.string.widget_status_signed_out_subtitle,
                     contentDescriptionRes = R.string.widget_status_signed_out_cd,
-                    iconRes = R.drawable.ic_menu_book_outlined,
+                    iconRes = R.drawable.ic_seshat_mark,
                     badgeBackgroundColorRes = R.color.widget_badge_neutral_bg,
                     badgeIconColorRes = R.color.widget_badge_neutral_fg,
                 )
