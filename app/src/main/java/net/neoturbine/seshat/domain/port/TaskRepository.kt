@@ -9,7 +9,7 @@ import java.time.LocalDate
 import java.time.YearMonth
 
 /**
- * Outbound port for persisting and observing bullet-journal tasks and synced metadata.
+ * Outbound port for persisting and observing journal tasks and synced metadata.
  */
 interface TaskRepository {
     /**

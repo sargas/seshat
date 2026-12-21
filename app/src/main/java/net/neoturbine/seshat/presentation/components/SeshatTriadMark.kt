@@ -17,7 +17,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 
 /**
- * Stateless brand emblem rendering Seshat's three bullet-journal marks arranged
+ * Stateless brand emblem rendering Seshat's three journal marks arranged
  * in a balanced triangle cluster:
  * - Top apex: solid dot (`•`) for captured open tasks
  * - Bottom-left vertex: geometric cross (`x`) for completed tasks

@@ -977,12 +977,22 @@ class SeshatScreenshotFlowRobolectricTest {
                     "with the cloud-off icon.",
         )
 
-        // Restore online status, capture Delete Account dialog, then open Sign Out confirmation dialog
+        // Restore online status, capture About section, then Delete Account and Sign Out confirmation dialogs
         harness.isOffline.value = false
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("settings_list").performScrollToKey("section_about")
         composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_about_inspiration").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_bullet_journal_link_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("settings_privacy_policy_button").assertIsDisplayed()
+        snap(
+            section = sectionSettings,
+            stepKey = "settings_about",
+            title = "Settings — About & Attribution",
+            description =
+                "App version, Bullet Journal® inspiration and non-affiliation note, external website link, " +
+                    "and Privacy Policy link.",
+        )
         composeTestRule.onNodeWithTag("settings_list").performScrollToKey("section_durability")
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("settings_delete_account_button").performClick()

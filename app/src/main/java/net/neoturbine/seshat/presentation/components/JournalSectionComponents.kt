@@ -246,7 +246,7 @@ fun EmptyJournalState(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // Editorial three-mark bullet journal triad (•, x, >)
+        // Editorial three-mark journal triad (•, x, >)
         SeshatTriadMark(
             modifier =
                 Modifier

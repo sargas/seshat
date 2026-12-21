@@ -1,6 +1,8 @@
 # Seshat
 
-**Seshat** is a calm, offline-capable Android rolling monthly bullet journal with real-time cross-device sync, built with Kotlin, Jetpack Compose, Material 3, Firebase Firestore, Google Sign-In (Android Credential Manager), and Jetpack DataStore. It preserves the tactile rhythm and healthy gravity of a paper bullet journal—always capturing into Today, flipping between newest-first daytime capture and oldest-to-newest reflection, keeping resolved tasks softly visible without visual noise, and treating missed days with zero guilt.
+**Seshat** is a calm, offline-capable Android rolling monthly journal with real-time cross-device sync, built with Kotlin, Jetpack Compose, Material 3, Firebase Firestore, Google Sign-In (Android Credential Manager), and Jetpack DataStore. It preserves the tactile rhythm and healthy gravity of a paper notebook—always capturing into Today, flipping between newest-first daytime capture and oldest-to-newest reflection, keeping resolved tasks softly visible without visual noise, and treating missed days with zero guilt.
+
+> **How Seshat relates to Bullet Journal®:** Seshat is an independent personal project inspired by ideas from **Bullet Journal®**—such as rapid daily capture, mindful reflection, and intentional monthly migration—adapted into a simpler digital tool for people who have found it challenging to keep up with a full analog practice. It is **not** the Bullet Journal® method and is not affiliated with or endorsed by Bullet Journal®. If writing with pen or pencil, or adding personal and artistic touches to your pages, helps you stay intentional, please visit the official [Bullet Journal® website](https://bulletjournal.com) and read *The Bullet Journal Method* book to experience the real thing.
 
 ---
 

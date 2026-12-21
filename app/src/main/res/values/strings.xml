@@ -187,14 +187,17 @@
     <string name="settings_delete_account_in_progress">Deleting account…</string>
     <string name="settings_delete_account_offline_note">Connect to the internet to permanently delete your account and cloud journal.</string>
     <string name="settings_delete_account_dialog_title">Delete your Seshat account?</string>
-    <string name="settings_delete_account_dialog_body">This permanently erases all of your bullet-journal tasks, past-month archives, sync metadata, and Seshat account record. This cannot be undone and does not affect your Google account.\n\nGoogle will ask you to verify your identity before deletion begins.</string>
+    <string name="settings_delete_account_dialog_body">This permanently erases all of your journal tasks, past-month archives, sync metadata, and Seshat account record. This cannot be undone and does not affect your Google account.\n\nGoogle will ask you to verify your identity before deletion begins.</string>
     <string name="settings_delete_account_confirm">Delete permanently</string>
     <string name="settings_delete_account_error_title">Could not delete account</string>
     <string name="settings_delete_account_error_offline">You are offline. Reconnect to the internet and try again.</string>
     <string name="settings_delete_account_error_wrong_account">Please choose the same Google account you are currently signed into.</string>
     <string name="settings_delete_account_error_generic">Something went wrong while deleting your account. Please try again, or visit seshat-neoturbine.web.app/delete-account.</string>
     <string name="settings_about_version">Seshat v%1$s</string>
-    <string name="settings_about_note">A calm rolling monthly bullet journal synced with your Google account.</string>
+    <string name="settings_about_note">A calm rolling monthly journal synced with your Google account.</string>
+    <string name="settings_about_inspiration">Inspired by ideas from Bullet Journal®. Seshat is an independent app and is not affiliated with or endorsed by Bullet Journal®.</string>
+    <string name="settings_about_bullet_journal_link">Visit bulletjournal.com</string>
+    <string name="bullet_journal_url" translatable="false">https://bulletjournal.com</string>
 
     <!-- Privacy Policy -->
     <string name="privacy_policy_label">Privacy Policy</string>
@@ -204,7 +207,7 @@
     <string name="sync_offline_pill">Offline · changes saved locally</string>
 
     <!-- Google Sign-In Welcome Screen -->
-    <string name="auth_eyebrow">ROLLING BULLET JOURNAL</string>
+    <string name="auth_eyebrow">ROLLING MONTHLY JOURNAL</string>
     <string name="auth_headline">Your journal, in sync across your devices.</string>
     <string name="auth_body">Sign in with your Google account to privately sync your tasks, monthly rollovers, and past-month archives across devices — no separate password needed.</string>
     <string name="auth_continue_with_google">Continue with Google</string>

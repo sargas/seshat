@@ -4,6 +4,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -74,6 +76,7 @@ fun SettingsScreen(
     onDeleteAccount: () -> Unit = {},
     onDismissDeleteAccountError: () -> Unit = {},
     onOpenPrivacyPolicy: (() -> Unit)? = null,
+    onOpenBulletJournalWebsite: (() -> Unit)? = null,
 ) {
     val displayPrefs = uiState.displayPreferences
     val isLargeFont = LocalDensity.current.fontScale >= LARGE_FONT_SCALE_THRESHOLD
@@ -124,33 +127,59 @@ fun SettingsScreen(
                     )
                 }
                 item(key = "section_about") {
-                    AboutSettingsSection(onOpenPrivacyPolicy = onOpenPrivacyPolicy)
+                    AboutSettingsSection(
+                        onOpenPrivacyPolicy = onOpenPrivacyPolicy,
+                        onOpenBulletJournalWebsite = onOpenBulletJournalWebsite,
+                    )
                 }
             }
         }
     }
 
+    SettingsDialogs(
+        showSignOutConfirm = showSignOutConfirm,
+        showDeleteAccountConfirm = showDeleteAccountConfirm,
+        deletionError = accountDeletionState.error,
+        onDismissSignOut = { showSignOutConfirm = false },
+        onConfirmSignOut = {
+            showSignOutConfirm = false
+            onSignOut()
+        },
+        onDismissDeleteAccount = { showDeleteAccountConfirm = false },
+        onConfirmDeleteAccount = {
+            showDeleteAccountConfirm = false
+            onDeleteAccount()
+        },
+        onDismissDeleteAccountError = onDismissDeleteAccountError,
+    )
+}
+
+@Composable
+private fun SettingsDialogs(
+    showSignOutConfirm: Boolean,
+    showDeleteAccountConfirm: Boolean,
+    deletionError: AccountDeletionError?,
+    onDismissSignOut: () -> Unit,
+    onConfirmSignOut: () -> Unit,
+    onDismissDeleteAccount: () -> Unit,
+    onConfirmDeleteAccount: () -> Unit,
+    onDismissDeleteAccountError: () -> Unit,
+) {
     if (showSignOutConfirm) {
         SignOutConfirmationDialog(
-            onDismiss = { showSignOutConfirm = false },
-            onConfirm = {
-                showSignOutConfirm = false
-                onSignOut()
-            },
+            onDismiss = onDismissSignOut,
+            onConfirm = onConfirmSignOut,
         )
     }
     if (showDeleteAccountConfirm) {
         DeleteAccountConfirmationDialog(
-            onDismiss = { showDeleteAccountConfirm = false },
-            onConfirm = {
-                showDeleteAccountConfirm = false
-                onDeleteAccount()
-            },
+            onDismiss = onDismissDeleteAccount,
+            onConfirm = onConfirmDeleteAccount,
         )
     }
-    accountDeletionState.error?.let { deletionError ->
+    deletionError?.let { error ->
         DeleteAccountErrorDialog(
-            error = deletionError,
+            error = error,
             onDismiss = onDismissDeleteAccountError,
         )
     }
@@ -253,11 +282,16 @@ private fun AccountSettingsSection(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AboutSettingsSection(onOpenPrivacyPolicy: (() -> Unit)?) {
+private fun AboutSettingsSection(
+    onOpenPrivacyPolicy: (() -> Unit)?,
+    onOpenBulletJournalWebsite: (() -> Unit)?,
+) {
     val colorScheme = MaterialTheme.colorScheme
     val uriHandler = LocalUriHandler.current
     val privacyPolicyUrl = stringResource(R.string.privacy_policy_url)
+    val bulletJournalUrl = stringResource(R.string.bullet_journal_url)
     Column(
         modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -289,30 +323,52 @@ private fun AboutSettingsSection(onOpenPrivacyPolicy: (() -> Unit)?) {
                 )
             }
         }
-        TextButton(
-            onClick = { openPrivacyPolicy(uriHandler, privacyPolicyUrl, onOpenPrivacyPolicy) },
-            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
-            modifier = Modifier.minimumInteractiveComponentSize().testTag("settings_privacy_policy_button"),
+        Text(
+            text = stringResource(R.string.settings_about_inspiration),
+            style = MaterialTheme.typography.bodySmall,
+            color = colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag("settings_about_inspiration"),
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Text(
-                text = stringResource(R.string.privacy_policy_label),
-                style = MaterialTheme.typography.labelLarge,
-                color = colorScheme.primary,
-            )
+            TextButton(
+                onClick = { openExternalUri(uriHandler, bulletJournalUrl, onOpenBulletJournalWebsite) },
+                contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
+                modifier = Modifier.minimumInteractiveComponentSize().testTag("settings_bullet_journal_link_button"),
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_about_bullet_journal_link),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colorScheme.primary,
+                )
+            }
+            TextButton(
+                onClick = { openExternalUri(uriHandler, privacyPolicyUrl, onOpenPrivacyPolicy) },
+                contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
+                modifier = Modifier.minimumInteractiveComponentSize().testTag("settings_privacy_policy_button"),
+            ) {
+                Text(
+                    text = stringResource(R.string.privacy_policy_label),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colorScheme.primary,
+                )
+            }
         }
     }
 }
 
-private fun openPrivacyPolicy(
+private fun openExternalUri(
     uriHandler: androidx.compose.ui.platform.UriHandler,
-    privacyPolicyUrl: String,
-    onOpenPrivacyPolicy: (() -> Unit)?,
+    url: String,
+    onOpenOverride: (() -> Unit)?,
 ) {
-    if (onOpenPrivacyPolicy != null) {
-        onOpenPrivacyPolicy()
+    if (onOpenOverride != null) {
+        onOpenOverride()
     } else {
         try {
-            uriHandler.openUri(privacyPolicyUrl)
+            uriHandler.openUri(url)
         } catch (_: IllegalArgumentException) {
             // No browser available on device to handle the link.
         }

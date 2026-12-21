@@ -5,7 +5,7 @@ import java.time.LocalDate
 import java.time.YearMonth
 
 /**
- * Core bullet-journal task entry belonging to a single [activeMonth].
+ * Core journal task entry belonging to a single [activeMonth].
  *
  * A [carryoverCount] of 0 places the task in a Daily Log under [loggedDate];
  * a [carryoverCount] >= 1 places the task in the month's carried-over Monthly Spread.

@@ -394,6 +394,8 @@ class SeshatUiRobolectricTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("settings_about_brand_mark").assertIsDisplayed()
         composeTestRule.onNodeWithTag("settings_about_version").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_about_inspiration").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_bullet_journal_link_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("settings_privacy_policy_button").assertIsDisplayed()
 
         // 5. Navigate back to Feed
@@ -1078,6 +1080,45 @@ class SeshatUiRobolectricTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("settings_sign_out_dialog").assertIsDisplayed()
+    }
+
+    @Test
+    fun `settings about section displays attribution and opens bullet journal website`() {
+        var bulletJournalOpened = false
+        var privacyPolicyOpened = false
+        composeTestRule.setContent {
+            SeshatTheme {
+                SettingsScreen(
+                    uiState =
+                        SettingsUiState(
+                            userAccount =
+                                UserAccount(
+                                    uid = "test-uid-1",
+                                    displayName = "Example User",
+                                    email = "example@example.com",
+                                ),
+                        ),
+                    onIntent = {},
+                    onNavigateBack = {},
+                    onOpenPrivacyPolicy = { privacyPolicyOpened = true },
+                    onOpenBulletJournalWebsite = { bulletJournalOpened = true },
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("settings_list").performScrollToKey("section_about")
+        composeTestRule.waitForIdle()
+        composeTestRule
+            .onNodeWithTag("settings_about_inspiration")
+            .assertIsDisplayed()
+            .assertTextContains("Bullet Journal®", substring = true)
+        composeTestRule.onNodeWithTag("settings_bullet_journal_link_button").performClick()
+        composeTestRule.onNodeWithTag("settings_privacy_policy_button").performClick()
+        composeTestRule.waitForIdle()
+
+        assertTrue(bulletJournalOpened)
+        assertTrue(privacyPolicyOpened)
     }
 
     @Test
