@@ -138,77 +138,87 @@ internal fun JournalEffectsHost(
                     activeSnackbarJob?.cancel()
                     activeSnackbarJob =
                         launch {
-                            snackbarHostState.currentSnackbarData?.dismiss()
-                            when (effect) {
-                                is JournalEffect.ShowUndoSnackbar -> {
-                                    val messageRes = effect.kind.toMessageResource()
-                                    snackbarHostState.showUndoSnackbar(
-                                        currentResources.getString(messageRes),
-                                        currentResources.getString(R.string.action_undo),
-                                        onJournalIntent,
-                                        effect,
-                                    )
-                                }
-
-                                is JournalEffect.DailyReflectionCompleted -> {
-                                    snackbarHostState.showUndoSnackbar(
-                                        currentResources.getString(R.string.snackbar_daily_reflection_done),
-                                        currentResources.getString(R.string.action_undo),
-                                        onJournalIntent,
-                                        effect,
-                                    )
-                                }
-
-                                is JournalEffect.ShowRolloverCompletedSnackbar -> {
-                                    val message =
-                                        when (effect.mode) {
-                                            RolloverMode.MONTHLY_ADVANCE -> {
-                                                currentResources.getString(
-                                                    R.string.snackbar_rollover_completed,
-                                                    formatMonthHeader(effect.targetMonth, currentLocale),
-                                                )
-                                            }
-
-                                            RolloverMode.LATE_SYNCED_RECOVERY -> {
-                                                currentResources.getString(R.string.snackbar_late_synced_reviewed)
-                                            }
-                                        }
-                                    snackbarHostState.showSnackbar(
-                                        message = message,
-                                        duration = SnackbarDuration.Short,
-                                    )
-                                }
-
-                                JournalEffect.ShowAlreadyCaughtUpSnackbar -> {
-                                    snackbarHostState.showSnackbar(
-                                        message =
-                                            currentResources.getString(
-                                                R.string.snackbar_reflection_already_caught_up,
-                                            ),
-                                        duration = SnackbarDuration.Short,
-                                    )
-                                }
-
-                                JournalEffect.ShowRolloverAlreadyCompletedSnackbar -> {
-                                    snackbarHostState.showSnackbar(
-                                        message =
-                                            currentResources.getString(
-                                                R.string.snackbar_rollover_already_completed,
-                                            ),
-                                        duration = SnackbarDuration.Short,
-                                    )
-                                }
-
-                                JournalEffect.ShowStorageError -> {
-                                    snackbarHostState.showSnackbar(
-                                        message = currentResources.getString(R.string.snackbar_storage_error),
-                                        duration = SnackbarDuration.Short,
-                                    )
-                                }
-                            }
+                            showJournalEffectSnackbar(
+                                effect = effect,
+                                snackbarHostState = snackbarHostState,
+                                resources = currentResources,
+                                locale = currentLocale,
+                                onJournalIntent = onJournalIntent,
+                            )
                         }
                 }
             }
+        }
+    }
+}
+
+private suspend fun showJournalEffectSnackbar(
+    effect: JournalEffect,
+    snackbarHostState: SnackbarHostState,
+    resources: android.content.res.Resources,
+    locale: java.util.Locale,
+    onJournalIntent: (JournalIntent) -> Unit,
+) {
+    snackbarHostState.currentSnackbarData?.dismiss()
+    when (effect) {
+        is JournalEffect.ShowUndoSnackbar -> {
+            val messageRes = effect.kind.toMessageResource()
+            snackbarHostState.showUndoSnackbar(
+                resources.getString(messageRes),
+                resources.getString(R.string.action_undo),
+                onJournalIntent,
+                effect,
+            )
+        }
+
+        is JournalEffect.DailyReflectionCompleted -> {
+            snackbarHostState.showUndoSnackbar(
+                resources.getString(R.string.snackbar_daily_reflection_done),
+                resources.getString(R.string.action_undo),
+                onJournalIntent,
+                effect,
+            )
+        }
+
+        is JournalEffect.ShowRolloverCompletedSnackbar -> {
+            val message =
+                when (effect.mode) {
+                    RolloverMode.MONTHLY_ADVANCE -> {
+                        resources.getString(
+                            R.string.snackbar_rollover_completed,
+                            formatMonthHeader(effect.targetMonth, locale),
+                        )
+                    }
+
+                    RolloverMode.LATE_SYNCED_RECOVERY -> {
+                        resources.getString(R.string.snackbar_late_synced_reviewed)
+                    }
+                }
+            snackbarHostState.showSnackbar(
+                message = message,
+                duration = SnackbarDuration.Short,
+            )
+        }
+
+        JournalEffect.ShowAlreadyCaughtUpSnackbar -> {
+            snackbarHostState.showSnackbar(
+                message = resources.getString(R.string.snackbar_reflection_already_caught_up),
+                duration = SnackbarDuration.Short,
+            )
+        }
+
+        JournalEffect.ShowRolloverAlreadyCompletedSnackbar -> {
+            snackbarHostState.showSnackbar(
+                message = resources.getString(R.string.snackbar_rollover_already_completed),
+                duration = SnackbarDuration.Short,
+            )
+        }
+
+        JournalEffect.ShowStorageError -> {
+            snackbarHostState.showSnackbar(
+                message = resources.getString(R.string.snackbar_storage_error),
+                duration = SnackbarDuration.Short,
+            )
         }
     }
 }

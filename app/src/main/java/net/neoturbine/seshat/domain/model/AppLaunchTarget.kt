@@ -14,8 +14,7 @@ enum class AppLaunchTarget(
     companion object {
         const val EXTRA_KEY = "net.neoturbine.seshat.extra.LAUNCH_TARGET"
 
-        fun fromWireValue(value: String?): AppLaunchTarget =
-            entries.firstOrNull { it.wireValue == value } ?: JOURNAL
+        fun fromWireValue(value: String?): AppLaunchTarget = entries.firstOrNull { it.wireValue == value } ?: JOURNAL
     }
 }
 

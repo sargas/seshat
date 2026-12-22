@@ -2,6 +2,7 @@ package net.neoturbine.seshat.presentation
 
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
@@ -63,7 +64,7 @@ class SeshatWidgetLaunchRoutingRobolectricTest {
                     viewModelFactory = harness.viewModelFactory,
                     viewModel = harness.journalViewModel,
                     launchRequest = request,
-                    onLaunchRequestHandled = { id ->
+                    onConsumeLaunchRequest = { id ->
                         handledIds += id
                         if (request?.id == id) request = null
                     },
@@ -106,7 +107,7 @@ class SeshatWidgetLaunchRoutingRobolectricTest {
                     viewModelFactory = harness.viewModelFactory,
                     viewModel = harness.journalViewModel,
                     launchRequest = request,
-                    onLaunchRequestHandled = { id ->
+                    onConsumeLaunchRequest = { id ->
                         handledIds += id
                         if (request?.id == id) request = null
                     },
@@ -150,7 +151,7 @@ class SeshatWidgetLaunchRoutingRobolectricTest {
                     viewModelFactory = harness.viewModelFactory,
                     viewModel = harness.journalViewModel,
                     launchRequest = request,
-                    onLaunchRequestHandled = { id ->
+                    onConsumeLaunchRequest = { id ->
                         if (request?.id == id) request = null
                     },
                 )
@@ -202,7 +203,7 @@ class SeshatWidgetLaunchRoutingRobolectricTest {
                     viewModelFactory = harness.viewModelFactory,
                     viewModel = harness.journalViewModel,
                     launchRequest = request,
-                    onLaunchRequestHandled = { id ->
+                    onConsumeLaunchRequest = { id ->
                         if (request?.id == id) request = null
                     },
                 )
@@ -253,7 +254,7 @@ class SeshatWidgetLaunchRoutingRobolectricTest {
                     viewModelFactory = harness.viewModelFactory,
                     viewModel = harness.journalViewModel,
                     launchRequest = request,
-                    onLaunchRequestHandled = { id ->
+                    onConsumeLaunchRequest = { id ->
                         if (request?.id == id) request = null
                     },
                 )
@@ -293,7 +294,7 @@ class SeshatWidgetLaunchRoutingRobolectricTest {
             )
         val stickyRequest = AppLaunchRequest(id = 7L, target = AppLaunchTarget.REFLECTION)
         val handledIds = mutableListOf<Long>()
-        var triggerRecompose by mutableStateOf(0)
+        var triggerRecompose by mutableIntStateOf(0)
 
         composeTestRule.setContent {
             // Read triggerRecompose to force recomposition while keeping the same launchRequest instance
@@ -303,7 +304,7 @@ class SeshatWidgetLaunchRoutingRobolectricTest {
                     viewModelFactory = harness.viewModelFactory,
                     viewModel = harness.journalViewModel,
                     launchRequest = if (currentTick >= 0) stickyRequest else null,
-                    onLaunchRequestHandled = { handledIds += it },
+                    onConsumeLaunchRequest = { handledIds += it },
                 )
             }
         }
@@ -340,7 +341,7 @@ class SeshatWidgetLaunchRoutingRobolectricTest {
                     viewModelFactory = harness.viewModelFactory,
                     viewModel = harness.journalViewModel,
                     launchRequest = request,
-                    onLaunchRequestHandled = { id ->
+                    onConsumeLaunchRequest = { id ->
                         handledIds += id
                         if (request?.id == id) request = null
                     },
@@ -354,7 +355,7 @@ class SeshatWidgetLaunchRoutingRobolectricTest {
     }
 
     @Test
-    fun `stale local cache syncing external rollover completion pops Monthly Reflection back to Journal with snackbar`() {
+    fun `stale cache syncing external rollover completion pops Monthly Reflection back to Journal`() {
         val nov = YearMonth.of(2026, 11)
         val dec = YearMonth.of(2026, 12)
         val harness =
@@ -383,7 +384,7 @@ class SeshatWidgetLaunchRoutingRobolectricTest {
                     viewModelFactory = harness.viewModelFactory,
                     viewModel = harness.journalViewModel,
                     launchRequest = request,
-                    onLaunchRequestHandled = { id ->
+                    onConsumeLaunchRequest = { id ->
                         if (request?.id == id) request = null
                     },
                 )

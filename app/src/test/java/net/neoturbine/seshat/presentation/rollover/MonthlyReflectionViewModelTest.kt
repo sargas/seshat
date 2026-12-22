@@ -1000,7 +1000,10 @@ class MonthlyReflectionViewModelTest {
             advanceUntilIdle()
 
             assertFalse(viewModel.uiState.value.isRolloverEligible)
-            assertTrue(viewModel.uiState.value.items.isEmpty())
+            assertTrue(
+                viewModel.uiState.value.items
+                    .isEmpty(),
+            )
             assertTrue(draftRepo.currentDraft.isEmpty)
             assertEquals(listOf(MonthlyReflectionEffect.AlreadyCompletedExternally), effects)
             collector.cancel()
@@ -1062,14 +1065,17 @@ class MonthlyReflectionViewModelTest {
             advanceUntilIdle()
 
             assertFalse(viewModel.uiState.value.isRolloverEligible)
-            assertTrue(viewModel.uiState.value.items.isEmpty())
+            assertTrue(
+                viewModel.uiState.value.items
+                    .isEmpty(),
+            )
             assertTrue(draftRepo.currentDraft.isEmpty)
             assertEquals(listOf(MonthlyReflectionEffect.AlreadyCompletedExternally), effects)
             collector.cancel()
         }
 
     @Test
-    fun `opening MonthlyReflectionViewModel when already up to date keeps fallback state without emitting external effect`() =
+    fun `opening MonthlyReflectionViewModel when already up to date keeps fallback state without effect`() =
         runTest(testDispatcher) {
             val dec = YearMonth.of(2026, 12)
             val repo = FakeTaskRepository(initialMonth = dec, initialTasks = emptyList())

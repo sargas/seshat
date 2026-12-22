@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
@@ -93,7 +94,7 @@ class MainActivity : ComponentActivity() {
                     activity = this@MainActivity,
                     container = container,
                     launchRequest = pendingLaunchRequest,
-                    onLaunchRequestHandled = { handledId ->
+                    onConsumeLaunchRequest = { handledId ->
                         if (pendingLaunchRequest?.id == handledId) {
                             pendingLaunchRequest = null
                         }
@@ -142,7 +143,7 @@ internal fun SeshatAuthenticatedRoot(
     activity: Activity,
     container: SeshatContainer,
     launchRequest: AppLaunchRequest? = null,
-    onLaunchRequestHandled: (Long) -> Unit = {},
+    onConsumeLaunchRequest: (Long) -> Unit = {},
 ) {
     val signedInAccount by container.authSessionRepository
         .observeSignedInAccount()
@@ -183,15 +184,12 @@ internal fun SeshatAuthenticatedRoot(
     val account = signedInAccount
     var lastDiscardedLaunchRequestId by rememberSaveable { mutableLongStateOf(0L) }
     val activeLaunchRequest = launchRequest?.takeUnless { it.id == lastDiscardedLaunchRequestId }
+    val isReadySignedOut = account == null && hasAttemptedAutoSignIn && !isCleaningSignedOutSession
 
-    LaunchedEffect(account, hasAttemptedAutoSignIn, isCleaningSignedOutSession, activeLaunchRequest) {
-        if (activeLaunchRequest != null &&
-            account == null &&
-            hasAttemptedAutoSignIn &&
-            !isCleaningSignedOutSession
-        ) {
+    if (activeLaunchRequest != null && isReadySignedOut) {
+        SideEffect {
             lastDiscardedLaunchRequestId = activeLaunchRequest.id
-            onLaunchRequestHandled(activeLaunchRequest.id)
+            onConsumeLaunchRequest(activeLaunchRequest.id)
         }
     }
 
@@ -210,7 +208,7 @@ internal fun SeshatAuthenticatedRoot(
                 container = container,
                 userId = account.uid,
                 launchRequest = activeLaunchRequest,
-                onLaunchRequestHandled = onLaunchRequestHandled,
+                onConsumeLaunchRequest = onConsumeLaunchRequest,
             )
         }
     }
@@ -271,7 +269,7 @@ private fun SeshatSignedInRoot(
     container: SeshatContainer,
     userId: String,
     launchRequest: AppLaunchRequest?,
-    onLaunchRequestHandled: (Long) -> Unit,
+    onConsumeLaunchRequest: (Long) -> Unit,
 ) {
     // Keep authenticated ViewModels and Firestore listeners scoped to this user.
     key(userId) {
@@ -314,7 +312,7 @@ private fun SeshatSignedInRoot(
                 },
                 onDismissDeleteAccountError = userScope::dismissAccountDeletionError,
                 launchRequest = launchRequest,
-                onLaunchRequestHandled = onLaunchRequestHandled,
+                onConsumeLaunchRequest = onConsumeLaunchRequest,
             )
         }
     }

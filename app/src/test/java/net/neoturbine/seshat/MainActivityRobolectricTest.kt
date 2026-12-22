@@ -259,7 +259,7 @@ class MainActivityRobolectricTest {
                     activity = composeTestRule.activity,
                     container = container,
                     launchRequest = AppLaunchRequest(id = 1L, target = AppLaunchTarget.REFLECTION),
-                    onLaunchRequestHandled = { handledIds += it },
+                    onConsumeLaunchRequest = { handledIds += it },
                 )
             }
         }

@@ -24,12 +24,11 @@ import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffo
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScope
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -82,7 +81,7 @@ fun SeshatApp(
     onDismissDeleteAccountError: () -> Unit = {},
     navController: NavHostController = rememberNavController(),
     launchRequest: AppLaunchRequest? = null,
-    onLaunchRequestHandled: (Long) -> Unit = {},
+    onConsumeLaunchRequest: (Long) -> Unit = {},
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val feedListState = rememberLazyListState()
@@ -106,7 +105,7 @@ fun SeshatApp(
         journalUiState = journalUiState,
         navigationActions = navigationActions,
         onJournalIntent = onJournalIntent,
-        onLaunchRequestHandled = onLaunchRequestHandled,
+        onConsumeLaunchRequest = onConsumeLaunchRequest,
     )
 
     val windowLayout = rememberSeshatWindowLayout()
@@ -311,65 +310,54 @@ private fun HandleLaunchRequestEffect(
     journalUiState: JournalUiState,
     navigationActions: SeshatNavigationActions,
     onJournalIntent: (JournalIntent) -> Unit,
-    onLaunchRequestHandled: (Long) -> Unit,
+    onConsumeLaunchRequest: (Long) -> Unit,
 ) {
     var lastHandledRequestId by rememberSaveable { mutableLongStateOf(0L) }
     var triggeredRequestId by remember { mutableLongStateOf(0L) }
     var requiredRefreshGeneration by remember { mutableLongStateOf(0L) }
 
-    val currentUiState by rememberUpdatedState(journalUiState)
-    val currentNavActions by rememberUpdatedState(navigationActions)
-    val currentOnIntent by rememberUpdatedState(onJournalIntent)
-    val currentOnHandled by rememberUpdatedState(onLaunchRequestHandled)
+    val request = launchRequest ?: return
+    if (request.id == lastHandledRequestId) return
 
-    LaunchedEffect(
-        launchRequest,
-        journalUiState.isLoading,
-        journalUiState.hasLoadError,
-        journalUiState.clockRefreshGeneration,
-        journalUiState.reflectionStatus,
-    ) {
-        val request = launchRequest ?: return@LaunchedEffect
-        if (request.id == lastHandledRequestId) return@LaunchedEffect
+    SideEffect {
         if (request.target != AppLaunchTarget.REFLECTION) {
             lastHandledRequestId = request.id
-            currentOnHandled(request.id)
-            return@LaunchedEffect
+            onConsumeLaunchRequest(request.id)
+            return@SideEffect
         }
 
-        val state = currentUiState
-        if (!state.isLoading && state.hasLoadError) {
+        if (!journalUiState.isLoading && journalUiState.hasLoadError) {
             lastHandledRequestId = request.id
-            currentOnHandled(request.id)
-            return@LaunchedEffect
+            onConsumeLaunchRequest(request.id)
+            return@SideEffect
         }
 
         if (triggeredRequestId != request.id) {
             triggeredRequestId = request.id
-            requiredRefreshGeneration = state.clockRefreshGeneration + 1L
-            currentOnIntent(JournalIntent.RefreshClock)
-            return@LaunchedEffect
+            requiredRefreshGeneration = journalUiState.clockRefreshGeneration + 1L
+            onJournalIntent(JournalIntent.RefreshClock)
+            return@SideEffect
         }
 
-        if (state.isLoading || state.clockRefreshGeneration < requiredRefreshGeneration) {
-            return@LaunchedEffect
+        if (journalUiState.isLoading || journalUiState.clockRefreshGeneration < requiredRefreshGeneration) {
+            return@SideEffect
         }
 
         lastHandledRequestId = request.id
-        currentOnHandled(request.id)
+        onConsumeLaunchRequest(request.id)
 
-        when (state.reflectionStatus) {
+        when (journalUiState.reflectionStatus) {
             ReflectionStatus.MONTHLY_PENDING -> {
-                currentNavActions.navigateToRolloverFromLaunch()
+                navigationActions.navigateToRolloverFromLaunch()
             }
 
             ReflectionStatus.DAILY_PENDING -> {
-                currentNavActions.navigateToDailyReflectionFromLaunch()
+                navigationActions.navigateToDailyReflectionFromLaunch()
             }
 
             ReflectionStatus.CLEAR -> {
-                currentNavActions.navigateToFeedFromLaunch()
-                currentOnIntent(JournalIntent.NotifyAlreadyCaughtUp)
+                navigationActions.navigateToFeedFromLaunch()
+                onJournalIntent(JournalIntent.NotifyAlreadyCaughtUp)
             }
         }
     }

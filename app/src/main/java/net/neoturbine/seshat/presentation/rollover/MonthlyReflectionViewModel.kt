@@ -89,14 +89,7 @@ class MonthlyReflectionViewModel(
                 .observeJournalMeta()
                 .catch { /* Initial and retry load failures are handled by loadRolloverQueue. */ }
                 .collect { meta ->
-                    val state = _uiState.value
-                    if (hasLoadedQueue &&
-                        !state.isCommitting &&
-                        state.error != RolloverError.LOAD_FAILED &&
-                        state.mode == RolloverMode.MONTHLY_ADVANCE &&
-                        state.isRolloverEligible &&
-                        !state.targetYearMonth.isAfter(meta.activeYearMonth)
-                    ) {
+                    if (isExternallyCompletedInAdvanceMode(_uiState.value, meta.activeYearMonth)) {
                         completeExternally(activeYearMonth = meta.activeYearMonth)
                     }
                 }
@@ -112,18 +105,33 @@ class MonthlyReflectionViewModel(
                         .observeOpenTasksBeforeMonth(beforeMonth = targetMonth)
                         .catch { /* Initial and retry load failures are handled by loadRolloverQueue. */ }
                         .first { openTasks ->
-                            val state = _uiState.value
-                            hasLoadedQueue &&
-                                !state.isCommitting &&
-                                state.error != RolloverError.LOAD_FAILED &&
-                                state.mode == RolloverMode.LATE_SYNCED_RECOVERY &&
-                                state.items.isNotEmpty() &&
-                                openTasks.isEmpty()
+                            isExternallyCompletedInRecoveryMode(_uiState.value, openTasks)
                         }
                 if (cleared.isEmpty()) {
                     completeExternally(activeYearMonth = _uiState.value.closingYearMonth)
                 }
             }
+    }
+
+    private fun isReadyForExternalSync(state: MonthlyReflectionUiState): Boolean =
+        hasLoadedQueue && !state.isCommitting && state.error != RolloverError.LOAD_FAILED
+
+    private fun isExternallyCompletedInAdvanceMode(
+        state: MonthlyReflectionUiState,
+        activeYearMonth: YearMonth,
+    ): Boolean {
+        if (!isReadyForExternalSync(state)) return false
+        if (state.mode != RolloverMode.MONTHLY_ADVANCE || !state.isRolloverEligible) return false
+        return !state.targetYearMonth.isAfter(activeYearMonth)
+    }
+
+    private fun isExternallyCompletedInRecoveryMode(
+        state: MonthlyReflectionUiState,
+        openTasks: List<Task>,
+    ): Boolean {
+        if (!isReadyForExternalSync(state)) return false
+        if (state.mode != RolloverMode.LATE_SYNCED_RECOVERY) return false
+        return state.items.isNotEmpty() && openTasks.isEmpty()
     }
 
     private fun observeConnectivity() {
