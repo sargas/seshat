@@ -35,9 +35,7 @@ jobs:
 
       - name: Build debug APK, run quality checks, and run unit, coverage & screenshot tests
         id: gradle_build
-        run: |
-          chmod +x gradlew
-          ./gradlew :app:assembleDebug :app:check :app:koverHtmlReportDebug :app:koverXmlReportDebug -PincludeScreenshots --stacktrace
+        run: ./gradlew :app:assembleDebug :app:check :app:koverHtmlReportDebug :app:koverXmlReportDebug -PincludeScreenshots --stacktrace
 
       - name: Publish Android unit & Robolectric test results to GitHub Checks
         if: ${{ !cancelled() && hashFiles('app/build/test-results/testDebugUnitTest/TEST-*.xml') != '' }}
@@ -269,9 +267,7 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Run release vital lint and build release APK & AAB (R8 minification & resource shrinking)
-        run: |
-          chmod +x gradlew
-          ./gradlew :app:lintVitalRelease :app:assembleRelease :app:bundleRelease -PskipCrashlyticsMappingUpload --stacktrace
+        run: ./gradlew :app:lintVitalRelease :app:assembleRelease :app:bundleRelease -PskipCrashlyticsMappingUpload --stacktrace
 
       - name: Clean up ephemeral release keystore
         if: always()

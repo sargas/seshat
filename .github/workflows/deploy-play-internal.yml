@@ -144,9 +144,7 @@ jobs:
         env:
           STORE_PASSWORD: ${{ secrets.PLAY_UPLOAD_STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.PLAY_UPLOAD_KEY_PASSWORD }}
-        run: |
-          chmod +x gradlew
-          ./gradlew :app:lintVitalRelease :app:bundleRelease --stacktrace
+        run: ./gradlew :app:lintVitalRelease :app:bundleRelease --stacktrace
 
       - name: Clean up decoded keystore and google-services.json
         if: always()
