@@ -352,4 +352,53 @@ class SeshatWidgetLaunchRoutingRobolectricTest {
         composeTestRule.onNodeWithTag("feed_load_error_state").assertIsDisplayed()
         assertEquals(listOf(9L), handledIds)
     }
+
+    @Test
+    fun `stale local cache syncing external rollover completion pops Monthly Reflection back to Journal with snackbar`() {
+        val nov = YearMonth.of(2026, 11)
+        val dec = YearMonth.of(2026, 12)
+        val harness =
+            SeshatUiTestHarness(
+                today = LocalDate.of(2026, 12, 2),
+                initialActiveMonth = nov,
+                initialTasks =
+                    listOf(
+                        Task(
+                            id = "nov-1",
+                            title = "Finalize budget",
+                            status = TaskStatus.OPEN,
+                            loggedDate = LocalDate.of(2026, 11, 20),
+                            activeMonth = nov,
+                            createdAt = Instant.ofEpochMilli(100L),
+                        ),
+                    ),
+            )
+        var request by mutableStateOf<AppLaunchRequest?>(
+            AppLaunchRequest(id = 10L, target = AppLaunchTarget.REFLECTION),
+        )
+
+        composeTestRule.setContent {
+            SeshatTheme {
+                SeshatApp(
+                    viewModelFactory = harness.viewModelFactory,
+                    viewModel = harness.journalViewModel,
+                    launchRequest = request,
+                    onLaunchRequestHandled = { id ->
+                        if (request?.id == id) request = null
+                    },
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("monthly_reflection_screen").assertIsDisplayed()
+
+        // Simulate Firestore syncing a completed December rollover from another device
+        composeTestRule.runOnUiThread {
+            harness.taskRepository.setActiveMonth(dec)
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("feed_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Monthly reflection already complete").assertIsDisplayed()
+    }
 }

@@ -421,6 +421,11 @@ private fun MonthlyReflectionDestination(
                                 ),
                             )
                         }
+
+                        MonthlyReflectionEffect.AlreadyCompletedExternally -> {
+                            navController.popBackStack<SeshatRoute.MonthlyReflection>(inclusive = true)
+                            onJournalIntent(JournalIntent.NotifyRolloverAlreadyCompleted)
+                        }
                     }
                 }
             }

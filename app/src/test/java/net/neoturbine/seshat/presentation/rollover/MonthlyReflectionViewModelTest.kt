@@ -944,4 +944,164 @@ class MonthlyReflectionViewModelTest {
             )
             assertNull(refreshed.items.first { it.task.id == "dec-1" }.selectedChoice)
         }
+
+    @Test
+    fun `external rollover completion via meta stream clears draft marks ineligible and emits effect once`() =
+        runTest(testDispatcher) {
+            val nov = YearMonth.of(2026, 11)
+            val dec = YearMonth.of(2026, 12)
+            val task =
+                Task(
+                    id = "t-1",
+                    title = "Call insurer",
+                    status = TaskStatus.OPEN,
+                    loggedDate = LocalDate.of(2026, 11, 10),
+                    activeMonth = nov,
+                    createdAt = Instant.ofEpochMilli(100L),
+                )
+            val repo = FakeTaskRepository(initialMonth = nov, initialTasks = listOf(task))
+            val draftRepo = FakeRolloverDraftRepository()
+            val clock = FakeClockProvider(LocalDate.of(2026, 12, 2))
+            val connectivity = onlineConnectivity()
+            val queueUseCase = BuildRolloverQueueUseCase()
+            val executeUseCase =
+                ExecuteMonthlyReflectionUseCase(
+                    taskRepository = repo,
+                    buildRolloverQueueUseCase = queueUseCase,
+                    clockProvider = clock,
+                    connectivityRepository = connectivity,
+                )
+
+            val viewModel =
+                MonthlyReflectionViewModel(
+                    taskRepository = repo,
+                    buildRolloverQueueUseCase = queueUseCase,
+                    executeMonthlyReflectionUseCase = executeUseCase,
+                    clockProvider = clock,
+                    connectivityRepository = connectivity,
+                    rolloverDraftRepository = draftRepo,
+                )
+            val effects = mutableListOf<MonthlyReflectionEffect>()
+            val collector =
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                    viewModel.effects.collect { effects += it }
+                }
+            advanceUntilIdle()
+
+            viewModel.onIntent(MonthlyReflectionIntent.SelectChoice("t-1", RolloverDraftChoice.MARK_DONE))
+            advanceUntilIdle()
+            assertFalse(draftRepo.currentDraft.isEmpty)
+
+            // Another device finishes December rollover while this screen is open
+            repo.setActiveMonth(dec)
+            advanceUntilIdle()
+            // Re-emitting meta should not fire the effect a second time
+            repo.setActiveMonth(YearMonth.of(2027, 1))
+            advanceUntilIdle()
+
+            assertFalse(viewModel.uiState.value.isRolloverEligible)
+            assertTrue(viewModel.uiState.value.items.isEmpty())
+            assertTrue(draftRepo.currentDraft.isEmpty)
+            assertEquals(listOf(MonthlyReflectionEffect.AlreadyCompletedExternally), effects)
+            collector.cancel()
+        }
+
+    @Test
+    fun `external completion of late-synced recovery tasks clears draft and emits AlreadyCompletedExternally once`() =
+        runTest(testDispatcher) {
+            val nov = YearMonth.of(2026, 11)
+            val dec = YearMonth.of(2026, 12)
+            val lateTask =
+                Task(
+                    id = "late-nov-1",
+                    title = "Synced from offline tablet",
+                    status = TaskStatus.OPEN,
+                    loggedDate = LocalDate.of(2026, 11, 29),
+                    activeMonth = nov,
+                    createdAt = Instant.ofEpochMilli(100L),
+                )
+            val repo = FakeTaskRepository(initialMonth = dec, initialTasks = listOf(lateTask))
+            val draftRepo = FakeRolloverDraftRepository()
+            val clock = FakeClockProvider(LocalDate.of(2026, 12, 4))
+            val connectivity = onlineConnectivity()
+            val queueUseCase = BuildRolloverQueueUseCase()
+            val executeUseCase =
+                ExecuteMonthlyReflectionUseCase(
+                    taskRepository = repo,
+                    buildRolloverQueueUseCase = queueUseCase,
+                    clockProvider = clock,
+                    connectivityRepository = connectivity,
+                )
+
+            val viewModel =
+                MonthlyReflectionViewModel(
+                    taskRepository = repo,
+                    buildRolloverQueueUseCase = queueUseCase,
+                    executeMonthlyReflectionUseCase = executeUseCase,
+                    clockProvider = clock,
+                    connectivityRepository = connectivity,
+                    rolloverDraftRepository = draftRepo,
+                )
+            val effects = mutableListOf<MonthlyReflectionEffect>()
+            val collector =
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                    viewModel.effects.collect { effects += it }
+                }
+            advanceUntilIdle()
+
+            assertEquals(RolloverMode.LATE_SYNCED_RECOVERY, viewModel.uiState.value.mode)
+            viewModel.onIntent(MonthlyReflectionIntent.SelectChoice("late-nov-1", RolloverDraftChoice.CARRY_OVER))
+            advanceUntilIdle()
+            assertFalse(draftRepo.currentDraft.isEmpty)
+
+            // Another device resolves the late-synced task
+            repo.updateTask(
+                existing = lateTask,
+                updated = lateTask.copy(status = TaskStatus.DONE, resolvedAt = Instant.ofEpochMilli(200L)),
+            )
+            advanceUntilIdle()
+
+            assertFalse(viewModel.uiState.value.isRolloverEligible)
+            assertTrue(viewModel.uiState.value.items.isEmpty())
+            assertTrue(draftRepo.currentDraft.isEmpty)
+            assertEquals(listOf(MonthlyReflectionEffect.AlreadyCompletedExternally), effects)
+            collector.cancel()
+        }
+
+    @Test
+    fun `opening MonthlyReflectionViewModel when already up to date keeps fallback state without emitting external effect`() =
+        runTest(testDispatcher) {
+            val dec = YearMonth.of(2026, 12)
+            val repo = FakeTaskRepository(initialMonth = dec, initialTasks = emptyList())
+            val clock = FakeClockProvider(LocalDate.of(2026, 12, 5))
+            val connectivity = onlineConnectivity()
+            val queueUseCase = BuildRolloverQueueUseCase()
+            val executeUseCase =
+                ExecuteMonthlyReflectionUseCase(
+                    taskRepository = repo,
+                    buildRolloverQueueUseCase = queueUseCase,
+                    clockProvider = clock,
+                    connectivityRepository = connectivity,
+                )
+
+            val viewModel =
+                MonthlyReflectionViewModel(
+                    taskRepository = repo,
+                    buildRolloverQueueUseCase = queueUseCase,
+                    executeMonthlyReflectionUseCase = executeUseCase,
+                    clockProvider = clock,
+                    connectivityRepository = connectivity,
+                    rolloverDraftRepository = FakeRolloverDraftRepository(),
+                )
+            val effects = mutableListOf<MonthlyReflectionEffect>()
+            val collector =
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                    viewModel.effects.collect { effects += it }
+                }
+            advanceUntilIdle()
+
+            assertFalse(viewModel.uiState.value.isRolloverEligible)
+            assertTrue(effects.isEmpty())
+            collector.cancel()
+        }
 }

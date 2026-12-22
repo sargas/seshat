@@ -131,4 +131,6 @@ sealed interface MonthlyReflectionEffect {
         val targetMonth: YearMonth,
         val mode: RolloverMode = RolloverMode.MONTHLY_ADVANCE,
     ) : MonthlyReflectionEffect
+
+    data object AlreadyCompletedExternally : MonthlyReflectionEffect
 }
