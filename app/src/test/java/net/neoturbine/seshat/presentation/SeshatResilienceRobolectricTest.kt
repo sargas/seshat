@@ -2,6 +2,7 @@ package net.neoturbine.seshat.presentation
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,6 +27,7 @@ import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.presentation.journal.JournalEffect
 import net.neoturbine.seshat.presentation.journal.JournalIntent
+import net.neoturbine.seshat.presentation.journal.SnackbarKind
 import net.neoturbine.seshat.presentation.journal.UndoAction
 import net.neoturbine.seshat.testutil.SeshatUiTestHarness
 import net.neoturbine.seshat.ui.theme.SeshatTheme
@@ -162,6 +164,78 @@ class SeshatResilienceRobolectricTest {
         assertEquals(
             "Could not save change. Please try again.",
             snackbarHostState.currentSnackbarData?.visuals?.message,
+        )
+
+        composeTestRule.mainClock.autoAdvance = true
+        composeTestRule.runOnUiThread { snackbarHostState.currentSnackbarData?.dismiss() }
+        composeTestRule.waitForIdle()
+        assertNull(snackbarHostState.currentSnackbarData)
+    }
+
+    @Test
+    fun `undo snackbars use long duration for task mutations and daily reflection completion`() {
+        val effectsFlow = MutableSharedFlow<JournalEffect>(extraBufferCapacity = 4)
+        lateinit var snackbarHostState: SnackbarHostState
+
+        composeTestRule.setContent {
+            snackbarHostState = remember { SnackbarHostState() }
+            SeshatTheme {
+                JournalEffectsHost(
+                    journalEffects = effectsFlow,
+                    snackbarHostState = snackbarHostState,
+                    navigateToFeedTab = {},
+                    onJournalIntent = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.mainClock.autoAdvance = false
+        composeTestRule.runOnUiThread {
+            effectsFlow.tryEmit(
+                JournalEffect.ShowUndoSnackbar(
+                    kind = SnackbarKind.TASK_DELETED,
+                    undoAction =
+                        UndoAction.RevertTaskStatus(
+                            taskId = "task-1",
+                            activeMonth = YearMonth.of(2026, 11),
+                            previousStatus = TaskStatus.OPEN,
+                            previousResolvedAt = null,
+                        ),
+                ),
+            )
+        }
+        composeTestRule.mainClock.advanceTimeBy(100L)
+
+        assertEquals(
+            "Task deleted",
+            snackbarHostState.currentSnackbarData?.visuals?.message,
+        )
+        assertEquals(
+            SnackbarDuration.Long,
+            snackbarHostState.currentSnackbarData?.visuals?.duration,
+        )
+
+        composeTestRule.runOnUiThread {
+            effectsFlow.tryEmit(
+                JournalEffect.DailyReflectionCompleted(
+                    undoAction =
+                        UndoAction.RestoreDailyReflection(
+                            markedDate = LocalDate.of(2026, 11, 27),
+                            previousDate = null,
+                        ),
+                ),
+            )
+        }
+        composeTestRule.mainClock.advanceTimeBy(100L)
+
+        assertEquals(
+            "Daily reflection complete",
+            snackbarHostState.currentSnackbarData?.visuals?.message,
+        )
+        assertEquals(
+            SnackbarDuration.Long,
+            snackbarHostState.currentSnackbarData?.visuals?.duration,
         )
 
         composeTestRule.mainClock.autoAdvance = true

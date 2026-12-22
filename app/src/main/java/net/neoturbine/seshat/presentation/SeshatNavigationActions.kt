@@ -253,7 +253,7 @@ private suspend fun SnackbarHostState.showUndoSnackbar(
         showSnackbar(
             message = message,
             actionLabel = actionLabel,
-            duration = SnackbarDuration.Short,
+            duration = SnackbarDuration.Long,
         )
     if (result == SnackbarResult.ActionPerformed) {
         onJournalIntent(JournalIntent.PerformUndo(undoAction))
