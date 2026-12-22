@@ -1,6 +1,7 @@
 package net.neoturbine.seshat
 
 import android.app.Activity
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -14,6 +15,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -32,8 +34,11 @@ import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import kotlinx.coroutines.launch
 import net.neoturbine.seshat.app.AccountDeletionOutcome
+import net.neoturbine.seshat.app.AppLaunchIntentContract
 import net.neoturbine.seshat.app.SeshatApplication
 import net.neoturbine.seshat.app.SeshatContainer
+import net.neoturbine.seshat.domain.model.AppLaunchRequest
+import net.neoturbine.seshat.domain.model.AppLaunchTarget
 import net.neoturbine.seshat.domain.model.DisplayPreferences
 import net.neoturbine.seshat.domain.model.ThemePreference
 import net.neoturbine.seshat.presentation.SeshatApp
@@ -44,10 +49,16 @@ import net.neoturbine.seshat.presentation.settings.AccountDeletionUiState
 import net.neoturbine.seshat.ui.theme.SeshatTheme
 
 class MainActivity : ComponentActivity() {
+    private var nextLaunchRequestId: Long = 0L
+    private var pendingLaunchRequest by mutableStateOf<AppLaunchRequest?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (savedInstanceState == null) {
+            acceptLaunchIntent(intent)
+        }
 
         val container = (application as SeshatApplication).container
         var displayPreferences by mutableStateOf<DisplayPreferences?>(null)
@@ -81,9 +92,34 @@ class MainActivity : ComponentActivity() {
                 SeshatAuthenticatedRoot(
                     activity = this@MainActivity,
                     container = container,
+                    launchRequest = pendingLaunchRequest,
+                    onLaunchRequestHandled = { handledId ->
+                        if (pendingLaunchRequest?.id == handledId) {
+                            pendingLaunchRequest = null
+                        }
+                    },
                 )
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        acceptLaunchIntent(intent)
+    }
+
+    private fun acceptLaunchIntent(intent: Intent?) {
+        pendingLaunchRequest =
+            when (val target = AppLaunchIntentContract.extractLaunchTarget(intent)) {
+                AppLaunchTarget.REFLECTION -> {
+                    AppLaunchRequest(id = ++nextLaunchRequestId, target = target)
+                }
+
+                AppLaunchTarget.JOURNAL -> {
+                    null
+                }
+            }
     }
 
     @Composable
@@ -105,6 +141,8 @@ class MainActivity : ComponentActivity() {
 internal fun SeshatAuthenticatedRoot(
     activity: Activity,
     container: SeshatContainer,
+    launchRequest: AppLaunchRequest? = null,
+    onLaunchRequestHandled: (Long) -> Unit = {},
 ) {
     val signedInAccount by container.authSessionRepository
         .observeSignedInAccount()
@@ -143,6 +181,19 @@ internal fun SeshatAuthenticatedRoot(
     }
 
     val account = signedInAccount
+    var lastDiscardedLaunchRequestId by rememberSaveable { mutableLongStateOf(0L) }
+    val activeLaunchRequest = launchRequest?.takeUnless { it.id == lastDiscardedLaunchRequestId }
+
+    LaunchedEffect(account, hasAttemptedAutoSignIn, isCleaningSignedOutSession, activeLaunchRequest) {
+        if (activeLaunchRequest != null &&
+            account == null &&
+            hasAttemptedAutoSignIn &&
+            !isCleaningSignedOutSession
+        ) {
+            lastDiscardedLaunchRequestId = activeLaunchRequest.id
+            onLaunchRequestHandled(activeLaunchRequest.id)
+        }
+    }
 
     when {
         isCleaningSignedOutSession || (account == null && !hasAttemptedAutoSignIn) -> {

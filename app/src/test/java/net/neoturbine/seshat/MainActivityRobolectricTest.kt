@@ -19,6 +19,8 @@ import net.neoturbine.seshat.app.SeshatApplication
 import net.neoturbine.seshat.app.SeshatContainer
 import net.neoturbine.seshat.app.SeshatContainerOverrides
 import net.neoturbine.seshat.data.repository.SilentSignInSuppressionStore
+import net.neoturbine.seshat.domain.model.AppLaunchRequest
+import net.neoturbine.seshat.domain.model.AppLaunchTarget
 import net.neoturbine.seshat.domain.model.DisplayPreferences
 import net.neoturbine.seshat.domain.model.ThemePreference
 import net.neoturbine.seshat.domain.model.UserAccount
@@ -223,6 +225,52 @@ class MainActivityRobolectricTest {
         } finally {
             cleanupGate.complete(Unit)
         }
+    }
+
+    @Test
+    fun `signed-out state discards pending reflection launch request so later sign-in lands on Journal`() {
+        val app = ApplicationProvider.getApplicationContext<SeshatApplication>()
+        val authFlow = MutableStateFlow<UserAccount?>(null)
+        val handledIds = mutableListOf<Long>()
+        val authController =
+            fakeAuthController(
+                onAttemptAutoSignIn = { false },
+                onSignInInteractively = { onSuccess, _ ->
+                    authFlow.value =
+                        UserAccount(
+                            uid = "alice_uid_123",
+                            displayName = "Example User",
+                            email = "example@example.com",
+                        )
+                    onSuccess()
+                },
+            )
+        val container =
+            createTestContainer(
+                app = app,
+                authController = authController,
+                prefsFlow = flowOf(DisplayPreferences(themePreference = ThemePreference.LIGHT, dynamicColor = false)),
+                authFlow = authFlow,
+            )
+
+        composeTestRule.setContent {
+            SeshatTheme(darkTheme = false, dynamicColor = false) {
+                SeshatAuthenticatedRoot(
+                    activity = composeTestRule.activity,
+                    container = container,
+                    launchRequest = AppLaunchRequest(id = 1L, target = AppLaunchTarget.REFLECTION),
+                    onLaunchRequestHandled = { handledIds += it },
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("auth_screen").assertIsDisplayed()
+        assertEquals(listOf(1L), handledIds)
+
+        composeTestRule.onNodeWithTag("auth_google_sign_in_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("feed_screen").assertIsDisplayed()
     }
 
     private fun createTestContainer(
