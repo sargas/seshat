@@ -34,6 +34,7 @@ class FakeTaskRepository(
     var failNextCommit: Boolean = false
     var failNextMetaStream: Boolean = false
     var failNextActiveMonthStream: Boolean = false
+    var failNextPriorOpenTasksStream: Boolean = false
     var failNextClosedMonthsStream: Boolean = false
     var failNextMonthDetailStream: Boolean = false
     var failNextDeleteAllUserData: Boolean = false
@@ -95,8 +96,16 @@ class FakeTaskRepository(
         }
 
     override fun observeOpenTasksBeforeMonth(beforeMonth: YearMonth): Flow<List<Task>> =
-        store.map { map ->
-            map.values.filter { it.activeMonth.isBefore(beforeMonth) && it.status == TaskStatus.OPEN }
+        flow {
+            if (failNextPriorOpenTasksStream) {
+                failNextPriorOpenTasksStream = false
+                throw IOException("Simulated prior open tasks stream failure")
+            }
+            emitAll(
+                store.map { map ->
+                    map.values.filter { it.activeMonth.isBefore(beforeMonth) && it.status == TaskStatus.OPEN }
+                },
+            )
         }
 
     override suspend fun getOpenTasksBeforeMonth(beforeMonth: YearMonth): List<Task> {

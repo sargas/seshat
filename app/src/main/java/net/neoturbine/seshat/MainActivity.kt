@@ -50,8 +50,10 @@ import net.neoturbine.seshat.presentation.settings.AccountDeletionUiState
 import net.neoturbine.seshat.ui.theme.SeshatTheme
 
 class MainActivity : ComponentActivity() {
-    private var nextLaunchRequestId: Long = 0L
-    private var pendingLaunchRequest by mutableStateOf<AppLaunchRequest?>(null)
+    internal var nextLaunchRequestId: Long = 0L
+        private set
+    internal var pendingLaunchRequest by mutableStateOf<AppLaunchRequest?>(null)
+        private set
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val splashScreen = installSplashScreen()
@@ -59,6 +61,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         if (savedInstanceState == null) {
             acceptLaunchIntent(intent)
+        } else {
+            restoreLaunchRequestState(savedInstanceState)
         }
 
         val container = (application as SeshatApplication).container
@@ -94,13 +98,18 @@ class MainActivity : ComponentActivity() {
                     activity = this@MainActivity,
                     container = container,
                     launchRequest = pendingLaunchRequest,
-                    onConsumeLaunchRequest = { handledId ->
-                        if (pendingLaunchRequest?.id == handledId) {
-                            pendingLaunchRequest = null
-                        }
-                    },
+                    onConsumeLaunchRequest = ::consumeLaunchRequest,
                 )
             }
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putLong(KEY_NEXT_LAUNCH_REQUEST_ID, nextLaunchRequestId)
+        pendingLaunchRequest?.let { request ->
+            outState.putLong(KEY_PENDING_LAUNCH_REQUEST_ID, request.id)
+            outState.putString(KEY_PENDING_LAUNCH_TARGET, request.target.wireValue)
         }
     }
 
@@ -108,6 +117,25 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         acceptLaunchIntent(intent)
+    }
+
+    internal fun consumeLaunchRequest(handledId: Long) {
+        if (pendingLaunchRequest?.id == handledId) {
+            pendingLaunchRequest = null
+        }
+    }
+
+    private fun restoreLaunchRequestState(savedInstanceState: Bundle) {
+        nextLaunchRequestId = savedInstanceState.getLong(KEY_NEXT_LAUNCH_REQUEST_ID, 0L)
+        val pendingId = savedInstanceState.getLong(KEY_PENDING_LAUNCH_REQUEST_ID, 0L)
+        val pendingTarget = savedInstanceState.getString(KEY_PENDING_LAUNCH_TARGET)
+        if (pendingId > 0L && pendingTarget != null) {
+            pendingLaunchRequest =
+                AppLaunchRequest(
+                    id = pendingId,
+                    target = AppLaunchTarget.fromWireValue(pendingTarget),
+                )
+        }
     }
 
     private fun acceptLaunchIntent(intent: Intent?) {
@@ -135,6 +163,12 @@ class MainActivity : ComponentActivity() {
             enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
             onDispose {}
         }
+    }
+
+    private companion object {
+        const val KEY_NEXT_LAUNCH_REQUEST_ID = "seshat_next_launch_request_id"
+        const val KEY_PENDING_LAUNCH_REQUEST_ID = "seshat_pending_launch_request_id"
+        const val KEY_PENDING_LAUNCH_TARGET = "seshat_pending_launch_target"
     }
 }
 

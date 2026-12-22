@@ -402,4 +402,48 @@ class SeshatWidgetLaunchRoutingRobolectricTest {
         composeTestRule.onNodeWithTag("feed_screen").assertIsDisplayed()
         composeTestRule.onNodeWithText("Monthly reflection already complete").assertIsDisplayed()
     }
+
+    @Test
+    fun `warm reflection launch from Settings when journal has load error returns to Journal error UI`() {
+        val harness =
+            SeshatUiTestHarness(
+                today = LocalDate.of(2026, 11, 15),
+                initialActiveMonth = YearMonth.of(2026, 11),
+            )
+        var request by mutableStateOf<AppLaunchRequest?>(null)
+        val handledIds = mutableListOf<Long>()
+
+        composeTestRule.setContent {
+            SeshatTheme {
+                SeshatApp(
+                    viewModelFactory = harness.viewModelFactory,
+                    viewModel = harness.journalViewModel,
+                    launchRequest = request,
+                    onConsumeLaunchRequest = { id ->
+                        handledIds += id
+                        if (request?.id == id) request = null
+                    },
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Navigate into Settings, then trigger a journal load error via RetryLoad
+        composeTestRule.onNodeWithTag("header_overflow_menu_button").performClick()
+        composeTestRule.onNodeWithTag("menu_settings").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_screen").assertIsDisplayed()
+
+        harness.taskRepository.failNextMetaStream = true
+        harness.journalViewModel.onIntent(net.neoturbine.seshat.presentation.journal.JournalIntent.RetryLoad)
+        composeTestRule.waitForIdle()
+
+        composeTestRule.runOnUiThread {
+            request = AppLaunchRequest(id = 11L, target = AppLaunchTarget.REFLECTION)
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("feed_load_error_state").assertIsDisplayed()
+        assertEquals(listOf(11L), handledIds)
+    }
 }

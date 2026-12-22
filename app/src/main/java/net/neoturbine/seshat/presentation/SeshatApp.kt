@@ -329,6 +329,7 @@ private fun HandleLaunchRequestEffect(
         if (!journalUiState.isLoading && journalUiState.hasLoadError) {
             lastHandledRequestId = request.id
             onConsumeLaunchRequest(request.id)
+            navigationActions.navigateToFeedFromLaunch()
             return@SideEffect
         }
 

@@ -2,6 +2,7 @@ package net.neoturbine.seshat
 
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -22,23 +23,31 @@ import net.neoturbine.seshat.data.repository.SilentSignInSuppressionStore
 import net.neoturbine.seshat.domain.model.AppLaunchRequest
 import net.neoturbine.seshat.domain.model.AppLaunchTarget
 import net.neoturbine.seshat.domain.model.DisplayPreferences
+import net.neoturbine.seshat.domain.model.Task
+import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.model.ThemePreference
 import net.neoturbine.seshat.domain.model.UserAccount
 import net.neoturbine.seshat.domain.port.AuthSessionRepository
 import net.neoturbine.seshat.domain.port.ConnectivityRepository
 import net.neoturbine.seshat.domain.port.JournalPreferencesRepository
 import net.neoturbine.seshat.domain.port.TaskRepository
+import net.neoturbine.seshat.testutil.FakeClockProvider
 import net.neoturbine.seshat.testutil.FakeQuickCaptureDraftRepository
 import net.neoturbine.seshat.testutil.FakeRolloverDraftRepository
 import net.neoturbine.seshat.testutil.FakeTaskRepository
 import net.neoturbine.seshat.ui.theme.SeshatTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.time.Instant
+import java.time.LocalDate
 import java.time.YearMonth
 
 @RunWith(RobolectricTestRunner::class)
@@ -271,6 +280,103 @@ class MainActivityRobolectricTest {
         composeTestRule.onNodeWithTag("auth_google_sign_in_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("feed_screen").assertIsDisplayed()
+    }
+
+    @Test
+    fun `MainActivity persists launch request counter across recreation so warm reflection taps get fresh ids`() {
+        val app = ApplicationProvider.getApplicationContext<SeshatApplication>()
+        val nov = YearMonth.of(2026, 11)
+        val alice = UserAccount(uid = "alice_uid_123", displayName = "Example User", email = "example@example.com")
+        val authFlow = MutableStateFlow<UserAccount?>(alice)
+        val originalContainer = app.container
+        app.container =
+            SeshatContainer(
+                context = app,
+                overrides =
+                    SeshatContainerOverrides(
+                        clockProvider = FakeClockProvider(today = LocalDate.of(2026, 11, 15)),
+                        authController = fakeAuthController(),
+                        preferencesRepository =
+                            object : JournalPreferencesRepository {
+                                override fun observeDisplayPreferences(): Flow<DisplayPreferences> =
+                                    flowOf(DisplayPreferences(themePreference = ThemePreference.LIGHT))
+
+                                override suspend fun setThemePreference(preference: ThemePreference) = Unit
+
+                                override suspend fun setDynamicColor(enabled: Boolean) = Unit
+                            },
+                        authSessionRepository =
+                            object : AuthSessionRepository {
+                                override fun observeSignedInAccount(): Flow<UserAccount?> = authFlow
+
+                                override fun currentAccount(): UserAccount? = authFlow.value
+                            },
+                        connectivityRepository =
+                            object : ConnectivityRepository {
+                                override fun observeIsOffline(): Flow<Boolean> = flowOf(false)
+
+                                override fun isCurrentlyOffline(): Boolean = false
+                            },
+                        taskRepositoryFactory = {
+                            FakeTaskRepository(
+                                initialMonth = nov,
+                                initialTasks =
+                                    listOf(
+                                        Task(
+                                            id = "nov-1",
+                                            title = "Review notes",
+                                            status = TaskStatus.OPEN,
+                                            loggedDate = LocalDate.of(2026, 11, 10),
+                                            activeMonth = nov,
+                                            createdAt = Instant.ofEpochMilli(100L),
+                                        ),
+                                    ),
+                            )
+                        },
+                        rolloverDraftRepositoryFactory = { FakeRolloverDraftRepository() },
+                        quickCaptureDraftRepositoryFactory = { FakeQuickCaptureDraftRepository() },
+                    ),
+            )
+
+        try {
+            val reflectionIntent =
+                Intent(app, MainActivity::class.java).apply {
+                    putExtra(AppLaunchTarget.EXTRA_KEY, AppLaunchTarget.REFLECTION.wireValue)
+                }
+            val controller = Robolectric.buildActivity(MainActivity::class.java, reflectionIntent).setup()
+            assertEquals(1L, controller.get().nextLaunchRequestId)
+            assertEquals(AppLaunchRequest(1L, AppLaunchTarget.REFLECTION), controller.get().pendingLaunchRequest)
+
+            // Recreating before consumption preserves the unconsumed cold-start request
+            controller.recreate()
+            assertEquals(AppLaunchRequest(1L, AppLaunchTarget.REFLECTION), controller.get().pendingLaunchRequest)
+            assertEquals(1L, controller.get().nextLaunchRequestId)
+
+            // Consuming request 1L clears pendingLaunchRequest; recreating keeps it null and counter at 1L
+            controller.get().consumeLaunchRequest(1L)
+            assertNull(controller.get().pendingLaunchRequest)
+            controller.recreate()
+            assertNull(controller.get().pendingLaunchRequest)
+            assertEquals(1L, controller.get().nextLaunchRequestId)
+
+            // Warm reflection widget tap after recreation must receive a strictly newer request id (> 1L)
+            controller.newIntent(reflectionIntent)
+            val warmRequest = controller.get().pendingLaunchRequest
+            assertNotNull(warmRequest)
+            assertEquals(2L, warmRequest?.id)
+            assertEquals(AppLaunchTarget.REFLECTION, warmRequest?.target)
+
+            // Subsequent normal Journal launch clears any pending reflection request
+            val journalIntent =
+                Intent(app, MainActivity::class.java).apply {
+                    putExtra(AppLaunchTarget.EXTRA_KEY, AppLaunchTarget.JOURNAL.wireValue)
+                }
+            controller.newIntent(journalIntent)
+            assertNull(controller.get().pendingLaunchRequest)
+            controller.destroy()
+        } finally {
+            app.container = originalContainer
+        }
     }
 
     private fun createTestContainer(

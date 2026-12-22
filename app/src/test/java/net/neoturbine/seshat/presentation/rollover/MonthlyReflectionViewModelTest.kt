@@ -1110,4 +1110,187 @@ class MonthlyReflectionViewModelTest {
             assertTrue(effects.isEmpty())
             collector.cancel()
         }
+
+    @Test
+    fun `recovery open tasks stream error does not crash MonthlyReflectionViewModel`() =
+        runTest(testDispatcher) {
+            val nov = YearMonth.of(2026, 11)
+            val dec = YearMonth.of(2026, 12)
+            val lateTask =
+                Task(
+                    id = "late-nov-1",
+                    title = "Synced from offline tablet",
+                    status = TaskStatus.OPEN,
+                    loggedDate = LocalDate.of(2026, 11, 29),
+                    activeMonth = nov,
+                    createdAt = Instant.ofEpochMilli(100L),
+                )
+            val repo =
+                FakeTaskRepository(initialMonth = dec, initialTasks = listOf(lateTask)).apply {
+                    failNextPriorOpenTasksStream = true
+                }
+            val clock = FakeClockProvider(LocalDate.of(2026, 12, 4))
+            val connectivity = onlineConnectivity()
+            val queueUseCase = BuildRolloverQueueUseCase()
+            val executeUseCase =
+                ExecuteMonthlyReflectionUseCase(
+                    taskRepository = repo,
+                    buildRolloverQueueUseCase = queueUseCase,
+                    clockProvider = clock,
+                    connectivityRepository = connectivity,
+                )
+
+            val viewModel =
+                MonthlyReflectionViewModel(
+                    taskRepository = repo,
+                    buildRolloverQueueUseCase = queueUseCase,
+                    executeMonthlyReflectionUseCase = executeUseCase,
+                    clockProvider = clock,
+                    connectivityRepository = connectivity,
+                    rolloverDraftRepository = FakeRolloverDraftRepository(),
+                )
+            advanceUntilIdle()
+
+            assertEquals(RolloverMode.LATE_SYNCED_RECOVERY, viewModel.uiState.value.mode)
+            assertEquals(1, viewModel.uiState.value.items.size)
+        }
+
+    @Test
+    fun `meta observer restarts on RetryLoad after transient stream error and detects external completion`() =
+        runTest(testDispatcher) {
+            val nov = YearMonth.of(2026, 11)
+            val dec = YearMonth.of(2026, 12)
+            val task =
+                Task(
+                    id = "t-1",
+                    title = "Call insurer",
+                    status = TaskStatus.OPEN,
+                    loggedDate = LocalDate.of(2026, 11, 10),
+                    activeMonth = nov,
+                    createdAt = Instant.ofEpochMilli(100L),
+                )
+            val repo =
+                FakeTaskRepository(initialMonth = nov, initialTasks = listOf(task)).apply {
+                    failNextMetaStream = true
+                }
+            val clock = FakeClockProvider(LocalDate.of(2026, 12, 2))
+            val connectivity = onlineConnectivity()
+            val queueUseCase = BuildRolloverQueueUseCase()
+            val executeUseCase =
+                ExecuteMonthlyReflectionUseCase(
+                    taskRepository = repo,
+                    buildRolloverQueueUseCase = queueUseCase,
+                    clockProvider = clock,
+                    connectivityRepository = connectivity,
+                )
+
+            val viewModel =
+                MonthlyReflectionViewModel(
+                    taskRepository = repo,
+                    buildRolloverQueueUseCase = queueUseCase,
+                    executeMonthlyReflectionUseCase = executeUseCase,
+                    clockProvider = clock,
+                    connectivityRepository = connectivity,
+                    rolloverDraftRepository = FakeRolloverDraftRepository(),
+                )
+            val effects = mutableListOf<MonthlyReflectionEffect>()
+            val collector =
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                    viewModel.effects.collect { effects += it }
+                }
+            advanceUntilIdle()
+
+            // Initial observer failed on failNextMetaStream; RetryLoad should re-attach it
+            viewModel.onIntent(MonthlyReflectionIntent.RetryLoad)
+            advanceUntilIdle()
+            assertTrue(viewModel.uiState.value.isRolloverEligible)
+
+            repo.setActiveMonth(dec)
+            advanceUntilIdle()
+
+            assertFalse(viewModel.uiState.value.isRolloverEligible)
+            assertEquals(listOf(MonthlyReflectionEffect.AlreadyCompletedExternally), effects)
+            collector.cancel()
+        }
+
+    @Test
+    fun `recovery external completion emitted while commit fails still triggers AlreadyCompletedExternally`() =
+        runTest(testDispatcher) {
+            val nov = YearMonth.of(2026, 11)
+            val dec = YearMonth.of(2026, 12)
+            val lateTask =
+                Task(
+                    id = "late-nov-1",
+                    title = "Synced from offline tablet",
+                    status = TaskStatus.OPEN,
+                    loggedDate = LocalDate.of(2026, 11, 29),
+                    activeMonth = nov,
+                    createdAt = Instant.ofEpochMilli(100L),
+                )
+            val repo = FakeTaskRepository(initialMonth = dec, initialTasks = listOf(lateTask))
+            val clock = FakeClockProvider(LocalDate.of(2026, 12, 4))
+            val connectivity = onlineConnectivity()
+            val queueUseCase = BuildRolloverQueueUseCase()
+            val executeUseCase =
+                ExecuteMonthlyReflectionUseCase(
+                    taskRepository = repo,
+                    buildRolloverQueueUseCase = queueUseCase,
+                    clockProvider = clock,
+                    connectivityRepository = connectivity,
+                )
+
+            // Custom repo wrapper that resolves the late task DURING applyRollover before failing commit
+            val racingRepo =
+                object : net.neoturbine.seshat.domain.port.TaskRepository by repo {
+                    override suspend fun applyRollover(
+                        targetMonth: YearMonth,
+                        updatedClosingTasks: List<Task>,
+                        insertedTargetTasks: List<Task>,
+                        dailyReflectionDate: LocalDate?,
+                        advanceActiveMonth: Boolean,
+                    ): net.neoturbine.seshat.domain.model.RolloverCommitResult {
+                        repo.updateTask(
+                            existing = lateTask,
+                            updated = lateTask.copy(status = TaskStatus.DONE, resolvedAt = Instant.ofEpochMilli(300L)),
+                        )
+                        kotlinx.coroutines.yield()
+                        throw java.io.IOException("Simulated commit failure after external resolution")
+                    }
+                }
+            val racingExecute =
+                ExecuteMonthlyReflectionUseCase(
+                    taskRepository = racingRepo,
+                    buildRolloverQueueUseCase = queueUseCase,
+                    clockProvider = clock,
+                    connectivityRepository = connectivity,
+                )
+
+            val viewModel =
+                MonthlyReflectionViewModel(
+                    taskRepository = racingRepo,
+                    buildRolloverQueueUseCase = queueUseCase,
+                    executeMonthlyReflectionUseCase = racingExecute,
+                    clockProvider = clock,
+                    connectivityRepository = connectivity,
+                    rolloverDraftRepository = FakeRolloverDraftRepository(),
+                )
+            val effects = mutableListOf<MonthlyReflectionEffect>()
+            val collector =
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                    viewModel.effects.collect { effects += it }
+                }
+            advanceUntilIdle()
+
+            viewModel.onIntent(MonthlyReflectionIntent.SelectChoice("late-nov-1", RolloverDraftChoice.MARK_DONE))
+            viewModel.onIntent(MonthlyReflectionIntent.CommitRollover)
+            advanceUntilIdle()
+
+            assertFalse(viewModel.uiState.value.isRolloverEligible)
+            assertTrue(
+                viewModel.uiState.value.items
+                    .isEmpty(),
+            )
+            assertEquals(listOf(MonthlyReflectionEffect.AlreadyCompletedExternally), effects)
+            collector.cancel()
+        }
 }
