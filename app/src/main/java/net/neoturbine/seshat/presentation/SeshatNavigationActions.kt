@@ -207,9 +207,14 @@ private suspend fun showJournalEffectSnackbar(
             )
         }
 
-        JournalEffect.ShowRolloverAlreadyCompletedSnackbar -> {
+        is JournalEffect.ShowRolloverAlreadyCompletedSnackbar -> {
+            val messageRes =
+                when (effect.mode) {
+                    RolloverMode.MONTHLY_ADVANCE -> R.string.snackbar_rollover_already_completed
+                    RolloverMode.LATE_SYNCED_RECOVERY -> R.string.snackbar_late_synced_already_reviewed
+                }
             snackbarHostState.showSnackbar(
-                message = resources.getString(R.string.snackbar_rollover_already_completed),
+                message = resources.getString(messageRes),
                 duration = SnackbarDuration.Short,
             )
         }
@@ -432,9 +437,9 @@ private fun MonthlyReflectionDestination(
                             )
                         }
 
-                        MonthlyReflectionEffect.AlreadyCompletedExternally -> {
+                        is MonthlyReflectionEffect.AlreadyCompletedExternally -> {
                             navController.popBackStack<SeshatRoute.MonthlyReflection>(inclusive = true)
-                            onJournalIntent(JournalIntent.NotifyRolloverAlreadyCompleted)
+                            onJournalIntent(JournalIntent.NotifyRolloverAlreadyCompleted(mode = effect.mode))
                         }
                     }
                 }

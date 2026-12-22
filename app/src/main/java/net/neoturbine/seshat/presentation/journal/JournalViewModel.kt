@@ -349,9 +349,9 @@ class JournalViewModel(
                 }
             }
 
-            JournalIntent.NotifyRolloverAlreadyCompleted -> {
+            is JournalIntent.NotifyRolloverAlreadyCompleted -> {
                 viewModelScope.launch {
-                    _effects.send(JournalEffect.ShowRolloverAlreadyCompletedSnackbar)
+                    _effects.send(JournalEffect.ShowRolloverAlreadyCompletedSnackbar(mode = intent.mode))
                 }
             }
         }

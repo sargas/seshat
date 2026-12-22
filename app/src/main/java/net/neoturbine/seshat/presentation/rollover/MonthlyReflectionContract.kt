@@ -132,5 +132,7 @@ sealed interface MonthlyReflectionEffect {
         val mode: RolloverMode = RolloverMode.MONTHLY_ADVANCE,
     ) : MonthlyReflectionEffect
 
-    data object AlreadyCompletedExternally : MonthlyReflectionEffect
+    data class AlreadyCompletedExternally(
+        val mode: RolloverMode = RolloverMode.MONTHLY_ADVANCE,
+    ) : MonthlyReflectionEffect
 }

@@ -101,7 +101,9 @@ sealed interface JournalIntent {
 
     data object NotifyAlreadyCaughtUp : JournalIntent
 
-    data object NotifyRolloverAlreadyCompleted : JournalIntent
+    data class NotifyRolloverAlreadyCompleted(
+        val mode: RolloverMode = RolloverMode.MONTHLY_ADVANCE,
+    ) : JournalIntent
 }
 
 enum class SnackbarKind {
@@ -147,7 +149,9 @@ sealed interface JournalEffect {
 
     data object ShowAlreadyCaughtUpSnackbar : JournalEffect
 
-    data object ShowRolloverAlreadyCompletedSnackbar : JournalEffect
+    data class ShowRolloverAlreadyCompletedSnackbar(
+        val mode: RolloverMode = RolloverMode.MONTHLY_ADVANCE,
+    ) : JournalEffect
 
     data object ShowStorageError : JournalEffect
 }

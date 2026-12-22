@@ -102,7 +102,10 @@ class MonthlyReflectionViewModel(
                     .collect { meta ->
                         latestObservedActiveMonth = meta.activeYearMonth
                         if (isExternallyCompletedInAdvanceMode(_uiState.value, meta.activeYearMonth)) {
-                            completeExternally(activeYearMonth = meta.activeYearMonth)
+                            completeExternally(
+                                activeYearMonth = meta.activeYearMonth,
+                                completedMode = RolloverMode.MONTHLY_ADVANCE,
+                            )
                         }
                     }
             }
@@ -123,7 +126,10 @@ class MonthlyReflectionViewModel(
                             isExternallyCompletedInRecoveryMode(_uiState.value, openTasks)
                         }
                 if (cleared != null && cleared.isEmpty()) {
-                    completeExternally(activeYearMonth = _uiState.value.closingYearMonth)
+                    completeExternally(
+                        activeYearMonth = _uiState.value.closingYearMonth,
+                        completedMode = RolloverMode.LATE_SYNCED_RECOVERY,
+                    )
                 }
             }
     }
@@ -219,7 +225,10 @@ class MonthlyReflectionViewModel(
         if (mode == RolloverMode.LATE_SYNCED_RECOVERY && queue.isEmpty()) {
             if (wasEligibleBeforeRefresh) {
                 hasLoadedQueue = true
-                completeExternally(activeYearMonth = activeMonth)
+                completeExternally(
+                    activeYearMonth = activeMonth,
+                    completedMode = previousState.mode,
+                )
                 return
             }
             if (!isOffline) {
@@ -261,7 +270,10 @@ class MonthlyReflectionViewModel(
 
         val observedMonth = latestObservedActiveMonth
         if (observedMonth != null && isExternallyCompletedInAdvanceMode(_uiState.value, observedMonth)) {
-            completeExternally(activeYearMonth = observedMonth)
+            completeExternally(
+                activeYearMonth = observedMonth,
+                completedMode = RolloverMode.MONTHLY_ADVANCE,
+            )
             return
         }
 
@@ -475,7 +487,10 @@ class MonthlyReflectionViewModel(
             }
 
             is RolloverExecutionResult.AlreadyUpToDate -> {
-                completeExternally(activeYearMonth = result.activeYearMonth)
+                completeExternally(
+                    activeYearMonth = result.activeYearMonth,
+                    completedMode = _uiState.value.mode,
+                )
             }
 
             RolloverExecutionResult.Offline -> {
@@ -490,7 +505,10 @@ class MonthlyReflectionViewModel(
         }
     }
 
-    private suspend fun completeExternally(activeYearMonth: YearMonth) {
+    private suspend fun completeExternally(
+        activeYearMonth: YearMonth,
+        completedMode: RolloverMode,
+    ) {
         if (hasEmittedExternalCompletion) return
         hasEmittedExternalCompletion = true
         val currentJob = coroutineContext[Job]
@@ -513,7 +531,7 @@ class MonthlyReflectionViewModel(
                 syncNotice = null,
             )
         }
-        _effects.send(MonthlyReflectionEffect.AlreadyCompletedExternally)
+        _effects.send(MonthlyReflectionEffect.AlreadyCompletedExternally(mode = completedMode))
     }
 
     private fun persistLatestDraftImmediately() {

@@ -1005,7 +1005,10 @@ class MonthlyReflectionViewModelTest {
                     .isEmpty(),
             )
             assertTrue(draftRepo.currentDraft.isEmpty)
-            assertEquals(listOf(MonthlyReflectionEffect.AlreadyCompletedExternally), effects)
+            assertEquals(
+                listOf(MonthlyReflectionEffect.AlreadyCompletedExternally(RolloverMode.MONTHLY_ADVANCE)),
+                effects,
+            )
             collector.cancel()
         }
 
@@ -1070,7 +1073,10 @@ class MonthlyReflectionViewModelTest {
                     .isEmpty(),
             )
             assertTrue(draftRepo.currentDraft.isEmpty)
-            assertEquals(listOf(MonthlyReflectionEffect.AlreadyCompletedExternally), effects)
+            assertEquals(
+                listOf(MonthlyReflectionEffect.AlreadyCompletedExternally(RolloverMode.LATE_SYNCED_RECOVERY)),
+                effects,
+            )
             collector.cancel()
         }
 
@@ -1209,7 +1215,10 @@ class MonthlyReflectionViewModelTest {
             advanceUntilIdle()
 
             assertFalse(viewModel.uiState.value.isRolloverEligible)
-            assertEquals(listOf(MonthlyReflectionEffect.AlreadyCompletedExternally), effects)
+            assertEquals(
+                listOf(MonthlyReflectionEffect.AlreadyCompletedExternally(RolloverMode.MONTHLY_ADVANCE)),
+                effects,
+            )
             collector.cancel()
         }
 
@@ -1290,7 +1299,10 @@ class MonthlyReflectionViewModelTest {
                 viewModel.uiState.value.items
                     .isEmpty(),
             )
-            assertEquals(listOf(MonthlyReflectionEffect.AlreadyCompletedExternally), effects)
+            assertEquals(
+                listOf(MonthlyReflectionEffect.AlreadyCompletedExternally(RolloverMode.LATE_SYNCED_RECOVERY)),
+                effects,
+            )
             collector.cancel()
         }
 }

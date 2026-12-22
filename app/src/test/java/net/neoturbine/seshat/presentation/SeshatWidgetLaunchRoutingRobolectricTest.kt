@@ -446,4 +446,59 @@ class SeshatWidgetLaunchRoutingRobolectricTest {
         composeTestRule.onNodeWithTag("feed_load_error_state").assertIsDisplayed()
         assertEquals(listOf(11L), handledIds)
     }
+
+    @Test
+    fun `external completion during late-synced recovery pops back to Journal with recovery snackbar`() {
+        val nov = YearMonth.of(2026, 11)
+        val dec = YearMonth.of(2026, 12)
+        val lateTask =
+            Task(
+                id = "late-nov-1",
+                title = "Synced from offline tablet",
+                status = TaskStatus.OPEN,
+                loggedDate = LocalDate.of(2026, 11, 29),
+                activeMonth = nov,
+                createdAt = Instant.ofEpochMilli(100L),
+            )
+        val harness =
+            SeshatUiTestHarness(
+                today = LocalDate.of(2026, 12, 4),
+                initialActiveMonth = dec,
+                initialTasks = listOf(lateTask),
+            )
+        var request by mutableStateOf<AppLaunchRequest?>(
+            AppLaunchRequest(id = 12L, target = AppLaunchTarget.REFLECTION),
+        )
+
+        composeTestRule.setContent {
+            SeshatTheme {
+                SeshatApp(
+                    viewModelFactory = harness.viewModelFactory,
+                    viewModel = harness.journalViewModel,
+                    launchRequest = request,
+                    onConsumeLaunchRequest = { id ->
+                        if (request?.id == id) request = null
+                    },
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("monthly_reflection_screen").assertIsDisplayed()
+
+        // Simulate another device marking the late-synced item done
+        composeTestRule.runOnUiThread {
+            harness.store.value =
+                mapOf(
+                    lateTask.id to
+                        lateTask.copy(
+                            status = TaskStatus.DONE,
+                            resolvedAt = Instant.ofEpochMilli(200L),
+                        ),
+                )
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("feed_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Earlier items already reviewed").assertIsDisplayed()
+    }
 }

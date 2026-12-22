@@ -19,6 +19,7 @@ import net.neoturbine.seshat.domain.model.ReflectionStatus
 import net.neoturbine.seshat.domain.model.RolloverDraft
 import net.neoturbine.seshat.domain.model.RolloverDraftChoice
 import net.neoturbine.seshat.domain.model.RolloverDraftEntry
+import net.neoturbine.seshat.domain.model.RolloverMode
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.port.ConnectivityRepository
@@ -1454,13 +1455,15 @@ class JournalViewModelTest {
             assertEquals(initialGeneration + 1L, viewModel.uiState.value.clockRefreshGeneration)
 
             viewModel.onIntent(JournalIntent.NotifyAlreadyCaughtUp)
-            viewModel.onIntent(JournalIntent.NotifyRolloverAlreadyCompleted)
+            viewModel.onIntent(JournalIntent.NotifyRolloverAlreadyCompleted(RolloverMode.MONTHLY_ADVANCE))
+            viewModel.onIntent(JournalIntent.NotifyRolloverAlreadyCompleted(RolloverMode.LATE_SYNCED_RECOVERY))
             advanceUntilIdle()
 
             assertEquals(
                 listOf(
                     JournalEffect.ShowAlreadyCaughtUpSnackbar,
-                    JournalEffect.ShowRolloverAlreadyCompletedSnackbar,
+                    JournalEffect.ShowRolloverAlreadyCompletedSnackbar(RolloverMode.MONTHLY_ADVANCE),
+                    JournalEffect.ShowRolloverAlreadyCompletedSnackbar(RolloverMode.LATE_SYNCED_RECOVERY),
                 ),
                 effects,
             )
