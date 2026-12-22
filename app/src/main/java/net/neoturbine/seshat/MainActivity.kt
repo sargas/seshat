@@ -205,7 +205,13 @@ internal fun SeshatAuthenticatedRoot(
         }
 
         else -> {
-            SeshatSignedInRoot(activity, container, account.uid)
+            SeshatSignedInRoot(
+                activity = activity,
+                container = container,
+                userId = account.uid,
+                launchRequest = activeLaunchRequest,
+                onLaunchRequestHandled = onLaunchRequestHandled,
+            )
         }
     }
 }
@@ -264,6 +270,8 @@ private fun SeshatSignedInRoot(
     activity: Activity,
     container: SeshatContainer,
     userId: String,
+    launchRequest: AppLaunchRequest?,
+    onLaunchRequestHandled: (Long) -> Unit,
 ) {
     // Keep authenticated ViewModels and Firestore listeners scoped to this user.
     key(userId) {
@@ -305,6 +313,8 @@ private fun SeshatSignedInRoot(
                     )
                 },
                 onDismissDeleteAccountError = userScope::dismissAccountDeletionError,
+                launchRequest = launchRequest,
+                onLaunchRequestHandled = onLaunchRequestHandled,
             )
         }
     }

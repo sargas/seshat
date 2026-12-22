@@ -24,6 +24,7 @@ import androidx.lifecycle.viewmodel.MutableCreationExtras
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavController
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -62,8 +63,11 @@ import net.neoturbine.seshat.presentation.settings.SettingsViewModel
 
 internal data class SeshatNavigationActions(
     val navigateToFeedTab: () -> Unit,
+    val navigateToFeedFromLaunch: () -> Unit,
     val navigateToDailyReflectionTab: () -> Unit,
+    val navigateToDailyReflectionFromLaunch: () -> Unit,
     val navigateToRollover: () -> Unit,
+    val navigateToRolloverFromLaunch: () -> Unit,
     val navigateToArchive: () -> Unit,
     val navigateToSettings: () -> Unit,
     val navigateBack: () -> Unit,
@@ -175,6 +179,26 @@ internal fun JournalEffectsHost(
                                     )
                                 }
 
+                                JournalEffect.ShowAlreadyCaughtUpSnackbar -> {
+                                    snackbarHostState.showSnackbar(
+                                        message =
+                                            currentResources.getString(
+                                                R.string.snackbar_reflection_already_caught_up,
+                                            ),
+                                        duration = SnackbarDuration.Short,
+                                    )
+                                }
+
+                                JournalEffect.ShowRolloverAlreadyCompletedSnackbar -> {
+                                    snackbarHostState.showSnackbar(
+                                        message =
+                                            currentResources.getString(
+                                                R.string.snackbar_rollover_already_completed,
+                                            ),
+                                        duration = SnackbarDuration.Short,
+                                    )
+                                }
+
                                 JournalEffect.ShowStorageError -> {
                                     snackbarHostState.showSnackbar(
                                         message = currentResources.getString(R.string.snackbar_storage_error),
@@ -233,6 +257,13 @@ internal fun rememberSeshatNavigationActions(navController: NavHostController): 
                 }
             }
         }
+    val navigateToFeedFromLaunch =
+        remember(navController) {
+            {
+                navController.popBackStack<SeshatRoute.Feed>(inclusive = false)
+                Unit
+            }
+        }
     val navigateToDailyReflectionTab =
         remember(navController) {
             {
@@ -243,9 +274,27 @@ internal fun rememberSeshatNavigationActions(navController: NavHostController): 
                 }
             }
         }
+    val navigateToDailyReflectionFromLaunch =
+        remember(navController) {
+            {
+                if (navController.currentDestination?.hasRoute<SeshatRoute.DailyReflection>() != true) {
+                    navController.popBackStack<SeshatRoute.Feed>(inclusive = false)
+                    navigateToDailyReflectionTab()
+                }
+            }
+        }
     val navigateToRollover =
         remember(navController) {
             { navController.navigate(SeshatRoute.MonthlyReflection) { launchSingleTop = true } }
+        }
+    val navigateToRolloverFromLaunch =
+        remember(navController) {
+            {
+                if (navController.currentDestination?.hasRoute<SeshatRoute.MonthlyReflection>() != true) {
+                    navController.popBackStack<SeshatRoute.Feed>(inclusive = false)
+                    navController.navigate(SeshatRoute.MonthlyReflection) { launchSingleTop = true }
+                }
+            }
         }
     val navigateToArchive =
         remember(navController) {
@@ -263,12 +312,15 @@ internal fun rememberSeshatNavigationActions(navController: NavHostController): 
             }
         }
     return SeshatNavigationActions(
-        navigateToFeedTab,
-        navigateToDailyReflectionTab,
-        navigateToRollover,
-        navigateToArchive,
-        navigateToSettings,
-        navigateBack,
+        navigateToFeedTab = navigateToFeedTab,
+        navigateToFeedFromLaunch = navigateToFeedFromLaunch,
+        navigateToDailyReflectionTab = navigateToDailyReflectionTab,
+        navigateToDailyReflectionFromLaunch = navigateToDailyReflectionFromLaunch,
+        navigateToRollover = navigateToRollover,
+        navigateToRolloverFromLaunch = navigateToRolloverFromLaunch,
+        navigateToArchive = navigateToArchive,
+        navigateToSettings = navigateToSettings,
+        navigateBack = navigateBack,
     )
 }
 

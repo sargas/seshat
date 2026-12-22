@@ -24,9 +24,14 @@ import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffo
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScope
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -48,10 +53,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import net.neoturbine.seshat.R
+import net.neoturbine.seshat.domain.model.AppLaunchRequest
+import net.neoturbine.seshat.domain.model.AppLaunchTarget
+import net.neoturbine.seshat.domain.model.ReflectionStatus
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.presentation.adaptive.rememberSeshatWindowLayout
 import net.neoturbine.seshat.presentation.components.TaskEditorBottomSheet
 import net.neoturbine.seshat.presentation.journal.JournalIntent
+import net.neoturbine.seshat.presentation.journal.JournalUiState
 import net.neoturbine.seshat.presentation.journal.JournalViewModel
 import net.neoturbine.seshat.presentation.navigation.SeshatRoute
 import net.neoturbine.seshat.presentation.navigation.isTopLevelTab
@@ -72,6 +81,8 @@ fun SeshatApp(
     onDeleteAccount: () -> Unit = {},
     onDismissDeleteAccountError: () -> Unit = {},
     navController: NavHostController = rememberNavController(),
+    launchRequest: AppLaunchRequest? = null,
+    onLaunchRequestHandled: (Long) -> Unit = {},
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val feedListState = rememberLazyListState()
@@ -90,6 +101,13 @@ fun SeshatApp(
     val navigationActions = rememberSeshatNavigationActions(navController)
     DismissSnackbarOnNavigationEffect(navController, snackbarHostState)
     JournalEffectsHost(viewModel.effects, snackbarHostState, navigationActions.navigateToFeedTab, onJournalIntent)
+    HandleLaunchRequestEffect(
+        launchRequest = launchRequest,
+        journalUiState = journalUiState,
+        navigationActions = navigationActions,
+        onJournalIntent = onJournalIntent,
+        onLaunchRequestHandled = onLaunchRequestHandled,
+    )
 
     val windowLayout = rememberSeshatWindowLayout()
     val navigationContent =
@@ -285,6 +303,76 @@ private fun NavigationSuiteScope.navigationSuiteTabItem(
         colors = itemColors,
         modifier = Modifier.testTag(testTag),
     )
+}
+
+@Composable
+private fun HandleLaunchRequestEffect(
+    launchRequest: AppLaunchRequest?,
+    journalUiState: JournalUiState,
+    navigationActions: SeshatNavigationActions,
+    onJournalIntent: (JournalIntent) -> Unit,
+    onLaunchRequestHandled: (Long) -> Unit,
+) {
+    var lastHandledRequestId by rememberSaveable { mutableLongStateOf(0L) }
+    var triggeredRequestId by remember { mutableLongStateOf(0L) }
+    var requiredRefreshGeneration by remember { mutableLongStateOf(0L) }
+
+    val currentUiState by rememberUpdatedState(journalUiState)
+    val currentNavActions by rememberUpdatedState(navigationActions)
+    val currentOnIntent by rememberUpdatedState(onJournalIntent)
+    val currentOnHandled by rememberUpdatedState(onLaunchRequestHandled)
+
+    LaunchedEffect(
+        launchRequest,
+        journalUiState.isLoading,
+        journalUiState.hasLoadError,
+        journalUiState.clockRefreshGeneration,
+        journalUiState.reflectionStatus,
+    ) {
+        val request = launchRequest ?: return@LaunchedEffect
+        if (request.id == lastHandledRequestId) return@LaunchedEffect
+        if (request.target != AppLaunchTarget.REFLECTION) {
+            lastHandledRequestId = request.id
+            currentOnHandled(request.id)
+            return@LaunchedEffect
+        }
+
+        val state = currentUiState
+        if (!state.isLoading && state.hasLoadError) {
+            lastHandledRequestId = request.id
+            currentOnHandled(request.id)
+            return@LaunchedEffect
+        }
+
+        if (triggeredRequestId != request.id) {
+            triggeredRequestId = request.id
+            requiredRefreshGeneration = state.clockRefreshGeneration + 1L
+            currentOnIntent(JournalIntent.RefreshClock)
+            return@LaunchedEffect
+        }
+
+        if (state.isLoading || state.clockRefreshGeneration < requiredRefreshGeneration) {
+            return@LaunchedEffect
+        }
+
+        lastHandledRequestId = request.id
+        currentOnHandled(request.id)
+
+        when (state.reflectionStatus) {
+            ReflectionStatus.MONTHLY_PENDING -> {
+                currentNavActions.navigateToRolloverFromLaunch()
+            }
+
+            ReflectionStatus.DAILY_PENDING -> {
+                currentNavActions.navigateToDailyReflectionFromLaunch()
+            }
+
+            ReflectionStatus.CLEAR -> {
+                currentNavActions.navigateToFeedFromLaunch()
+                currentOnIntent(JournalIntent.NotifyAlreadyCaughtUp)
+            }
+        }
+    }
 }
 
 @Composable

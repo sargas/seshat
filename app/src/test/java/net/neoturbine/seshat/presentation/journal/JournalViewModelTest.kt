@@ -1438,6 +1438,34 @@ class JournalViewModelTest {
             )
         }
 
+    @Test
+    fun `RefreshClock increments clockRefreshGeneration and status notification intents emit snackbar effects`() =
+        runTest {
+            val effects = mutableListOf<JournalEffect>()
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                viewModel.effects.collect { effects += it }
+            }
+            collectUiState()
+            advanceUntilIdle()
+
+            val initialGeneration = viewModel.uiState.value.clockRefreshGeneration
+            viewModel.onIntent(JournalIntent.RefreshClock)
+            advanceUntilIdle()
+            assertEquals(initialGeneration + 1L, viewModel.uiState.value.clockRefreshGeneration)
+
+            viewModel.onIntent(JournalIntent.NotifyAlreadyCaughtUp)
+            viewModel.onIntent(JournalIntent.NotifyRolloverAlreadyCompleted)
+            advanceUntilIdle()
+
+            assertEquals(
+                listOf(
+                    JournalEffect.ShowAlreadyCaughtUpSnackbar,
+                    JournalEffect.ShowRolloverAlreadyCompletedSnackbar,
+                ),
+                effects,
+            )
+        }
+
     private class FakeConnectivityRepository(
         private val offlineFlow: MutableStateFlow<Boolean> = MutableStateFlow(false),
     ) : ConnectivityRepository {

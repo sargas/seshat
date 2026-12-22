@@ -31,6 +31,7 @@ data class JournalUiState(
     val isLoading: Boolean = true,
     val isOffline: Boolean = false,
     val hasLoadError: Boolean = false,
+    val clockRefreshGeneration: Long = 0L,
 ) {
     val hasPendingRollover: Boolean
         get() = pendingRolloverTarget != null
@@ -97,6 +98,10 @@ sealed interface JournalIntent {
         val targetMonth: YearMonth,
         val mode: RolloverMode = RolloverMode.MONTHLY_ADVANCE,
     ) : JournalIntent
+
+    data object NotifyAlreadyCaughtUp : JournalIntent
+
+    data object NotifyRolloverAlreadyCompleted : JournalIntent
 }
 
 enum class SnackbarKind {
@@ -139,6 +144,10 @@ sealed interface JournalEffect {
         val targetMonth: YearMonth,
         val mode: RolloverMode = RolloverMode.MONTHLY_ADVANCE,
     ) : JournalEffect
+
+    data object ShowAlreadyCaughtUpSnackbar : JournalEffect
+
+    data object ShowRolloverAlreadyCompletedSnackbar : JournalEffect
 
     data object ShowStorageError : JournalEffect
 }

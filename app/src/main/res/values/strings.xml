@@ -63,6 +63,8 @@
     <string name="snackbar_task_restored">Task restored</string>
     <string name="snackbar_task_deleted">Task deleted</string>
     <string name="snackbar_daily_reflection_done">Daily reflection complete</string>
+    <string name="snackbar_reflection_already_caught_up">Already caught up</string>
+    <string name="snackbar_rollover_already_completed">Monthly reflection already complete</string>
     <string name="snackbar_storage_error">Could not save change. Please try again.</string>
 
     <!-- Empty States -->

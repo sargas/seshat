@@ -119,6 +119,7 @@ class JournalViewModel(
             isLoading = isLoading,
             isOffline = connectivityRepository.isCurrentlyOffline(),
             hasLoadError = hasLoadError,
+            clockRefreshGeneration = clockRefreshTick.value,
         )
     }
 
@@ -190,7 +191,7 @@ class JournalViewModel(
                     reflectionMetaAndDraftFlow,
                     clockRefreshTick,
                     offlineFlow,
-                ) { builtFeeds, metaAndDraft, _, isOffline ->
+                ) { builtFeeds, metaAndDraft, refreshTick, isOffline ->
                     val today = clockProvider.today()
                     val eligibility =
                         evaluateReflectionStatusUseCase.evaluateDetailed(
@@ -244,6 +245,7 @@ class JournalViewModel(
                         isLoading = false,
                         isOffline = isOffline,
                         hasLoadError = false,
+                        clockRefreshGeneration = refreshTick,
                     )
                 }.onStart {
                     if (attempt > 0L) {
@@ -338,6 +340,18 @@ class JournalViewModel(
                             mode = intent.mode,
                         ),
                     )
+                }
+            }
+
+            JournalIntent.NotifyAlreadyCaughtUp -> {
+                viewModelScope.launch {
+                    _effects.send(JournalEffect.ShowAlreadyCaughtUpSnackbar)
+                }
+            }
+
+            JournalIntent.NotifyRolloverAlreadyCompleted -> {
+                viewModelScope.launch {
+                    _effects.send(JournalEffect.ShowRolloverAlreadyCompletedSnackbar)
                 }
             }
         }
