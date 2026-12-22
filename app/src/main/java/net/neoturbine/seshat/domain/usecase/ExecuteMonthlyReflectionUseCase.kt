@@ -239,6 +239,7 @@ class ExecuteMonthlyReflectionUseCase(
     ): TaskStatus =
         when (decision) {
             RolloverDecision.CarryOver -> {
+                // Deliberately drop past target dates during monthly reflection so slipped dates do not shame the user.
                 val carriedTargetDate = task.targetDate?.takeUnless { it.isBefore(today) }
                 updatedClosing += task.copy(status = TaskStatus.MIGRATED, resolvedAt = now)
                 insertedTarget +=

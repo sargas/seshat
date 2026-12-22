@@ -612,6 +612,7 @@ class MonthlyReflectionViewModel(
         today: LocalDate,
     ): List<RolloverTriageItem> =
         queue.map { task ->
+            // Deliberately drop past target dates during monthly reflection so slipped dates do not shame the user.
             val defaultTargetDate = task.targetDate?.takeUnless { it.isBefore(today) }
             val savedEntry = draft.entries[task.id]
             if (savedEntry == null) {

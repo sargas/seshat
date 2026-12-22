@@ -68,6 +68,7 @@ fun RolloverTriageCard(
         remember(task.loggedDate, locale) {
             formatShortMonthDay(task.loggedDate, locale)
         }
+    // Deliberately drop past target dates during monthly reflection so slipped dates do not shame the user.
     val upcomingTargetDate = task.targetDate?.takeUnless { it.isBefore(today) }
     val cardBorderColor =
         if (item.isValidDecision) {
