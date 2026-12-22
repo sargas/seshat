@@ -223,10 +223,10 @@
     <string name="widget_reflection_description">Shows whether a monthly or daily reflection is ready, or opens Seshat.</string>
     <string name="widget_status_monthly_title">Monthly reflection</string>
     <string name="widget_status_monthly_subtitle">Ready to review</string>
-    <string name="widget_status_monthly_cd">Seshat. Monthly reflection ready to review. Open Seshat.</string>
+    <string name="widget_status_monthly_cd">Seshat. Monthly reflection ready to review. Open Monthly Reflection.</string>
     <string name="widget_status_daily_title">Daily reflection</string>
     <string name="widget_status_daily_subtitle">Time to reflect</string>
-    <string name="widget_status_daily_cd">Seshat. Daily reflection ready. Open Seshat.</string>
+    <string name="widget_status_daily_cd">Seshat. Daily reflection ready. Open Daily Reflection.</string>
     <string name="widget_status_clear_title">Seshat</string>
     <string name="widget_status_clear_subtitle">Open tasks</string>
     <string name="widget_status_clear_cd">Seshat. Open tasks.</string>

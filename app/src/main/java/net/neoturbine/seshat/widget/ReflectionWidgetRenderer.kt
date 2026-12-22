@@ -11,6 +11,7 @@ import androidx.annotation.ColorRes
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import net.neoturbine.seshat.R
+import net.neoturbine.seshat.domain.model.AppLaunchTarget
 
 /**
  * Abstraction over installed home-screen widget instances so [ReflectionWidgetCoordinator]
@@ -125,22 +126,42 @@ object ReflectionWidgetRenderer {
     fun createLaunchPendingIntent(
         context: Context,
         launchActivityClass: Class<out Activity>,
+        target: AppLaunchTarget = AppLaunchTarget.JOURNAL,
     ): PendingIntent {
         val intent =
             Intent(context, launchActivityClass).apply {
-                action = Intent.ACTION_MAIN
-                addCategory(Intent.CATEGORY_LAUNCHER)
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                when (target) {
+                    AppLaunchTarget.JOURNAL -> {
+                        action = Intent.ACTION_MAIN
+                        addCategory(Intent.CATEGORY_LAUNCHER)
+                    }
+
+                    AppLaunchTarget.REFLECTION -> {
+                        action = ACTION_OPEN_REFLECTION
+                    }
+                }
+                putExtra(AppLaunchTarget.EXTRA_KEY, target.wireValue)
+                flags =
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+            }
+        val requestCode =
+            when (target) {
+                AppLaunchTarget.JOURNAL -> LAUNCH_JOURNAL_REQUEST_CODE
+                AppLaunchTarget.REFLECTION -> LAUNCH_REFLECTION_REQUEST_CODE
             }
         return PendingIntent.getActivity(
             context,
-            LAUNCH_REQUEST_CODE,
+            requestCode,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
     }
 
-    private const val LAUNCH_REQUEST_CODE = 1001
+    private const val ACTION_OPEN_REFLECTION = "net.neoturbine.seshat.action.OPEN_REFLECTION"
+    private const val LAUNCH_JOURNAL_REQUEST_CODE = 1001
+    private const val LAUNCH_REFLECTION_REQUEST_CODE = 1002
 }
 
 class AndroidReflectionWidgetSurface(
@@ -177,6 +198,7 @@ class AndroidReflectionWidgetSurface(
             ReflectionWidgetRenderer.createLaunchPendingIntent(
                 context = appContext,
                 launchActivityClass = launchActivityClass,
+                target = state.toLaunchTarget(),
             )
         val remoteViews =
             ReflectionWidgetRenderer.buildRemoteViews(

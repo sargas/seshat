@@ -1,5 +1,6 @@
 package net.neoturbine.seshat.widget
 
+import net.neoturbine.seshat.domain.model.AppLaunchTarget
 import net.neoturbine.seshat.domain.model.ReflectionStatus
 
 /**
@@ -20,4 +21,16 @@ fun ReflectionStatus.toWidgetState(): ReflectionWidgetState =
         ReflectionStatus.MONTHLY_PENDING -> ReflectionWidgetState.MONTHLY_PENDING
         ReflectionStatus.DAILY_PENDING -> ReflectionWidgetState.DAILY_PENDING
         ReflectionStatus.CLEAR -> ReflectionWidgetState.CLEAR
+    }
+
+fun ReflectionWidgetState.toLaunchTarget(): AppLaunchTarget =
+    when (this) {
+        ReflectionWidgetState.MONTHLY_PENDING,
+        ReflectionWidgetState.DAILY_PENDING,
+        -> AppLaunchTarget.REFLECTION
+
+        ReflectionWidgetState.CLEAR,
+        ReflectionWidgetState.SIGNED_OUT,
+        ReflectionWidgetState.UNAVAILABLE,
+        -> AppLaunchTarget.JOURNAL
     }
