@@ -8,13 +8,13 @@
 
 ## Core Features
 
-- **Always-Today Quick Capture**: Capture thoughts and tasks straight into Today on a newest-first **Feed**, with optional target dates (`by MMM d`) that stay neutral until within 7 days of due.
+- **Always-Today Quick Capture**: Capture thoughts and tasks straight into Today on a newest-first **Journal**, with optional target dates (`by MMM d`) that stay neutral until within 7 days of due.
 - **Guilt-Free Daily Reflection**: Switch into an oldest-to-newest **Daily Reflection** view to review the active month calmly from top to bottom. A non-blocking reflection prompt appears once per day when there are entries to review—with identical copy whether one day or many have passed (zero streaks or overdue counters) and an Undo snackbar if marked read by mistake.
 - **Mindful Monthly Reflection & Rollover**: When a new calendar month begins, triage open tasks from prior months—either migrating them forward into the new month's **Monthly Spread** (via append-only rollover snapshots that preserve history) or letting them go cleanly.
 - **Past Months Archive**: Browse closed months read-only to see completed (`x`), crossed-out (`•`), and migrated (`>`) entries without cluttering your active month.
 - **Offline-First Cross-Device Sync**: Sign in with Google via Android Credential Manager to sync across devices through Firebase Firestore's persistent offline cache. Edits work seamlessly offline with a quiet `Offline · changes saved locally` indicator and sync automatically on reconnect.
 - **Warm Paper & Ink Design**: Tactile Material 3 Light and Dark themes with optional Dynamic Color, bundled editorial typography (`Newsreader`, `Plus Jakarta Sans`, `JetBrains Mono`), and per-device appearance preferences.
-- **Adaptive Tablet & Foldable Support**: Responsive Material 3 `WindowSizeClass` layouts with `NavigationSuiteScaffold` (bottom bar on phones, navigation rail on wider displays), two-pane List-Detail Past Months Archive, two-column Monthly Reflection triage on expanded screens, and compact-height Feed scrolling with sticky Quick Capture.
+- **Adaptive Tablet & Foldable Support**: Responsive Material 3 `WindowSizeClass` layouts with `NavigationSuiteScaffold` (bottom bar on phones, navigation rail on wider displays), two-pane List-Detail Past Months Archive, two-column Monthly Reflection triage on expanded screens, and compact-height Journal scrolling with sticky Quick Capture.
 - **Reflection Status Home-Screen Widget**: Native API 35+ Material You home-screen widget showing whether a monthly or daily reflection is ready—with zero task counts or private text, foreground observer updates, best-effort WorkManager background refreshes, and immediate invalidation on sign-out or account switches.
 
 ---

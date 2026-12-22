@@ -356,7 +356,7 @@ class SeshatAccessibilityRobolectricTest {
         // Bottom NavigationBarItems have no duplicate ContentDescription alongside their Text label
         val feedNavConfig = composeTestRule.onNodeWithTag("nav_tab_feed").fetchSemanticsNode().config
         assertFalse(SemanticsProperties.ContentDescription in feedNavConfig)
-        assertEquals(listOf("Feed"), feedNavConfig[SemanticsProperties.Text].map { it.text })
+        assertEquals(listOf("Journal"), feedNavConfig[SemanticsProperties.Text].map { it.text })
 
         val reflectionNavConfig = composeTestRule.onNodeWithTag("nav_tab_reflection").fetchSemanticsNode().config
         assertFalse(SemanticsProperties.ContentDescription in reflectionNavConfig)

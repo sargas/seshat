@@ -250,7 +250,7 @@ class SeshatScreenshotFlowRobolectricTest {
         snap(
             section = sectionEmpty,
             stepKey = "feed_empty",
-            title = "Feed — Clean Empty Slate",
+            title = "Journal — Clean Empty Slate",
             description =
                 "Fresh October 2026 journal with zero tasks, quick-capture bar ready, " +
                     "and no sync noise while online.",
@@ -319,7 +319,7 @@ class SeshatScreenshotFlowRobolectricTest {
         snap(
             section = sectionActive,
             stepKey = "feed_undo_snackbar",
-            title = "Feed — Completed Glyph & Undo Snackbar",
+            title = "Journal — Completed Glyph & Undo Snackbar",
             description =
                 "Completing a task switches its glyph to lowercase 'x' with strikethrough " +
                     "and surfaces an Undo snackbar.",
@@ -394,7 +394,7 @@ class SeshatScreenshotFlowRobolectricTest {
         snap(
             section = sectionActive,
             stepKey = "feed_rich_task_states",
-            title = "Feed — All Active Task Treatments",
+            title = "Journal — All Active Task Treatments",
             description =
                 "Multi-day feed showing Today + Oct 12 headers, approaching & distant target-date pills, " +
                     "done 'x', and crossed-out '•' strikethrough.",
@@ -408,7 +408,7 @@ class SeshatScreenshotFlowRobolectricTest {
         snap(
             section = sectionActive,
             stepKey = "feed_offline_indicator",
-            title = "Feed — Quiet Offline Indicator",
+            title = "Journal — Quiet Offline Indicator",
             description =
                 "When the device loses connectivity, a subtle 'Offline · changes saved locally' pill appears " +
                     "without blocking capture or edits.",
@@ -452,9 +452,9 @@ class SeshatScreenshotFlowRobolectricTest {
         snap(
             section = sectionActive,
             stepKey = "feed_daily_reflection_completed",
-            title = "Feed — Daily Reflection Marked Read",
+            title = "Journal — Daily Reflection Marked Read",
             description =
-                "Returning to Feed hides the daily reflection banner for the rest of the day " +
+                "Returning to Journal hides the daily reflection banner for the rest of the day " +
                     "while offering an Undo snackbar.",
         )
         dismissTransientSnackbars()
@@ -476,7 +476,7 @@ class SeshatScreenshotFlowRobolectricTest {
         snap(
             section = sectionFirstRollover,
             stepKey = "feed_rollover_banner_nov",
-            title = "Feed — Guilt-Free Rollover Banner (November)",
+            title = "Journal — Guilt-Free Rollover Banner (November)",
             description =
                 "Clock jumped to Nov 3, 2026: calm rollover banner replaces daily reflection " +
                     "without blocking quick capture or shaming overdue items.",
@@ -526,7 +526,7 @@ class SeshatScreenshotFlowRobolectricTest {
         snap(
             section = sectionFirstRollover,
             stepKey = "feed_rollover_banner_continue",
-            title = "Feed — Rollover Banner (Continue Draft)",
+            title = "Journal — Rollover Banner (Continue Draft)",
             description =
                 "Stepping away from Monthly Reflection quietly saves choices locally and updates " +
                     "the banner CTA to 'Continue' with zero counts or discard prompts.",
@@ -645,7 +645,7 @@ class SeshatScreenshotFlowRobolectricTest {
         snap(
             section = sectionFirstRollover,
             stepKey = "feed_november_post_rollover",
-            title = "Feed — November 2026 Post-Rollover",
+            title = "Journal — November 2026 Post-Rollover",
             description =
                 "Active month advances to November 2026 with carried-over Monthly Spread items " +
                     "and completion snackbar.",
@@ -668,7 +668,7 @@ class SeshatScreenshotFlowRobolectricTest {
         snap(
             section = sectionFirstRollover,
             stepKey = "feed_late_synced_banner",
-            title = "Feed — Unreviewed Earlier-Month Items Banner",
+            title = "Journal — Unreviewed Earlier-Month Items Banner",
             description =
                 "When an offline device syncs a prior-month open task after rollover has already advanced, " +
                     "a calm count-free banner invites review without guilt.",
@@ -756,7 +756,7 @@ class SeshatScreenshotFlowRobolectricTest {
         snap(
             section = sectionMultiMonth,
             stepKey = "feed_multi_month_jump_banner",
-            title = "Feed — Multi-Month Jump Banner (January 2027)",
+            title = "Journal — Multi-Month Jump Banner (January 2027)",
             description =
                 "Clock jumped from Nov 10 to Jan 5, 2027 (skipping December): " +
                     "banner names only January without guilt.",
@@ -801,7 +801,7 @@ class SeshatScreenshotFlowRobolectricTest {
         snap(
             section = sectionMultiMonth,
             stepKey = "feed_january_monthly_spread",
-            title = "Feed — January 2027 Daily Log + Monthly Spread",
+            title = "Journal — January 2027 Daily Log + Monthly Spread",
             description = "Today's fresh entry sits above the Monthly Spread carrying a '2x' badge.",
         )
 

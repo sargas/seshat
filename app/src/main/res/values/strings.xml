@@ -2,7 +2,7 @@
     <string name="app_name">Seshat</string>
 
     <!-- Navigation -->
-    <string name="nav_feed">Feed</string>
+    <string name="nav_feed">Journal</string>
     <string name="nav_reflection">Daily Reflection</string>
 
     <!-- Header -->
@@ -99,7 +99,7 @@
     <string name="daily_reflection_banner_action">Reflect</string>
     <string name="daily_reflection_banner_cd">Time for your daily reflection. Open Daily Reflection.</string>
     <string name="daily_reflection_footer_title">All caught up for today</string>
-    <string name="daily_reflection_footer_body">Mark today\'s reflection as read and return to your feed.</string>
+    <string name="daily_reflection_footer_body">Mark today\'s reflection as read and return to your journal.</string>
     <string name="daily_reflection_complete_action">Mark reflection read</string>
 
     <!-- Monthly Reflection (Rollover Gate) -->
