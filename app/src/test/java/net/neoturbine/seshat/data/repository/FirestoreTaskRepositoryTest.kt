@@ -20,6 +20,7 @@ import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.Transaction
 import com.google.firebase.firestore.WriteBatch
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
@@ -47,6 +48,7 @@ import org.mockito.Mockito.times
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
+import java.io.IOException
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -1051,6 +1053,92 @@ class FirestoreTaskRepositoryTest {
 
             assertEquals(1, fatalErrors.size)
             assertEquals(1, reportedErrors.size)
+        }
+
+    @Test
+    fun `setLastDailyReflectionDate skips logging on online NOT_FOUND when user changed mid-write`() =
+        runTest {
+            val onlineConnectivity =
+                object : ConnectivityRepository {
+                    override fun observeIsOffline(): Flow<Boolean> = flowOf(false)
+
+                    override fun isCurrentlyOffline(): Boolean = false
+                }
+            val fatalErrors = mutableListOf<Throwable>()
+            val reportedErrors = mutableListOf<Throwable>()
+            val existingMetaSnapshot = Mockito.mock(DocumentSnapshot::class.java)
+            val notFound =
+                FirebaseFirestoreException("missing meta", FirebaseFirestoreException.Code.NOT_FOUND)
+            Mockito.`when`(existingMetaSnapshot.exists()).thenReturn(true)
+            Mockito.`when`(metaDocument.get(Source.DEFAULT)).thenReturn(Tasks.forResult(existingMetaSnapshot))
+            Mockito.`when`(metaDocument.update(Mockito.anyMap<String, Any>())).thenAnswer {
+                Mockito.`when`(user.uid).thenReturn("bob_uid_456")
+                Tasks.forException<Void>(notFound)
+            }
+
+            repository(
+                connectivityRepository = onlineConnectivity,
+                onFatalWriteError = { fatalErrors += it },
+                diagnosticReporter = { _, _, error, _ -> reportedErrors += error },
+            ).setLastDailyReflectionDate(null)
+
+            assertTrue("Expected no fatal crash after user change, got: $fatalErrors", fatalErrors.isEmpty())
+            assertTrue(
+                "Expected no diagnostic report after user change, got: $reportedErrors",
+                reportedErrors.isEmpty(),
+            )
+        }
+
+    @Test
+    fun `createTask reports once on online IOException and wrapped fatal Firestore cancellation`() =
+        runTest {
+            val onlineConnectivity =
+                object : ConnectivityRepository {
+                    override fun observeIsOffline(): Flow<Boolean> = flowOf(false)
+
+                    override fun isCurrentlyOffline(): Boolean = false
+                }
+            val ioFatalErrors = mutableListOf<Throwable>()
+            val ioReportedErrors = mutableListOf<Throwable>()
+            val ioFailure = IOException("SQLite disk I/O error")
+            Mockito.`when`(taskDocument.set(Mockito.anyMap<String, Any>())).thenReturn(Tasks.forException(ioFailure))
+
+            val ioThrown =
+                runCatching {
+                    repository(
+                        connectivityRepository = onlineConnectivity,
+                        onFatalWriteError = { ioFatalErrors += it },
+                        diagnosticReporter = { _, _, error, _ -> ioReportedErrors += error },
+                    ).createTask(task)
+                }.exceptionOrNull()
+
+            assertTrue(ioThrown is IOException)
+            assertEquals(1, ioFatalErrors.size)
+            assertEquals(1, ioReportedErrors.size)
+
+            val wrappedFatalErrors = mutableListOf<Throwable>()
+            val wrappedReportedErrors = mutableListOf<Throwable>()
+            val wrappedFailure =
+                CancellationException(
+                    "stream aborted",
+                    FirebaseFirestoreException("denied", FirebaseFirestoreException.Code.PERMISSION_DENIED),
+                )
+            Mockito
+                .`when`(taskDocument.set(Mockito.anyMap<String, Any>()))
+                .thenReturn(Tasks.forException(wrappedFailure))
+
+            val wrappedThrown =
+                runCatching {
+                    repository(
+                        connectivityRepository = onlineConnectivity,
+                        onFatalWriteError = { wrappedFatalErrors += it },
+                        diagnosticReporter = { _, _, error, _ -> wrappedReportedErrors += error },
+                    ).createTask(task)
+                }.exceptionOrNull()
+
+            assertTrue(wrappedThrown is CancellationException)
+            assertEquals(1, wrappedFatalErrors.size)
+            assertEquals(1, wrappedReportedErrors.size)
         }
 
     @Test

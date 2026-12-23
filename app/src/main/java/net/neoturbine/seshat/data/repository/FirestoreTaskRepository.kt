@@ -187,7 +187,7 @@ class FirestoreTaskRepository(
                         )
                     } catch (e: FirebaseFirestoreException) {
                         if (e.code != FirebaseFirestoreException.Code.NOT_FOUND) throw e
-                        if (metaExistence == MetaExistence.EXISTS) {
+                        if (metaExistence == MetaExistence.EXISTS && auth.currentUser?.uid == uid) {
                             logFirestoreFailure(docPath, e, diagnosticReporter)
                         }
                         if (date != null) {
@@ -481,25 +481,16 @@ class FirestoreTaskRepository(
         block: suspend (updatePath: (String) -> Unit) -> Unit,
     ) {
         var docPath = initialPath
-        try {
+        runCatching {
             block { docPath = it }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: FirebaseException) {
-            rethrowFirestoreError(e, docPath)
-        } catch (e: IllegalArgumentException) {
-            rethrowFirestoreError(e, docPath)
-        } catch (e: IllegalStateException) {
-            rethrowFirestoreError(e, docPath)
+        }.getOrElse { error ->
+            val isPlainCancellation =
+                error is CancellationException && findFirestoreException(error) == null
+            if (error is Exception && !isPlainCancellation) {
+                logFirestoreFailure(docPath, error, diagnosticReporter)
+            }
+            throw error
         }
-    }
-
-    private fun rethrowFirestoreError(
-        error: Exception,
-        path: String,
-    ): Nothing {
-        logFirestoreFailure(path, error, diagnosticReporter)
-        throw error
     }
 
     private suspend fun checkMetaExistence(metaRef: DocumentReference): MetaExistence {
