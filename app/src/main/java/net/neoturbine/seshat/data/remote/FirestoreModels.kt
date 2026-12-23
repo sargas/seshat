@@ -76,27 +76,38 @@ fun FirestoreTaskDto.toDomainOrNull(): Task? {
 }
 
 internal fun DocumentSnapshot.toJournalMeta(fallbackMonth: YearMonth): JournalMeta {
-    val dto =
-        toObject(
-            FirestoreJournalMetaDto::class.java,
-            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
-        )
-    val activeMonth =
-        dto
-            ?.activeYearMonth
-            ?.takeIf { it.isNotBlank() }
-            ?.let { runCatching { YearMonth.parse(it) }.getOrNull() }
-            ?: fallbackMonth
-    val lastDailyReflectionDate =
-        dto
-            ?.lastDailyReflectionDate
-            ?.takeIf { it.isNotBlank() }
-            ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+    val dto = toJournalMetaDto()
     return JournalMeta(
-        activeYearMonth = activeMonth,
-        lastDailyReflectionDate = lastDailyReflectionDate,
+        activeYearMonth = dto?.parseActiveYearMonth() ?: fallbackMonth,
+        lastDailyReflectionDate = dto?.parseLastDailyReflectionDate(),
     )
 }
+
+internal fun DocumentSnapshot.toJournalMetaOrNull(): JournalMeta? {
+    if (!exists()) return null
+    val dto = toJournalMetaDto() ?: return null
+    val activeMonth = dto.parseActiveYearMonth() ?: return null
+    return JournalMeta(
+        activeYearMonth = activeMonth,
+        lastDailyReflectionDate = dto.parseLastDailyReflectionDate(),
+    )
+}
+
+private fun DocumentSnapshot.toJournalMetaDto(): FirestoreJournalMetaDto? =
+    toObject(
+        FirestoreJournalMetaDto::class.java,
+        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+    )
+
+private fun FirestoreJournalMetaDto.parseActiveYearMonth(): YearMonth? =
+    activeYearMonth
+        .takeIf { it.isNotBlank() }
+        ?.let { runCatching { YearMonth.parse(it) }.getOrNull() }
+
+private fun FirestoreJournalMetaDto.parseLastDailyReflectionDate(): LocalDate? =
+    lastDailyReflectionDate
+        ?.takeIf { it.isNotBlank() }
+        ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
 
 internal fun QuerySnapshot.toDomainTasks(): List<Task> =
     toObjects(

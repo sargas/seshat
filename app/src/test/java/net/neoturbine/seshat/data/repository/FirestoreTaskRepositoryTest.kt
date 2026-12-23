@@ -1047,6 +1047,163 @@ class FirestoreTaskRepositoryTest {
             assertEquals(1, reportedErrors.size)
         }
 
+    @Test
+    fun `applyRollover transaction creates journal meta when meta snapshot does not exist yet`() =
+        runTest {
+            val onlineConnectivity =
+                object : ConnectivityRepository {
+                    override fun observeIsOffline(): Flow<Boolean> = flowOf(false)
+
+                    override fun isCurrentlyOffline(): Boolean = false
+                }
+            val transaction = Mockito.mock(Transaction::class.java)
+            val metaSnap = Mockito.mock(DocumentSnapshot::class.java)
+            val closingSnap = Mockito.mock(DocumentSnapshot::class.java)
+            val targetSnap = Mockito.mock(DocumentSnapshot::class.java)
+            val targetDocument = Mockito.mock(DocumentReference::class.java)
+            val targetTask =
+                task.copy(
+                    id = "task_2",
+                    activeMonth = YearMonth.of(2026, 12),
+                    carryoverCount = 1,
+                    originTaskId = task.id,
+                )
+            Mockito.`when`(tasksCollection.document(targetTask.id)).thenReturn(targetDocument)
+            Mockito.`when`(metaSnap.exists()).thenReturn(false)
+            Mockito.`when`(closingSnap.exists()).thenReturn(true)
+            Mockito.`when`(closingSnap.getString("status")).thenReturn(TaskStatus.OPEN.name)
+            Mockito.`when`(targetSnap.exists()).thenReturn(false)
+            Mockito.`when`(transaction.get(metaDocument)).thenReturn(metaSnap)
+            Mockito.`when`(transaction.get(taskDocument)).thenReturn(closingSnap)
+            Mockito.`when`(transaction.get(targetDocument)).thenReturn(targetSnap)
+            Mockito
+                .`when`(db.runTransaction(Mockito.any<Transaction.Function<RolloverCommitResult>>()))
+                .thenAnswer { invocation ->
+                    val fn = invocation.getArgument<Transaction.Function<RolloverCommitResult>>(0)
+                    Tasks.forResult(fn.apply(transaction))
+                }
+
+            val result =
+                repository(connectivityRepository = onlineConnectivity).applyRollover(
+                    targetMonth = YearMonth.of(2026, 12),
+                    updatedClosingTasks =
+                        listOf(
+                            task.copy(
+                                status = TaskStatus.MIGRATED,
+                                resolvedAt = Instant.parse("2026-11-30T12:00:00Z"),
+                            ),
+                        ),
+                    insertedTargetTasks = listOf(targetTask),
+                    dailyReflectionDate = LocalDate.of(2026, 12, 1),
+                    advanceActiveMonth = true,
+                )
+
+            assertEquals(RolloverCommitResult.Committed, result)
+            val metaPayload =
+                captureMap { captor ->
+                    Mockito.verify(transaction).set(Mockito.eq(metaDocument), captor.capture())
+                }
+            assertEquals("2026-12", metaPayload["activeYearMonth"])
+            assertEquals("2026-12-01", metaPayload["lastDailyReflectionDate"])
+            assertEquals(FieldValue.serverTimestamp(), metaPayload["createdAt"])
+            assertEquals(FieldValue.serverTimestamp(), metaPayload["updatedAt"])
+            Mockito
+                .verify(transaction, Mockito.never())
+                .update(Mockito.eq(metaDocument), Mockito.anyMap<String, Any>())
+        }
+
+    @Test
+    fun `applyRollover chunked batches respect MetaExistence tri-state when writes exceed transaction limit`() =
+        runTest {
+            val onlineConnectivity =
+                object : ConnectivityRepository {
+                    override fun observeIsOffline(): Flow<Boolean> = flowOf(false)
+
+                    override fun isCurrentlyOffline(): Boolean = false
+                }
+            val closingTasks =
+                (1..451).map { index ->
+                    task.copy(
+                        id = "task_$index",
+                        status = TaskStatus.DONE,
+                        resolvedAt = Instant.parse("2026-11-30T12:00:00Z"),
+                    )
+                }
+            Mockito.`when`(tasksCollection.document(Mockito.anyString())).thenReturn(taskDocument)
+
+            // Case A: CONFIRMED_ABSENT creates meta via batch.set with createdAt
+            val absentSnapshot = Mockito.mock(DocumentSnapshot::class.java)
+            Mockito.`when`(absentSnapshot.exists()).thenReturn(false)
+            Mockito.`when`(metaDocument.get(Source.DEFAULT)).thenReturn(Tasks.forResult(absentSnapshot))
+            val batchAbsent1 = Mockito.mock(WriteBatch::class.java)
+            val batchAbsent2 = Mockito.mock(WriteBatch::class.java)
+            Mockito.`when`(batchAbsent1.commit()).thenReturn(successfulWrite())
+            Mockito.`when`(batchAbsent2.commit()).thenReturn(successfulWrite())
+            Mockito.`when`(db.batch()).thenReturn(batchAbsent1, batchAbsent2)
+
+            val absentResult =
+                repository(connectivityRepository = onlineConnectivity).applyRollover(
+                    targetMonth = YearMonth.of(2026, 12),
+                    updatedClosingTasks = closingTasks,
+                    insertedTargetTasks = emptyList(),
+                    dailyReflectionDate = LocalDate.of(2026, 12, 1),
+                    advanceActiveMonth = true,
+                )
+
+            assertEquals(RolloverCommitResult.Committed, absentResult)
+            val createMetaPayload =
+                captureMap { captor ->
+                    Mockito.verify(batchAbsent2).set(Mockito.eq(metaDocument), captor.capture())
+                }
+            assertEquals("2026-12", createMetaPayload["activeYearMonth"])
+            assertEquals("2026-12-01", createMetaPayload["lastDailyReflectionDate"])
+            assertEquals(FieldValue.serverTimestamp(), createMetaPayload["createdAt"])
+            assertEquals(FieldValue.serverTimestamp(), createMetaPayload["updatedAt"])
+            Mockito
+                .verify(batchAbsent2, Mockito.never())
+                .update(Mockito.eq(metaDocument), Mockito.anyMap<String, Any>())
+
+            // Case B: UNKNOWN updates meta without createdAt and ignores NOT_FOUND on final commit
+            val fatalErrors = mutableListOf<Throwable>()
+            val unavailable =
+                FirebaseFirestoreException("transient lookup", FirebaseFirestoreException.Code.UNAVAILABLE)
+            val notFound =
+                FirebaseFirestoreException("missing meta", FirebaseFirestoreException.Code.NOT_FOUND)
+            Mockito.`when`(metaDocument.get(Source.DEFAULT)).thenReturn(Tasks.forException(unavailable))
+            val batchUnknown1 = Mockito.mock(WriteBatch::class.java)
+            val batchUnknown2 = Mockito.mock(WriteBatch::class.java)
+            Mockito.`when`(batchUnknown1.commit()).thenReturn(successfulWrite())
+            Mockito.`when`(batchUnknown2.commit()).thenReturn(Tasks.forException(notFound))
+            Mockito.`when`(db.batch()).thenReturn(batchUnknown1, batchUnknown2)
+
+            val thrown =
+                runCatching {
+                    repository(
+                        connectivityRepository = onlineConnectivity,
+                        onFatalWriteError = { fatalErrors += it },
+                    ).applyRollover(
+                        targetMonth = YearMonth.of(2026, 12),
+                        updatedClosingTasks = closingTasks,
+                        insertedTargetTasks = emptyList(),
+                        dailyReflectionDate = LocalDate.of(2026, 12, 1),
+                        advanceActiveMonth = true,
+                    )
+                }.exceptionOrNull()
+
+            assertEquals(notFound, thrown)
+            assertTrue("Expected NOT_FOUND to be non-fatal when MetaExistence is UNKNOWN", fatalErrors.isEmpty())
+            val updateMetaPayload =
+                captureMap { captor ->
+                    Mockito.verify(batchUnknown2).update(Mockito.eq(metaDocument), captor.capture())
+                }
+            assertEquals("2026-12", updateMetaPayload["activeYearMonth"])
+            assertEquals("2026-12-01", updateMetaPayload["lastDailyReflectionDate"])
+            assertFalse(updateMetaPayload.containsKey("createdAt"))
+            Mockito
+                .verify(batchUnknown2, Mockito.never())
+                .set(Mockito.eq(metaDocument), Mockito.anyMap<String, Any>())
+        }
+
     private fun repository(
         scopedUserId: String? = uid,
         connectivityRepository: ConnectivityRepository = offlineConnectivity,

@@ -2,7 +2,6 @@ package net.neoturbine.seshat.data.remote
 
 import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.DocumentReference
-import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Transaction
 import kotlinx.coroutines.tasks.await
@@ -13,10 +12,8 @@ import java.time.LocalDate
 import java.time.YearMonth
 
 internal data class FirestoreRolloverRequest(
-    val uid: String,
     val metaRef: DocumentReference,
     val tasksCol: CollectionReference,
-    val path: String,
     val targetMonth: YearMonth,
     val updatedClosingTasks: List<Task>,
     val insertedTargetTasks: List<Task>,
@@ -83,14 +80,7 @@ private fun executeRolloverTransactionBody(
 ): RolloverCommitResult {
     // 1. Reads phase (Firestore transactions require all reads before any writes).
     val metaSnap = transaction.get(request.metaRef)
-    val existingActiveMonth =
-        metaSnap
-            .toObject(
-                FirestoreJournalMetaDto::class.java,
-                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
-            )?.activeYearMonth
-            ?.takeIf { it.isNotBlank() }
-            ?.let { runCatching { YearMonth.parse(it) }.getOrNull() }
+    val existingActiveMonth = metaSnap.toJournalMetaOrNull()?.activeYearMonth
 
     val metaConflict =
         checkTransactionMetaPrecondition(
@@ -124,18 +114,24 @@ private fun executeRolloverTransactionBody(
         transaction.set(targetRef, targetTask.toFirestoreCreateMap())
     }
     if (request.advanceActiveMonth) {
-        writeMetaInTransaction(transaction = transaction, metaSnap = metaSnap, request = request)
+        writeAdvanceMeta(
+            shouldCreate = !metaSnap.exists(),
+            request = request,
+            set = { ref, data -> transaction.set(ref, data) },
+            update = { ref, data -> transaction.update(ref, data) },
+        )
     }
     return RolloverCommitResult.Committed
 }
 
-private fun writeMetaInTransaction(
-    transaction: Transaction,
-    metaSnap: DocumentSnapshot,
+private inline fun writeAdvanceMeta(
+    shouldCreate: Boolean,
     request: FirestoreRolloverRequest,
+    set: (DocumentReference, Map<String, Any>) -> Unit,
+    update: (DocumentReference, Map<String, Any>) -> Unit,
 ) {
-    if (!metaSnap.exists()) {
-        transaction.set(
+    if (shouldCreate) {
+        set(
             request.metaRef,
             buildJournalMetaCreateMap(
                 activeYearMonth = request.targetMonth,
@@ -143,7 +139,7 @@ private fun writeMetaInTransaction(
             ),
         )
     } else {
-        transaction.update(
+        update(
             request.metaRef,
             buildJournalMetaUpdateMap(
                 activeYearMonth = request.targetMonth,
@@ -201,24 +197,12 @@ private suspend fun applyRolloverInChunkedBatches(
                 }
 
                 RolloverWriteOp.AdvanceMeta -> {
-                    if (metaExistence == MetaExistence.CONFIRMED_ABSENT) {
-                        batch.set(
-                            request.metaRef,
-                            buildJournalMetaCreateMap(
-                                activeYearMonth = request.targetMonth,
-                                lastDailyReflectionDate = request.dailyReflectionDate,
-                            ),
-                        )
-                    } else {
-                        batch.update(
-                            request.metaRef,
-                            buildJournalMetaUpdateMap(
-                                activeYearMonth = request.targetMonth,
-                                updateLastDailyReflectionDate = request.dailyReflectionDate != null,
-                                lastDailyReflectionDate = request.dailyReflectionDate,
-                            ),
-                        )
-                    }
+                    writeAdvanceMeta(
+                        shouldCreate = metaExistence == MetaExistence.CONFIRMED_ABSENT,
+                        request = request,
+                        set = { ref, data -> batch.set(ref, data) },
+                        update = { ref, data -> batch.update(ref, data) },
+                    )
                 }
             }
         }

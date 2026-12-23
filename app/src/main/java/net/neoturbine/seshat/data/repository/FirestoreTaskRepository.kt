@@ -388,10 +388,8 @@ class FirestoreTaskRepository(
 
             val request =
                 FirestoreRolloverRequest(
-                    uid = uid,
                     metaRef = metaRef,
                     tasksCol = tasksCollection(uid),
-                    path = path,
                     targetMonth = targetMonth,
                     updatedClosingTasks = updatedClosingTasks,
                     insertedTargetTasks = insertedTargetTasks,
