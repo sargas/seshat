@@ -123,14 +123,17 @@ class SeshatContainerTest {
                     context = ApplicationProvider.getApplicationContext<Context>(),
                     overrides =
                         SeshatContainerOverrides(
-                            firestoreProvider = {
-                                providerCalls++
-                                provided.removeFirst()
-                            },
-                            terminateAndClearFirestore = { instance ->
-                                terminateStarted.complete(instance)
-                                allowTerminateFinish.await()
-                            },
+                            firestoreManager =
+                                DefaultFirestoreInstanceManager(
+                                    firestoreProvider = {
+                                        providerCalls++
+                                        provided.removeFirst()
+                                    },
+                                    terminateAndClear = { instance ->
+                                        terminateStarted.complete(instance)
+                                        allowTerminateFinish.await()
+                                    },
+                                ),
                         ),
                 )
 

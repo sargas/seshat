@@ -10,11 +10,13 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
+import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import net.neoturbine.seshat.app.AccountDeletionOutcome
+import net.neoturbine.seshat.app.FirestoreInstanceManager
 import net.neoturbine.seshat.app.GoogleCredentialAuthController
 import net.neoturbine.seshat.app.SeshatApplication
 import net.neoturbine.seshat.app.SeshatContainer
@@ -424,7 +426,13 @@ class MainActivityRobolectricTest {
                     taskRepositoryFactory = { FakeTaskRepository(YearMonth.of(2026, 11)) },
                     rolloverDraftRepositoryFactory = { FakeRolloverDraftRepository() },
                     quickCaptureDraftRepositoryFactory = { FakeQuickCaptureDraftRepository() },
-                    clearFirestorePersistence = onClearPersistence,
+                    firestoreManager =
+                        object : FirestoreInstanceManager {
+                            override fun getOrCreate(): FirebaseFirestore =
+                                error("Unexpected Firestore creation in fake MainActivity test")
+
+                            override suspend fun clearPersistence() = onClearPersistence()
+                        },
                 ),
         )
 

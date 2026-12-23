@@ -8,16 +8,12 @@ import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.google.firebase.firestore.FirebaseFirestore
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.tasks.await
-import kotlinx.coroutines.withContext
 import net.neoturbine.seshat.MainActivity
 import net.neoturbine.seshat.R
 import net.neoturbine.seshat.data.remote.CrashlyticsDiagnosticReporter
@@ -111,98 +107,21 @@ class SeshatContainer internal constructor(
     }
 
     // CRITICAL: Always initialize Firestore with the provisioned named database ID (never default).
-    private val firestoreLock = Any()
-    private var firestoreInstance: FirebaseFirestore? = null
-    private var firestoreCleanupInFlight: CompletableDeferred<Unit>? = null
+    private val firestoreManager: FirestoreInstanceManager =
+        overrides.firestoreManager
+            ?: DefaultFirestoreInstanceManager(
+                firestoreProvider = {
+                    FirebaseFirestore.getInstance(appContext.getString(R.string.firestore_database_id))
+                },
+            )
 
-    private sealed interface FirestoreCleanupClaim {
-        data object NothingToClear : FirestoreCleanupClaim
-
-        data class AwaitInFlight(
-            val deferred: CompletableDeferred<Unit>,
-        ) : FirestoreCleanupClaim
-
-        data class Acquired(
-            val instance: FirebaseFirestore,
-            val completion: CompletableDeferred<Unit>,
-        ) : FirestoreCleanupClaim
-    }
-
-    private fun acquireFirestore(): FirebaseFirestore =
-        overrides.firestoreProvider?.invoke()
-            ?: FirebaseFirestore.getInstance(appContext.getString(R.string.firestore_database_id))
-
-    internal fun getOrCreateFirestore(): FirebaseFirestore =
-        synchronized(firestoreLock) {
-            check(firestoreCleanupInFlight == null) {
-                "Firestore persistence cleanup is in progress; refusing to acquire a terminating instance."
-            }
-            firestoreInstance ?: acquireFirestore().also { firestoreInstance = it }
-        }
-
-    private fun claimFirestoreCleanup(): FirestoreCleanupClaim =
-        synchronized(firestoreLock) {
-            val activeCleanup = firestoreCleanupInFlight
-            if (activeCleanup != null) {
-                FirestoreCleanupClaim.AwaitInFlight(activeCleanup)
-            } else {
-                val existing = firestoreInstance
-                if (existing == null) {
-                    FirestoreCleanupClaim.NothingToClear
-                } else {
-                    firestoreInstance = null
-                    val deferred = CompletableDeferred<Unit>()
-                    firestoreCleanupInFlight = deferred
-                    FirestoreCleanupClaim.Acquired(existing, deferred)
-                }
-            }
-        }
-
-    private suspend fun terminateAndClear(instance: FirebaseFirestore) {
-        val customTerminate = overrides.terminateAndClearFirestore
-        if (customTerminate != null) {
-            customTerminate(instance)
-        } else {
-            instance.terminate().await()
-            instance.clearPersistence().await()
-        }
-    }
+    internal fun getOrCreateFirestore(): FirebaseFirestore = firestoreManager.getOrCreate()
 
     /**
      * Terminates the active Firestore instance and wipes its persistent SQLite local cache so
      * signed-out user data and pending writes are never left on disk across accounts.
      */
-    suspend fun clearFirestorePersistence() {
-        overrides.clearFirestorePersistence?.let { customClear ->
-            withContext(NonCancellable) { customClear() }
-            return
-        }
-        while (true) {
-            when (val claim = claimFirestoreCleanup()) {
-                FirestoreCleanupClaim.NothingToClear -> {
-                    return
-                }
-
-                is FirestoreCleanupClaim.AwaitInFlight -> {
-                    claim.deferred.await()
-                }
-
-                is FirestoreCleanupClaim.Acquired -> {
-                    withContext(NonCancellable) {
-                        try {
-                            terminateAndClear(claim.instance)
-                        } finally {
-                            synchronized(firestoreLock) {
-                                firestoreCleanupInFlight = null
-                            }
-                            claim.completion.complete(Unit)
-                        }
-                    }
-                    return
-                }
-            }
-        }
-    }
+    internal suspend fun clearFirestorePersistence() = firestoreManager.clearPersistence()
 
     val buildMonthFeedUseCase: BuildMonthFeedUseCase = BuildMonthFeedUseCase()
     val evaluateReflectionStatusUseCase: EvaluateReflectionStatusUseCase = EvaluateReflectionStatusUseCase()
@@ -434,9 +353,7 @@ internal data class SeshatContainerOverrides(
     val taskRepositoryFactory: ((String) -> TaskRepository)? = null,
     val rolloverDraftRepositoryFactory: ((String) -> RolloverDraftRepository)? = null,
     val quickCaptureDraftRepositoryFactory: ((String) -> QuickCaptureDraftRepository)? = null,
-    val clearFirestorePersistence: (suspend () -> Unit)? = null,
-    val firestoreProvider: (() -> FirebaseFirestore)? = null,
-    val terminateAndClearFirestore: (suspend (FirebaseFirestore) -> Unit)? = null,
+    val firestoreManager: FirestoreInstanceManager? = null,
     val widgetSurface: ReflectionWidgetSurface? = null,
     val widgetWorkScheduler: ReflectionWidgetWorkScheduler? = null,
     val additionalReflectionStatusObservers: List<ReflectionStatusObserver> = emptyList(),
