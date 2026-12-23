@@ -336,6 +336,54 @@ class AuthSessionCoordinatorTest {
         }
 
     @Test
+    fun `deleteAccount atomically updates state before releasing in-flight guard for immediate retry`() =
+        runTest {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val authFlow = MutableStateFlow<UserAccount?>(alice)
+            val firstGate = CompletableDeferred<AccountDeletionOutcome>()
+            val secondGate = CompletableDeferred<AccountDeletionOutcome>()
+            var callCount = 0
+
+            val coordinator =
+                createCoordinator(
+                    authFlow = authFlow,
+                    authController =
+                        fakeAuthController(
+                            onDeleteAccount = {
+                                if (++callCount == 1) firstGate.await() else secondGate.await()
+                            },
+                        ),
+                    dispatcher = dispatcher,
+                )
+
+            coordinator.deleteAccount(activity = activity, userId = alice.uid)
+            runCurrent()
+            assertTrue(coordinator.accountDeletionState.value.isDeleting)
+
+            // Re-entrant call while first is in flight is ignored
+            coordinator.deleteAccount(activity = activity, userId = alice.uid)
+            runCurrent()
+            assertEquals(1, callCount)
+
+            // First fails -> error state is published and retry can immediately enter isDeleting
+            firstGate.complete(AccountDeletionOutcome.FAILED)
+            advanceUntilIdle()
+            assertEquals(
+                AccountDeletionUiState(error = AccountDeletionError.GENERIC),
+                coordinator.accountDeletionState.value,
+            )
+
+            coordinator.deleteAccount(activity = activity, userId = alice.uid)
+            runCurrent()
+            assertEquals(2, callCount)
+            assertTrue(coordinator.accountDeletionState.value.isDeleting)
+
+            secondGate.complete(AccountDeletionOutcome.CANCELLED)
+            advanceUntilIdle()
+            assertEquals(AccountDeletionUiState(), coordinator.accountDeletionState.value)
+        }
+
+    @Test
     fun `onSessionCleared resets deletion state and prevents stale completion from clobbering next session`() =
         runTest {
             val dispatcher = StandardTestDispatcher(testScheduler)

@@ -105,24 +105,25 @@ class AuthSessionCoordinator internal constructor(
                 activeSessionGeneration to CoroutineScope(activeSessionJob + dispatcher)
             }
         scope.launch {
-            val outcome =
-                try {
+            var outcome: AccountDeletionOutcome? = null
+            try {
+                outcome =
                     authController.deleteAccount(
                         activity = activity,
                         taskRepository = taskRepositoryForUser(userId),
                         isOffline = connectivityRepository::isCurrentlyOffline,
                         onAccountDeleted = ::markAccountDeleted,
                     )
-                } finally {
-                    synchronized(lock) {
-                        if (activeSessionGeneration == generation && authSessionRepository.currentAccount() != null) {
+            } finally {
+                synchronized(lock) {
+                    if (activeSessionGeneration == generation) {
+                        outcome?.let { resolved ->
+                            _accountDeletionState.value = resolved.toUiState()
+                        }
+                        if (authSessionRepository.currentAccount() != null) {
                             isAuthActionInFlight = false
                         }
                     }
-                }
-            synchronized(lock) {
-                if (activeSessionGeneration == generation) {
-                    _accountDeletionState.value = outcome.toUiState()
                 }
             }
         }

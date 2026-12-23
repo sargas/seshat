@@ -4,6 +4,9 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -195,12 +198,26 @@ class MainActivityRobolectricTest {
         val cleanupGate = CompletableDeferred<Unit>()
         val handledIds = mutableListOf<Long>()
         var authObserveCount = 0
+        var pendingLaunchRequest by mutableStateOf<AppLaunchRequest?>(null)
+        val nov = YearMonth.of(2026, 11)
         val container =
             createTestContainer(
                 app = app,
                 authController = fakeAuthController(),
                 prefsFlow = flowOf(DisplayPreferences(themePreference = ThemePreference.LIGHT, dynamicColor = false)),
                 authFlow = authFlow,
+                clockProvider = FakeClockProvider(today = LocalDate.of(2026, 11, 15)),
+                initialTasks =
+                    listOf(
+                        Task(
+                            id = "nov-1",
+                            title = "Prior day task",
+                            status = TaskStatus.OPEN,
+                            loggedDate = LocalDate.of(2026, 11, 12),
+                            activeMonth = nov,
+                            createdAt = Instant.ofEpochMilli(100L),
+                        ),
+                    ),
                 onObserveAuth = { authObserveCount++ },
                 onClearPersistence = { cleanupGate.await() },
             )
@@ -211,8 +228,13 @@ class MainActivityRobolectricTest {
                     SeshatAuthenticatedRoot(
                         activity = composeTestRule.activity,
                         container = container,
-                        launchRequest = AppLaunchRequest(id = 7L, target = AppLaunchTarget.REFLECTION),
-                        onConsumeLaunchRequest = { handledIds += it },
+                        launchRequest = pendingLaunchRequest,
+                        onConsumeLaunchRequest = { handledId ->
+                            handledIds += handledId
+                            if (pendingLaunchRequest?.id == handledId) {
+                                pendingLaunchRequest = null
+                            }
+                        },
                     )
                 }
             }
@@ -220,12 +242,12 @@ class MainActivityRobolectricTest {
             composeTestRule.onNodeWithTag("feed_screen").assertIsDisplayed()
             assertEquals("alice_uid_123", container.activeSessionUserId)
             assertEquals(1, authObserveCount)
-            handledIds.clear()
 
-            // Sign out and pause inside async Firestore persistence cleanup
+            // Sign out and pause inside async Firestore persistence cleanup; deliver a fresh reflection tap
             composeTestRule.mainClock.autoAdvance = false
             composeTestRule.runOnUiThread {
                 authFlow.value = null
+                pendingLaunchRequest = AppLaunchRequest(id = 8L, target = AppLaunchTarget.REFLECTION)
             }
             composeTestRule.mainClock.advanceTimeBy(100L)
             composeTestRule.onNodeWithTag("auth_checking_screen").assertIsDisplayed()
@@ -240,12 +262,13 @@ class MainActivityRobolectricTest {
             assertEquals(null, container.activeSessionUserId)
             assertEquals(emptyList<Long>(), handledIds)
 
-            // Once cleanup finishes, signed-in session mounts safely
+            // Once cleanup finishes, signed-in session mounts and routes the preserved reflection request
             cleanupGate.complete(Unit)
             composeTestRule.mainClock.autoAdvance = true
             composeTestRule.waitForIdle()
-            composeTestRule.onNodeWithTag("feed_screen").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("reflection_screen").assertIsDisplayed()
             assertEquals("alice_uid_123", container.activeSessionUserId)
+            assertEquals(listOf(8L), handledIds)
             assertEquals(1, authObserveCount)
         } finally {
             cleanupGate.complete(Unit)
@@ -260,6 +283,10 @@ class MainActivityRobolectricTest {
         val autoSignInGate = CompletableDeferred<Unit>()
         val handledIds = mutableListOf<Long>()
         var authObserveCount = 0
+        var pendingLaunchRequest by mutableStateOf<AppLaunchRequest?>(
+            AppLaunchRequest(id = 42L, target = AppLaunchTarget.REFLECTION),
+        )
+        val nov = YearMonth.of(2026, 11)
         val container =
             createTestContainer(
                 app = app,
@@ -273,6 +300,18 @@ class MainActivityRobolectricTest {
                     ),
                 prefsFlow = flowOf(DisplayPreferences(themePreference = ThemePreference.LIGHT, dynamicColor = false)),
                 authFlow = authFlow,
+                clockProvider = FakeClockProvider(today = LocalDate.of(2026, 11, 15)),
+                initialTasks =
+                    listOf(
+                        Task(
+                            id = "nov-1",
+                            title = "Prior day task",
+                            status = TaskStatus.OPEN,
+                            loggedDate = LocalDate.of(2026, 11, 12),
+                            activeMonth = nov,
+                            createdAt = Instant.ofEpochMilli(100L),
+                        ),
+                    ),
                 onObserveAuth = { authObserveCount++ },
             )
 
@@ -283,8 +322,13 @@ class MainActivityRobolectricTest {
                     SeshatAuthenticatedRoot(
                         activity = composeTestRule.activity,
                         container = container,
-                        launchRequest = AppLaunchRequest(id = 42L, target = AppLaunchTarget.REFLECTION),
-                        onConsumeLaunchRequest = { handledIds += it },
+                        launchRequest = pendingLaunchRequest,
+                        onConsumeLaunchRequest = { handledId ->
+                            handledIds += handledId
+                            if (pendingLaunchRequest?.id == handledId) {
+                                pendingLaunchRequest = null
+                            }
+                        },
                     )
                 }
             }
@@ -296,7 +340,7 @@ class MainActivityRobolectricTest {
             composeTestRule.mainClock.autoAdvance = true
             composeTestRule.waitForIdle()
 
-            composeTestRule.onNodeWithTag("feed_screen").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("reflection_screen").assertIsDisplayed()
             assertEquals("alice_uid_123", container.activeSessionUserId)
             assertEquals(listOf(42L), handledIds)
             assertEquals(1, authObserveCount)
@@ -453,6 +497,8 @@ class MainActivityRobolectricTest {
         authController: GoogleCredentialAuthController,
         prefsFlow: Flow<DisplayPreferences>,
         authFlow: MutableStateFlow<UserAccount?>,
+        clockProvider: FakeClockProvider = FakeClockProvider(today = LocalDate.of(2026, 11, 15)),
+        initialTasks: List<Task> = emptyList(),
         onObserveAuth: () -> Unit = {},
         onClearPersistence: suspend () -> Unit = {},
     ): SeshatContainer =
@@ -460,6 +506,7 @@ class MainActivityRobolectricTest {
             context = app,
             overrides =
                 SeshatContainerOverrides(
+                    clockProvider = clockProvider,
                     authController = authController,
                     preferencesRepository =
                         object : JournalPreferencesRepository {
@@ -482,7 +529,12 @@ class MainActivityRobolectricTest {
 
                             override fun isCurrentlyOffline(): Boolean = false
                         },
-                    taskRepositoryFactory = { FakeTaskRepository(YearMonth.of(2026, 11)) },
+                    taskRepositoryFactory = {
+                        FakeTaskRepository(
+                            initialMonth = YearMonth.of(2026, 11),
+                            initialTasks = initialTasks,
+                        )
+                    },
                     rolloverDraftRepositoryFactory = { FakeRolloverDraftRepository() },
                     quickCaptureDraftRepositoryFactory = { FakeQuickCaptureDraftRepository() },
                     firestoreManager =
