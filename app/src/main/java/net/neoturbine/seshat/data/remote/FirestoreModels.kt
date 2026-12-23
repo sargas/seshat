@@ -115,10 +115,8 @@ internal fun requireValidFirestoreDocumentId(id: String) {
  * Never includes `@DocumentId` `"id"`, strips all `null` optional keys, and uses server timestamps.
  */
 fun Task.toFirestoreCreateMap(): Map<String, Any> {
-    requireValidFirestoreDocumentId(id)
     require(status != TaskStatus.MIGRATED) { "Cannot create a task directly in MIGRATED status" }
 
-    originTaskId?.let(::requireValidFirestoreDocumentId)
     val resolvedAtEpochMillis = resolvedAt?.toFirestoreEpochMillis("resolvedAt")
     val clientCreatedAtEpochMillis = createdAt.toFirestoreEpochMillis("createdAt")
 
@@ -151,7 +149,6 @@ fun buildFirestoreTaskUpdateMap(
     existing: Task,
     updated: Task,
 ): Map<String, Any>? {
-    requireValidFirestoreDocumentId(existing.id)
     require(updated.id == existing.id) { "Updated task ID must match the existing task ID" }
     require(existing.status != TaskStatus.MIGRATED) {
         "Cannot update a terminal MIGRATED task"
@@ -223,7 +220,6 @@ fun buildJournalMetaUpdateMap(
     }
 
 fun buildRolloverCloseUpdateMap(closingTask: Task): Map<String, Any> {
-    requireValidFirestoreDocumentId(closingTask.id)
     val map =
         mutableMapOf<String, Any>(
             "status" to closingTask.status.name,
