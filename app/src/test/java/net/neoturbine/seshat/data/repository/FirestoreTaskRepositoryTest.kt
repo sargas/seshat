@@ -929,7 +929,10 @@ class FirestoreTaskRepositoryTest {
             val reportedErrors = mutableListOf<Throwable>()
             val permissionDenied =
                 FirebaseFirestoreException("denied", FirebaseFirestoreException.Code.PERMISSION_DENIED)
-            Mockito.`when`(taskDocument.set(Mockito.anyMap<String, Any>())).thenReturn(Tasks.forException(permissionDenied))
+            Mockito
+                .`when`(
+                    taskDocument.set(Mockito.anyMap<String, Any>()),
+                ).thenReturn(Tasks.forException(permissionDenied))
 
             val thrown =
                 runCatching {
@@ -975,13 +978,16 @@ class FirestoreTaskRepositoryTest {
         }
 
     @Test
-    fun `createTask reports diagnostic error once on offline async fatal failure and zero times on online transient UNAVAILABLE`() =
+    fun `createTask reports once on offline async fatal failure and zero times on online UNAVAILABLE`() =
         runTest {
             val offlineFatalErrors = mutableListOf<Throwable>()
             val offlineReportedErrors = mutableListOf<Throwable>()
             val permissionDenied =
                 FirebaseFirestoreException("denied", FirebaseFirestoreException.Code.PERMISSION_DENIED)
-            Mockito.`when`(taskDocument.set(Mockito.anyMap<String, Any>())).thenReturn(Tasks.forException(permissionDenied))
+            Mockito
+                .`when`(
+                    taskDocument.set(Mockito.anyMap<String, Any>()),
+                ).thenReturn(Tasks.forException(permissionDenied))
 
             repository(
                 onFatalWriteError = { offlineFatalErrors += it },

@@ -125,9 +125,7 @@ class FirestoreTaskRepository(
             it.status == TaskStatus.OPEN && it.activeMonth.isBefore(beforeMonth)
         }
 
-    private fun <T> observeUserStream(
-        createStream: (uid: String) -> Pair<String, Flow<T>>,
-    ): Flow<T> =
+    private fun <T> observeUserStream(createStream: (uid: String) -> Pair<String, Flow<T>>): Flow<T> =
         flow {
             val uid = requireUserId()
             val (path, upstream) = createStream(uid)

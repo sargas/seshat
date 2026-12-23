@@ -124,7 +124,7 @@ class FirestoreWritePolicyTest {
     }
 
     @Test
-    fun `commitFirestoreWrite invokes onFatalWriteError and rethrows without duplicate logging on online fatal failure`() =
+    fun `commitFirestoreWrite crashes and rethrows without logging on online fatal failure`() =
         runTest {
             val fatalErrors = mutableListOf<Throwable>()
             val reported = mutableListOf<Throwable>()
