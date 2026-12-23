@@ -32,7 +32,6 @@ import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import net.neoturbine.seshat.BuildConfig
-import net.neoturbine.seshat.R
 import net.neoturbine.seshat.data.repository.SilentSignInSuppressionStore
 import net.neoturbine.seshat.domain.port.DiagnosticReporter
 import net.neoturbine.seshat.domain.port.TaskRepository
@@ -44,14 +43,24 @@ import net.neoturbine.seshat.domain.port.TaskRepository
  */
 open class GoogleCredentialAuthController(
     private val diagnosticReporter: DiagnosticReporter = DiagnosticReporter.NoOp,
+    private val suppressionStore: SilentSignInSuppressionStore = NoOpSilentSignInSuppressionStore,
 ) {
+    private sealed interface InteractiveCredentialResult {
+        data class Success(
+            val credential: AuthCredential,
+        ) : InteractiveCredentialResult
+
+        data object MissingConfig : InteractiveCredentialResult
+
+        data object Cancelled : InteractiveCredentialResult
+
+        data object Failed : InteractiveCredentialResult
+    }
+
     /**
      * Silent auto sign-in on startup for returning users who already authorized this app.
      */
-    open suspend fun attemptAutoSignIn(
-        context: Context,
-        suppressionStore: SilentSignInSuppressionStore,
-    ): Boolean {
+    open suspend fun attemptAutoSignIn(context: Context): Boolean {
         if (Firebase.auth.currentUser != null) return true
         if (suppressionStore.isSilentSignInSuppressed()) return false
         val clientId = resolveWebClientId(context) ?: return false
@@ -82,59 +91,42 @@ open class GoogleCredentialAuthController(
     /**
      * Interactive "Continue with Google" flow triggered by an explicit user tap.
      */
-    open suspend fun signInInteractively(
-        activity: Activity,
-        suppressionStore: SilentSignInSuppressionStore,
-        onSuccess: () -> Unit,
-        onCancelled: () -> Unit,
-        onError: (String) -> Unit,
-    ) {
-        val clientId = resolveWebClientId(activity)
-        if (clientId == null) {
-            onError(activity.getString(R.string.auth_error_missing_config))
-            return
-        }
-
-        val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
-
-        try {
-            val authCredential = fetchGoogleAuthCredential(activity, signInOption)
-            if (authCredential != null) {
-                Firebase.auth.signInWithCredential(authCredential).await()
-                suppressionStore.setSilentSignInSuppressed(false)
-                onSuccess()
-            } else {
-                onError(activity.getString(R.string.auth_error_generic))
+    open suspend fun signInInteractively(activity: Activity): SignInOutcome =
+        when (val result = fetchInteractiveGoogleCredential(activity, actionLabel = "sign-in")) {
+            InteractiveCredentialResult.MissingConfig -> {
+                SignInOutcome.MISSING_CONFIG
             }
-        } catch (e: GetCredentialCancellationException) {
-            logWarn("Google Sign-In flow cancelled or dismissed", e)
-            onCancelled()
-        } catch (e: NoCredentialException) {
-            logWarn("No Google credentials available on device", e)
-            onError(activity.getString(R.string.auth_error_generic))
-        } catch (e: GetCredentialException) {
-            logError("Credential Manager sign-in failed", e)
-            onError(activity.getString(R.string.auth_error_generic))
-        } catch (e: GoogleIdTokenParsingException) {
-            logError("Google ID token parsing failed", e)
-            onError(activity.getString(R.string.auth_error_generic))
-        } catch (e: FirebaseException) {
-            logError("Firebase sign-in with Google credential failed", e)
-            onError(activity.getString(R.string.auth_error_generic))
+
+            InteractiveCredentialResult.Cancelled -> {
+                SignInOutcome.CANCELLED
+            }
+
+            InteractiveCredentialResult.Failed -> {
+                SignInOutcome.FAILED
+            }
+
+            is InteractiveCredentialResult.Success -> {
+                try {
+                    Firebase.auth.signInWithCredential(result.credential).await()
+                    suppressionStore.setSilentSignInSuppressed(false)
+                    SignInOutcome.SUCCESS
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: FirebaseException) {
+                    logError("Firebase sign-in with Google credential failed", e)
+                    SignInOutcome.FAILED
+                }
+            }
         }
-    }
 
     /**
      * Clears Credential Manager state and signs out of Firebase Auth inside [NonCancellable]
      * so UI teardown cannot cancel sign-out cleanup or leave orphaned listeners.
      */
-    open suspend fun signOut(
-        context: Context,
-        suppressionStore: SilentSignInSuppressionStore,
-    ) {
+    open suspend fun signOut(context: Context) {
         val appContext = context.applicationContext
         withContext(NonCancellable) {
-            clearCredentialStateSafe(appContext, suppressionStore)
+            clearCredentialStateSafe(appContext)
             Firebase.auth.signOut()
         }
     }
@@ -151,7 +143,6 @@ open class GoogleCredentialAuthController(
         activity: Activity,
         taskRepository: TaskRepository,
         isOffline: () -> Boolean,
-        suppressionStore: SilentSignInSuppressionStore,
         onAccountDeleted: () -> Unit = {},
     ): AccountDeletionOutcome {
         if (isOffline()) return AccountDeletionOutcome.OFFLINE
@@ -169,9 +160,35 @@ open class GoogleCredentialAuthController(
             currentUser = currentUser,
             taskRepository = taskRepository,
             isOffline = isOffline,
-            suppressionStore = suppressionStore,
             onAccountDeleted = onAccountDeleted,
         )
+    }
+
+    private suspend fun fetchInteractiveGoogleCredential(
+        activity: Activity,
+        actionLabel: String,
+    ): InteractiveCredentialResult {
+        val clientId = resolveWebClientId(activity) ?: return InteractiveCredentialResult.MissingConfig
+        val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
+        return try {
+            val authCredential =
+                fetchGoogleAuthCredential(activity, signInOption) ?: return InteractiveCredentialResult.Failed
+            InteractiveCredentialResult.Success(authCredential)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: GetCredentialCancellationException) {
+            logWarn("Google $actionLabel cancelled or dismissed", e)
+            InteractiveCredentialResult.Cancelled
+        } catch (e: NoCredentialException) {
+            logWarn("No Google credentials available for $actionLabel", e)
+            InteractiveCredentialResult.Failed
+        } catch (e: GetCredentialException) {
+            logError("Credential Manager $actionLabel failed", e)
+            InteractiveCredentialResult.Failed
+        } catch (e: GoogleIdTokenParsingException) {
+            logError("Google ID token parsing failed during $actionLabel", e)
+            InteractiveCredentialResult.Failed
+        }
     }
 
     private suspend fun fetchGoogleAuthCredential(
@@ -194,36 +211,32 @@ open class GoogleCredentialAuthController(
     private suspend fun reauthenticateInteractively(
         activity: Activity,
         currentUser: FirebaseUser,
-    ): AccountDeletionOutcome {
-        val clientId = resolveWebClientId(activity) ?: return AccountDeletionOutcome.FAILED
-        val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
+    ): AccountDeletionOutcome =
+        when (val result = fetchInteractiveGoogleCredential(activity, actionLabel = "re-authentication")) {
+            InteractiveCredentialResult.Cancelled -> {
+                AccountDeletionOutcome.CANCELLED
+            }
 
-        return try {
-            val authCredential =
-                fetchGoogleAuthCredential(activity, signInOption) ?: return AccountDeletionOutcome.FAILED
-            currentUser.reauthenticate(authCredential).await()
-            AccountDeletionOutcome.SUCCESS
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: GetCredentialCancellationException) {
-            logWarn("Google re-authentication cancelled or dismissed", e)
-            AccountDeletionOutcome.CANCELLED
-        } catch (e: FirebaseAuthException) {
-            mapReauthFirebaseError(e)
-        } catch (e: NoCredentialException) {
-            logWarn("No Google credentials available for re-authentication", e)
-            AccountDeletionOutcome.FAILED
-        } catch (e: GetCredentialException) {
-            logError("Credential Manager re-authentication failed", e)
-            AccountDeletionOutcome.FAILED
-        } catch (e: GoogleIdTokenParsingException) {
-            logError("Google ID token parsing failed during re-authentication", e)
-            AccountDeletionOutcome.FAILED
-        } catch (e: FirebaseException) {
-            logError("Firebase re-authentication failed", e)
-            AccountDeletionOutcome.FAILED
+            InteractiveCredentialResult.MissingConfig,
+            InteractiveCredentialResult.Failed,
+            -> {
+                AccountDeletionOutcome.FAILED
+            }
+
+            is InteractiveCredentialResult.Success -> {
+                try {
+                    currentUser.reauthenticate(result.credential).await()
+                    AccountDeletionOutcome.SUCCESS
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: FirebaseAuthException) {
+                    mapReauthFirebaseError(e)
+                } catch (e: FirebaseException) {
+                    logError("Firebase re-authentication failed", e)
+                    AccountDeletionOutcome.FAILED
+                }
+            }
         }
-    }
 
     private fun mapReauthFirebaseError(error: FirebaseAuthException): AccountDeletionOutcome {
         if (error.errorCode == ERROR_USER_MISMATCH) {
@@ -239,7 +252,6 @@ open class GoogleCredentialAuthController(
         currentUser: FirebaseUser,
         taskRepository: TaskRepository,
         isOffline: () -> Boolean,
-        suppressionStore: SilentSignInSuppressionStore,
         onAccountDeleted: () -> Unit,
     ): AccountDeletionOutcome =
         withContext(NonCancellable) {
@@ -248,7 +260,7 @@ open class GoogleCredentialAuthController(
                 taskRepository.deleteAllUserData()
                 currentUser.delete().await()
                 onAccountDeleted()
-                clearCredentialStateSafe(appContext, suppressionStore)
+                clearCredentialStateSafe(appContext)
                 AccountDeletionOutcome.SUCCESS
             } catch (e: TimeoutCancellationException) {
                 logError("Account deletion timed out", e)
@@ -264,10 +276,7 @@ open class GoogleCredentialAuthController(
             }
         }
 
-    private suspend fun clearCredentialStateSafe(
-        context: Context,
-        suppressionStore: SilentSignInSuppressionStore,
-    ) {
+    private suspend fun clearCredentialStateSafe(context: Context) {
         try {
             val credentialManager = CredentialManager.create(context)
             credentialManager.clearCredentialState(ClearCredentialStateRequest())
@@ -339,10 +348,23 @@ open class GoogleCredentialAuthController(
     }
 }
 
+enum class SignInOutcome {
+    SUCCESS,
+    CANCELLED,
+    MISSING_CONFIG,
+    FAILED,
+}
+
 enum class AccountDeletionOutcome {
     SUCCESS,
     CANCELLED,
     OFFLINE,
     WRONG_ACCOUNT,
     FAILED,
+}
+
+private object NoOpSilentSignInSuppressionStore : SilentSignInSuppressionStore {
+    override suspend fun isSilentSignInSuppressed(): Boolean = false
+
+    override suspend fun setSilentSignInSuppressed(suppressed: Boolean) = Unit
 }

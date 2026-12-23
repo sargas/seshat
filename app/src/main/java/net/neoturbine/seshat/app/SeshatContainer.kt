@@ -85,9 +85,6 @@ class SeshatContainer internal constructor(
     val clockProvider: ClockProvider = overrides.clockProvider ?: SystemClockProvider()
     val diagnosticReporter: DiagnosticReporter =
         overrides.diagnosticReporter ?: CrashlyticsDiagnosticReporter(context = appContext)
-    val authController: GoogleCredentialAuthController =
-        overrides.authController ?: GoogleCredentialAuthController(diagnosticReporter = diagnosticReporter)
-
     private val dataStorePreferencesRepository: DataStorePreferencesRepository by lazy {
         DataStorePreferencesRepository(context = appContext)
     }
@@ -95,8 +92,16 @@ class SeshatContainer internal constructor(
     val preferencesRepository: JournalPreferencesRepository
         get() = overrides.preferencesRepository ?: dataStorePreferencesRepository
 
-    val silentSignInSuppressionStore: SilentSignInSuppressionStore
+    private val silentSignInSuppressionStore: SilentSignInSuppressionStore
         get() = overrides.silentSignInSuppressionStore ?: dataStorePreferencesRepository
+
+    val authController: GoogleCredentialAuthController by lazy {
+        overrides.authController
+            ?: GoogleCredentialAuthController(
+                diagnosticReporter = diagnosticReporter,
+                suppressionStore = silentSignInSuppressionStore,
+            )
+    }
 
     val authSessionRepository: AuthSessionRepository by lazy {
         overrides.authSessionRepository ?: FirebaseAuthSessionRepository()

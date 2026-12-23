@@ -21,7 +21,7 @@ import net.neoturbine.seshat.app.GoogleCredentialAuthController
 import net.neoturbine.seshat.app.SeshatApplication
 import net.neoturbine.seshat.app.SeshatContainer
 import net.neoturbine.seshat.app.SeshatContainerOverrides
-import net.neoturbine.seshat.data.repository.SilentSignInSuppressionStore
+import net.neoturbine.seshat.app.SignInOutcome
 import net.neoturbine.seshat.domain.model.AppLaunchRequest
 import net.neoturbine.seshat.domain.model.AppLaunchTarget
 import net.neoturbine.seshat.domain.model.DisplayPreferences
@@ -78,10 +78,10 @@ class MainActivityRobolectricTest {
                     autoSignInCalls++
                     autoSignInGate.await()
                 },
-                onSignInInteractively = { onSuccess, onError ->
+                onSignInInteractively = {
                     if (failInteractiveOnce) {
                         failInteractiveOnce = false
-                        onError("Could not sign in with Google. Please try again.")
+                        SignInOutcome.FAILED
                     } else {
                         authFlow.value =
                             UserAccount(
@@ -89,7 +89,7 @@ class MainActivityRobolectricTest {
                                 displayName = "Example Alice",
                                 email = "alice@example.com",
                             )
-                        onSuccess()
+                        SignInOutcome.SUCCESS
                     }
                 },
             )
@@ -246,14 +246,14 @@ class MainActivityRobolectricTest {
         val authController =
             fakeAuthController(
                 onAttemptAutoSignIn = { false },
-                onSignInInteractively = { onSuccess, _ ->
+                onSignInInteractively = {
                     authFlow.value =
                         UserAccount(
                             uid = "alice_uid_123",
                             displayName = "Example User",
                             email = "example@example.com",
                         )
-                    onSuccess()
+                    SignInOutcome.SUCCESS
                 },
             )
         val container =
@@ -401,16 +401,6 @@ class MainActivityRobolectricTest {
 
                             override suspend fun setDynamicColor(enabled: Boolean) = Unit
                         },
-                    silentSignInSuppressionStore =
-                        object : SilentSignInSuppressionStore {
-                            private var suppressed = false
-
-                            override suspend fun isSilentSignInSuppressed(): Boolean = suppressed
-
-                            override suspend fun setSilentSignInSuppressed(suppressed: Boolean) {
-                                this.suppressed = suppressed
-                            }
-                        },
                     authSessionRepository =
                         object : AuthSessionRepository {
                             override fun observeSignedInAccount(): Flow<UserAccount?> = authFlow
@@ -438,34 +428,19 @@ class MainActivityRobolectricTest {
 
     private fun fakeAuthController(
         onAttemptAutoSignIn: suspend () -> Boolean = { false },
-        onSignInInteractively: suspend (onSuccess: () -> Unit, onError: (String) -> Unit) -> Unit = { _, _ -> },
+        onSignInInteractively: suspend () -> SignInOutcome = { SignInOutcome.CANCELLED },
     ): GoogleCredentialAuthController =
         object : GoogleCredentialAuthController() {
-            override suspend fun attemptAutoSignIn(
-                context: Context,
-                suppressionStore: SilentSignInSuppressionStore,
-            ): Boolean = onAttemptAutoSignIn()
+            override suspend fun attemptAutoSignIn(context: Context): Boolean = onAttemptAutoSignIn()
 
-            override suspend fun signInInteractively(
-                activity: Activity,
-                suppressionStore: SilentSignInSuppressionStore,
-                onSuccess: () -> Unit,
-                onCancelled: () -> Unit,
-                onError: (String) -> Unit,
-            ) {
-                onSignInInteractively(onSuccess, onError)
-            }
+            override suspend fun signInInteractively(activity: Activity): SignInOutcome = onSignInInteractively()
 
-            override suspend fun signOut(
-                context: Context,
-                suppressionStore: SilentSignInSuppressionStore,
-            ) = Unit
+            override suspend fun signOut(context: Context) = Unit
 
             override suspend fun deleteAccount(
                 activity: Activity,
                 taskRepository: TaskRepository,
                 isOffline: () -> Boolean,
-                suppressionStore: SilentSignInSuppressionStore,
                 onAccountDeleted: () -> Unit,
             ): AccountDeletionOutcome = AccountDeletionOutcome.SUCCESS
         }

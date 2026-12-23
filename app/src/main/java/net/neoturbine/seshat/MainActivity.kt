@@ -38,6 +38,7 @@ import net.neoturbine.seshat.app.AccountDeletionOutcome
 import net.neoturbine.seshat.app.AppLaunchIntentContract
 import net.neoturbine.seshat.app.SeshatApplication
 import net.neoturbine.seshat.app.SeshatContainer
+import net.neoturbine.seshat.app.SignInOutcome
 import net.neoturbine.seshat.domain.model.AppLaunchRequest
 import net.neoturbine.seshat.domain.model.AppLaunchTarget
 import net.neoturbine.seshat.domain.model.DisplayPreferences
@@ -201,10 +202,7 @@ internal fun SeshatAuthenticatedRoot(
                 isInitialAuthState = false
                 if (account == null && !hasAttemptedAutoSignIn) {
                     try {
-                        container.authController.attemptAutoSignIn(
-                            context = activity,
-                            suppressionStore = container.silentSignInSuppressionStore,
-                        )
+                        container.authController.attemptAutoSignIn(context = activity)
                     } finally {
                         hasAttemptedAutoSignIn = true
                     }
@@ -262,7 +260,16 @@ private fun SeshatUnauthenticatedRoot(
             null
         }
     var isSigningIn by remember { mutableStateOf(false) }
-    var authErrorMessage by remember { mutableStateOf<String?>(null) }
+    var signInError by remember { mutableStateOf<SignInOutcome?>(null) }
+    val authErrorMessage =
+        when (signInError) {
+            SignInOutcome.MISSING_CONFIG -> stringResource(R.string.auth_error_missing_config)
+            SignInOutcome.FAILED -> stringResource(R.string.auth_error_generic)
+            SignInOutcome.SUCCESS,
+            SignInOutcome.CANCELLED,
+            null,
+            -> null
+        }
 
     AuthScreen(
         isLoading = isSigningIn,
@@ -271,28 +278,25 @@ private fun SeshatUnauthenticatedRoot(
         onContinueWithGoogle = {
             if (!isSigningIn) {
                 isSigningIn = true
-                authErrorMessage = null
+                signInError = null
                 container.dismissAccountDeletedConfirmation()
                 coroutineScope.launch {
-                    container.authController.signInInteractively(
-                        activity = activity,
-                        suppressionStore = container.silentSignInSuppressionStore,
-                        onSuccess = {
-                            isSigningIn = false
-                            authErrorMessage = null
-                        },
-                        onCancelled = {
-                            isSigningIn = false
-                        },
-                        onError = { message ->
-                            isSigningIn = false
-                            authErrorMessage = message
-                        },
-                    )
+                    val outcome = container.authController.signInInteractively(activity = activity)
+                    isSigningIn = false
+                    signInError =
+                        when (outcome) {
+                            SignInOutcome.MISSING_CONFIG,
+                            SignInOutcome.FAILED,
+                            -> outcome
+
+                            SignInOutcome.SUCCESS,
+                            SignInOutcome.CANCELLED,
+                            -> null
+                        }
                 }
             }
         },
-        onDismissError = { authErrorMessage = null },
+        onDismissError = { signInError = null },
         onDismissStatus = container::dismissAccountDeletedConfirmation,
     )
 }
@@ -361,10 +365,7 @@ private fun launchSignOut(
     val appContext = activity.applicationContext
     userScope.sessionCoroutineScope.launch {
         try {
-            container.authController.signOut(
-                context = appContext,
-                suppressionStore = container.silentSignInSuppressionStore,
-            )
+            container.authController.signOut(context = appContext)
         } finally {
             if (container.authSessionRepository.currentAccount() != null) {
                 userScope.isSigningOut.set(false)
@@ -387,7 +388,6 @@ private fun launchAccountDeletion(
                     activity = activity,
                     taskRepository = userScope.taskRepository,
                     isOffline = container.connectivityRepository::isCurrentlyOffline,
-                    suppressionStore = container.silentSignInSuppressionStore,
                     onAccountDeleted = container::markAccountDeleted,
                 )
             } finally {
