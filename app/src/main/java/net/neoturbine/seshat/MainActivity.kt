@@ -245,7 +245,9 @@ private fun SeshatUnauthenticatedRoot(
     val authErrorMessage =
         when (signInError) {
             SignInOutcome.MISSING_CONFIG -> stringResource(R.string.auth_error_missing_config)
+
             SignInOutcome.FAILED -> stringResource(R.string.auth_error_generic)
+
             SignInOutcome.SUCCESS,
             SignInOutcome.CANCELLED,
             null,

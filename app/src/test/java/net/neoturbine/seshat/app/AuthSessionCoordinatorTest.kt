@@ -36,7 +36,7 @@ class AuthSessionCoordinatorTest {
     private val activity = mock(Activity::class.java)
 
     @Test
-    fun `collectAuthRootState observes auth session once and stays Checking on auto sign-in success until account emits`() =
+    fun `collectAuthRootState observes once and stays Checking on auto sign-in until account emits`() =
         runTest {
             val authFlow = MutableStateFlow<UserAccount?>(null)
             var observeCount = 0
@@ -151,7 +151,7 @@ class AuthSessionCoordinatorTest {
         }
 
     @Test
-    fun `collectAuthRootState transitions SignedIn directly to Checking on sign-out and never flashes Unauthenticated while cleanup suspends`() =
+    fun `collectAuthRootState transitions SignedIn to Checking on sign-out without flashing Unauthenticated`() =
         runTest {
             val authFlow = MutableStateFlow<UserAccount?>(alice)
             val cleanupGate = CompletableDeferred<Unit>()
@@ -269,7 +269,7 @@ class AuthSessionCoordinatorTest {
         }
 
     @Test
-    fun `deleteAccount maps OFFLINE WRONG_ACCOUNT FAILED CANCELLED and SUCCESS outcomes and marks confirmation on delete`() =
+    fun `deleteAccount maps all outcomes and marks confirmation on delete`() =
         runTest {
             val dispatcher = StandardTestDispatcher(testScheduler)
             val authFlow = MutableStateFlow<UserAccount?>(alice)
@@ -303,7 +303,10 @@ class AuthSessionCoordinatorTest {
 
             coordinator.deleteAccount(activity = activity, userId = alice.uid)
             advanceUntilIdle()
-            assertEquals(AccountDeletionUiState(error = AccountDeletionError.OFFLINE), coordinator.accountDeletionState.value)
+            assertEquals(
+                AccountDeletionUiState(error = AccountDeletionError.OFFLINE),
+                coordinator.accountDeletionState.value,
+            )
 
             coordinator.dismissAccountDeletionError()
             assertEquals(AccountDeletionUiState(), coordinator.accountDeletionState.value)
@@ -317,7 +320,10 @@ class AuthSessionCoordinatorTest {
 
             coordinator.deleteAccount(activity = activity, userId = alice.uid)
             advanceUntilIdle()
-            assertEquals(AccountDeletionUiState(error = AccountDeletionError.GENERIC), coordinator.accountDeletionState.value)
+            assertEquals(
+                AccountDeletionUiState(error = AccountDeletionError.GENERIC),
+                coordinator.accountDeletionState.value,
+            )
 
             coordinator.deleteAccount(activity = activity, userId = alice.uid)
             advanceUntilIdle()
@@ -330,7 +336,7 @@ class AuthSessionCoordinatorTest {
         }
 
     @Test
-    fun `onSessionCleared cancels active auth job resets deletion state and prevents stale completion from clobbering next session`() =
+    fun `onSessionCleared resets deletion state and prevents stale completion from clobbering next session`() =
         runTest {
             val dispatcher = StandardTestDispatcher(testScheduler)
             val authFlow = MutableStateFlow<UserAccount?>(alice)
@@ -381,7 +387,7 @@ class AuthSessionCoordinatorTest {
             bobWipeStarted.await()
             assertTrue(coordinator.accountDeletionState.value.isDeleting)
 
-            // Alice's stale NonCancellable wipe finishes with FAILED -> must NOT overwrite Bob's isDeleting state or guard
+            // Alice's stale NonCancellable wipe finishes with FAILED -> must not clobber Bob's state or guard
             allowAliceWipeFinish.complete(Unit)
             runCurrent()
             assertTrue(coordinator.accountDeletionState.value.isDeleting)

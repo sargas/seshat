@@ -188,7 +188,7 @@ class MainActivityRobolectricTest {
     }
 
     @Test
-    fun `re-signing in while sign-out cleanup is in flight stays on auth checking and preserves pending launch request`() {
+    fun `re-signing in during sign-out cleanup stays on auth checking and preserves launch request`() {
         val app = ApplicationProvider.getApplicationContext<SeshatApplication>()
         val alice = UserAccount(uid = "alice_uid_123", displayName = "Example User", email = "example@example.com")
         val authFlow = MutableStateFlow<UserAccount?>(alice)
