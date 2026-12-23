@@ -1,13 +1,19 @@
 package net.neoturbine.seshat.data.remote
 
+import android.os.Looper
+import com.google.android.gms.tasks.Tasks
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.test.runTest
+import net.neoturbine.seshat.domain.port.DiagnosticReporter
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import java.io.IOException
 
@@ -116,4 +122,77 @@ class FirestoreWritePolicyTest {
         assertTrue(isFatalFirestoreWriteFailure(IOException("SQLite disk I/O error")))
         assertTrue(isFatalFirestoreWriteFailure(IllegalStateException("Corrupt local cache")))
     }
+
+    @Test
+    fun `commitFirestoreWrite invokes onFatalWriteError and rethrows without duplicate logging on online fatal failure`() =
+        runTest {
+            val fatalErrors = mutableListOf<Throwable>()
+            val reported = mutableListOf<Throwable>()
+            val error = FirebaseFirestoreException("denied", FirebaseFirestoreException.Code.PERMISSION_DENIED)
+
+            val thrown =
+                runCatching {
+                    commitFirestoreWrite(
+                        task = Tasks.forException<Void>(error),
+                        isOffline = false,
+                        path = "users/alice_uid_123/tasks/task-1",
+                        isSameSignedInUser = { true },
+                        onFatalWriteError = { fatalErrors += it },
+                        diagnosticReporter = DiagnosticReporter { _, _, recorded, _ -> reported += recorded },
+                    )
+                }.exceptionOrNull()
+
+            assertSame(error, thrown)
+            assertEquals(1, fatalErrors.size)
+            assertTrue(
+                "Expected online synchronous failure to leave logging to caller, got: $reported",
+                reported.isEmpty(),
+            )
+        }
+
+    @Test
+    fun `commitFirestoreWrite logs once and invokes onFatalWriteError on offline async fatal failure`() =
+        runTest {
+            val fatalErrors = mutableListOf<Throwable>()
+            val reported = mutableListOf<Throwable>()
+            val error = FirebaseFirestoreException("denied", FirebaseFirestoreException.Code.PERMISSION_DENIED)
+
+            commitFirestoreWrite(
+                task = Tasks.forException<Void>(error),
+                isOffline = true,
+                path = "users/alice_uid_123/tasks/task-1",
+                isSameSignedInUser = { true },
+                onFatalWriteError = { fatalErrors += it },
+                diagnosticReporter = DiagnosticReporter { _, _, recorded, _ -> reported += recorded },
+            )
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+
+            assertEquals(1, fatalErrors.size)
+            assertEquals(1, reported.size)
+            assertSame(error, reported.single())
+        }
+
+    @Test
+    fun `commitFirestoreWrite ignores transient UNAVAILABLE without crashing or logging`() =
+        runTest {
+            val fatalErrors = mutableListOf<Throwable>()
+            val reported = mutableListOf<Throwable>()
+            val unavailable = FirebaseFirestoreException("offline", FirebaseFirestoreException.Code.UNAVAILABLE)
+
+            val thrown =
+                runCatching {
+                    commitFirestoreWrite(
+                        task = Tasks.forException<Void>(unavailable),
+                        isOffline = false,
+                        path = "users/alice_uid_123/tasks/task-1",
+                        isSameSignedInUser = { true },
+                        onFatalWriteError = { fatalErrors += it },
+                        diagnosticReporter = DiagnosticReporter { _, _, recorded, _ -> reported += recorded },
+                    )
+                }.exceptionOrNull()
+
+            assertSame(unavailable, thrown)
+            assertTrue(fatalErrors.isEmpty())
+            assertTrue(reported.isEmpty())
+        }
 }

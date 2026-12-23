@@ -1,5 +1,6 @@
 package net.neoturbine.seshat.data.repository
 
+import android.os.Looper
 import com.google.android.gms.tasks.TaskCompletionSource
 import com.google.android.gms.tasks.Tasks
 import com.google.firebase.Timestamp
@@ -31,6 +32,7 @@ import net.neoturbine.seshat.domain.model.RolloverCommitResult
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.port.ConnectivityRepository
+import net.neoturbine.seshat.domain.port.DiagnosticReporter
 import net.neoturbine.seshat.testutil.FakeClockProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -43,6 +45,7 @@ import org.mockito.ArgumentCaptor
 import org.mockito.Mockito
 import org.mockito.Mockito.times
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import java.time.Instant
 import java.time.LocalDate
@@ -913,11 +916,143 @@ class FirestoreTaskRepositoryTest {
             Mockito.verify(priorQuery, Mockito.never()).get(Source.CACHE)
         }
 
+    @Test
+    fun `createTask reports diagnostic error exactly once on synchronous fatal online FirebaseException`() =
+        runTest {
+            val onlineConnectivity =
+                object : ConnectivityRepository {
+                    override fun observeIsOffline(): Flow<Boolean> = flowOf(false)
+
+                    override fun isCurrentlyOffline(): Boolean = false
+                }
+            val fatalErrors = mutableListOf<Throwable>()
+            val reportedErrors = mutableListOf<Throwable>()
+            val permissionDenied =
+                FirebaseFirestoreException("denied", FirebaseFirestoreException.Code.PERMISSION_DENIED)
+            Mockito.`when`(taskDocument.set(Mockito.anyMap<String, Any>())).thenReturn(Tasks.forException(permissionDenied))
+
+            val thrown =
+                runCatching {
+                    repository(
+                        connectivityRepository = onlineConnectivity,
+                        onFatalWriteError = { fatalErrors += it },
+                        diagnosticReporter = { _, _, error, _ -> reportedErrors += error },
+                    ).createTask(task)
+                }.exceptionOrNull()
+
+            assertEquals(permissionDenied, thrown)
+            assertEquals(1, fatalErrors.size)
+            assertEquals(1, reportedErrors.size)
+        }
+
+    @Test
+    fun `createTask reports diagnostic error exactly once on synchronous fatal online IllegalStateException`() =
+        runTest {
+            val onlineConnectivity =
+                object : ConnectivityRepository {
+                    override fun observeIsOffline(): Flow<Boolean> = flowOf(false)
+
+                    override fun isCurrentlyOffline(): Boolean = false
+                }
+            val fatalErrors = mutableListOf<Throwable>()
+            val reportedErrors = mutableListOf<Throwable>()
+            val cacheFailure = IllegalStateException("cache failure")
+            Mockito.`when`(taskDocument.set(Mockito.anyMap<String, Any>())).thenReturn(Tasks.forException(cacheFailure))
+
+            val thrown =
+                runCatching {
+                    repository(
+                        connectivityRepository = onlineConnectivity,
+                        onFatalWriteError = { fatalErrors += it },
+                        diagnosticReporter = { _, _, error, _ -> reportedErrors += error },
+                    ).createTask(task)
+                }.exceptionOrNull()
+
+            assertTrue(thrown is IllegalStateException)
+            assertEquals("cache failure", thrown?.message)
+            assertEquals(1, fatalErrors.size)
+            assertEquals(1, reportedErrors.size)
+        }
+
+    @Test
+    fun `createTask reports diagnostic error once on offline async fatal failure and zero times on online transient UNAVAILABLE`() =
+        runTest {
+            val offlineFatalErrors = mutableListOf<Throwable>()
+            val offlineReportedErrors = mutableListOf<Throwable>()
+            val permissionDenied =
+                FirebaseFirestoreException("denied", FirebaseFirestoreException.Code.PERMISSION_DENIED)
+            Mockito.`when`(taskDocument.set(Mockito.anyMap<String, Any>())).thenReturn(Tasks.forException(permissionDenied))
+
+            repository(
+                onFatalWriteError = { offlineFatalErrors += it },
+                diagnosticReporter = { _, _, error, _ -> offlineReportedErrors += error },
+            ).createTask(task)
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+
+            assertEquals(1, offlineFatalErrors.size)
+            assertEquals(1, offlineReportedErrors.size)
+
+            val onlineConnectivity =
+                object : ConnectivityRepository {
+                    override fun observeIsOffline(): Flow<Boolean> = flowOf(false)
+
+                    override fun isCurrentlyOffline(): Boolean = false
+                }
+            val onlineFatalErrors = mutableListOf<Throwable>()
+            val onlineReportedErrors = mutableListOf<Throwable>()
+            val unavailable =
+                FirebaseFirestoreException("offline", FirebaseFirestoreException.Code.UNAVAILABLE)
+            Mockito.`when`(taskDocument.set(Mockito.anyMap<String, Any>())).thenReturn(Tasks.forException(unavailable))
+
+            val thrown =
+                runCatching {
+                    repository(
+                        connectivityRepository = onlineConnectivity,
+                        onFatalWriteError = { onlineFatalErrors += it },
+                        diagnosticReporter = { _, _, error, _ -> onlineReportedErrors += error },
+                    ).createTask(task)
+                }.exceptionOrNull()
+
+            assertEquals(unavailable, thrown)
+            assertTrue(onlineFatalErrors.isEmpty())
+            assertTrue(onlineReportedErrors.isEmpty())
+        }
+
+    @Test
+    fun `setLastDailyReflectionDate logs once on online NOT_FOUND when meta was known to exist`() =
+        runTest {
+            val onlineConnectivity =
+                object : ConnectivityRepository {
+                    override fun observeIsOffline(): Flow<Boolean> = flowOf(false)
+
+                    override fun isCurrentlyOffline(): Boolean = false
+                }
+            val fatalErrors = mutableListOf<Throwable>()
+            val reportedErrors = mutableListOf<Throwable>()
+            val existingMetaSnapshot = Mockito.mock(DocumentSnapshot::class.java)
+            val notFound =
+                FirebaseFirestoreException("missing meta", FirebaseFirestoreException.Code.NOT_FOUND)
+            Mockito.`when`(existingMetaSnapshot.exists()).thenReturn(true)
+            Mockito.`when`(metaDocument.get(Source.DEFAULT)).thenReturn(Tasks.forResult(existingMetaSnapshot))
+            Mockito.`when`(metaDocument.update(Mockito.anyMap<String, Any>())).thenReturn(Tasks.forException(notFound))
+            Mockito.`when`(metaDocument.set(Mockito.anyMap<String, Any>())).thenReturn(successfulWrite())
+
+            repository(
+                connectivityRepository = onlineConnectivity,
+                onFatalWriteError = { fatalErrors += it },
+                diagnosticReporter = { _, _, error, _ -> reportedErrors += error },
+            ).setLastDailyReflectionDate(LocalDate.of(2026, 11, 30))
+
+            assertEquals(1, fatalErrors.size)
+            assertEquals(1, reportedErrors.size)
+        }
+
     private fun repository(
         scopedUserId: String? = uid,
         connectivityRepository: ConnectivityRepository = offlineConnectivity,
         onFatalWriteError: (Throwable) -> Unit = {},
         deleteUserDataStepTimeoutMillis: Long = 30_000L,
+        diagnosticReporter: DiagnosticReporter = DiagnosticReporter.NoOp,
     ): FirestoreTaskRepository =
         FirestoreTaskRepository(
             db = db,
@@ -927,6 +1062,7 @@ class FirestoreTaskRepositoryTest {
             auth = auth,
             onFatalWriteError = onFatalWriteError,
             deleteUserDataStepTimeoutMillis = deleteUserDataStepTimeoutMillis,
+            diagnosticReporter = diagnosticReporter,
         )
 
     private fun successfulWrite() = Tasks.forResult<Void>(null)

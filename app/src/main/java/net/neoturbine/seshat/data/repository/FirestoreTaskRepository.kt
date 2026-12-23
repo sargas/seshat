@@ -173,6 +173,9 @@ class FirestoreTaskRepository(
                         )
                     } catch (e: FirebaseFirestoreException) {
                         if (e.code != FirebaseFirestoreException.Code.NOT_FOUND) throw e
+                        if (metaExistence == MetaExistence.EXISTS) {
+                            logFirestoreFailure(docPath, e, diagnosticReporter)
+                        }
                         if (date != null) {
                             createJournalMeta(
                                 metaRef = metaRef,

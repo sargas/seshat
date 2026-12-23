@@ -3,7 +3,6 @@ package net.neoturbine.seshat.data.remote
 import android.os.Handler
 import android.os.Looper
 import com.google.android.gms.tasks.Task
-import com.google.firebase.FirebaseException
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -114,6 +113,14 @@ internal suspend fun lookupFirestoreDocument(
     }
 }
 
+/**
+ * Commits a Firestore write [task] under Seshat's offline/online failure policy.
+ *
+ * - Offline or timed-out writes return immediately and attach an asynchronous failure listener
+ *   that logs once via [logFirestoreFailure] and triggers [onFatalWriteError] on fatal failures.
+ * - Online synchronous failures trigger [onFatalWriteError] (when fatal for the active user) and
+ *   rethrow without logging so the caller's error boundary records diagnostics exactly once.
+ */
 internal suspend fun commitFirestoreWrite(
     task: Task<*>,
     isOffline: Boolean,
@@ -135,29 +142,19 @@ internal suspend fun commitFirestoreWrite(
         return
     }
     val acked =
-        try {
+        runCatching {
             withTimeoutOrNull(ONLINE_WRITE_ACK_TIMEOUT_MS) {
                 task.await()
                 true
             } ?: false
-        } catch (e: FirebaseException) {
-            rethrowWriteFailure(
-                error = e,
-                path = path,
-                isSameSignedInUser = isSameSignedInUser,
-                onFatalWriteError = onFatalWriteError,
-                ignoreNotFound = ignoreNotFound,
-                diagnosticReporter = diagnosticReporter,
-            )
-        } catch (e: IllegalStateException) {
-            rethrowWriteFailure(
-                error = e,
-                path = path,
-                isSameSignedInUser = isSameSignedInUser,
-                onFatalWriteError = onFatalWriteError,
-                ignoreNotFound = ignoreNotFound,
-                diagnosticReporter = diagnosticReporter,
-            )
+        }.getOrElse { error ->
+            if (error is Exception &&
+                isSameSignedInUser() &&
+                isFatalFirestoreWriteFailure(error, ignoreNotFound = ignoreNotFound)
+            ) {
+                onFatalWriteError(error)
+            }
+            throw error
         }
     if (!acked) {
         attachWriteFailureListener(
@@ -169,21 +166,6 @@ internal suspend fun commitFirestoreWrite(
             diagnosticReporter = diagnosticReporter,
         )
     }
-}
-
-private fun rethrowWriteFailure(
-    error: Throwable,
-    path: String,
-    isSameSignedInUser: () -> Boolean,
-    onFatalWriteError: (Throwable) -> Unit,
-    ignoreNotFound: Boolean,
-    diagnosticReporter: DiagnosticReporter,
-): Nothing {
-    if (isSameSignedInUser() && isFatalFirestoreWriteFailure(error, ignoreNotFound = ignoreNotFound)) {
-        logFirestoreFailure(path, error, diagnosticReporter)
-        onFatalWriteError(error)
-    }
-    throw error
 }
 
 private fun attachWriteFailureListener(
