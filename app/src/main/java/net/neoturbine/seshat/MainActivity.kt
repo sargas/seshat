@@ -34,8 +34,8 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import kotlinx.coroutines.launch
-import net.neoturbine.seshat.app.AccountDeletionOutcome
 import net.neoturbine.seshat.app.AppLaunchIntentContract
+import net.neoturbine.seshat.app.AuthRootState
 import net.neoturbine.seshat.app.SeshatApplication
 import net.neoturbine.seshat.app.SeshatContainer
 import net.neoturbine.seshat.app.SignInOutcome
@@ -46,8 +46,6 @@ import net.neoturbine.seshat.domain.model.ThemePreference
 import net.neoturbine.seshat.presentation.SeshatApp
 import net.neoturbine.seshat.presentation.screens.AuthCheckingScreen
 import net.neoturbine.seshat.presentation.screens.AuthScreen
-import net.neoturbine.seshat.presentation.settings.AccountDeletionError
-import net.neoturbine.seshat.presentation.settings.AccountDeletionUiState
 import net.neoturbine.seshat.ui.theme.SeshatTheme
 
 class MainActivity : ComponentActivity() {
@@ -180,65 +178,47 @@ internal fun SeshatAuthenticatedRoot(
     launchRequest: AppLaunchRequest? = null,
     onConsumeLaunchRequest: (Long) -> Unit = {},
 ) {
-    val signedInAccount by container.authSessionRepository
-        .observeSignedInAccount()
-        .collectAsStateWithLifecycle(
-            initialValue = container.authSessionRepository.currentAccount(),
-        )
-
-    var hasAttemptedAutoSignIn by rememberSaveable { mutableStateOf(signedInAccount != null) }
-    var isCleaningSignedOutSession by remember { mutableStateOf(false) }
-    val authSessionCleanup =
-        remember(container) {
-            container.createAuthSessionCleanup { isCleaningSignedOutSession = it }
-        }
-
-    LaunchedEffect(authSessionCleanup) {
-        var isInitialAuthState = true
-        container.authSessionRepository.observeSignedInAccount().collect { account ->
-            authSessionCleanup.onAccountChanged(account?.uid)
-
-            if (isInitialAuthState) {
-                isInitialAuthState = false
-                if (account == null && !hasAttemptedAutoSignIn) {
-                    try {
-                        container.authController.attemptAutoSignIn(context = activity)
-                    } finally {
-                        hasAttemptedAutoSignIn = true
-                    }
-                } else {
-                    hasAttemptedAutoSignIn = true
-                }
-            }
-        }
+    val authCoordinator = container.authSessionCoordinator
+    var hasAttemptedAutoSignIn by rememberSaveable {
+        mutableStateOf(container.authSessionRepository.currentAccount() != null)
+    }
+    var authState by remember(container) {
+        mutableStateOf(authCoordinator.initialAuthRootState(hasAttemptedAutoSignIn))
     }
 
-    val account = signedInAccount
+    LaunchedEffect(container) {
+        authCoordinator.collectAuthRootState(
+            activity = activity,
+            hasAttemptedAutoSignIn = { hasAttemptedAutoSignIn },
+            onAutoSignInAttempted = { hasAttemptedAutoSignIn = true },
+            onStateChanged = { authState = it },
+        )
+    }
+
     var lastDiscardedLaunchRequestId by rememberSaveable { mutableLongStateOf(0L) }
     val activeLaunchRequest = launchRequest?.takeUnless { it.id == lastDiscardedLaunchRequestId }
-    val isReadySignedOut = account == null && hasAttemptedAutoSignIn && !isCleaningSignedOutSession
 
-    if (activeLaunchRequest != null && isReadySignedOut) {
+    if (activeLaunchRequest != null && authState is AuthRootState.Unauthenticated) {
         SideEffect {
             lastDiscardedLaunchRequestId = activeLaunchRequest.id
             onConsumeLaunchRequest(activeLaunchRequest.id)
         }
     }
 
-    when {
-        isCleaningSignedOutSession || (account == null && !hasAttemptedAutoSignIn) -> {
+    when (val state = authState) {
+        AuthRootState.Checking -> {
             AuthCheckingScreen()
         }
 
-        account == null -> {
+        AuthRootState.Unauthenticated -> {
             SeshatUnauthenticatedRoot(activity, container)
         }
 
-        else -> {
+        is AuthRootState.SignedIn -> {
             SeshatSignedInRoot(
                 activity = activity,
                 container = container,
-                userId = account.uid,
+                userId = state.account.uid,
                 launchRequest = activeLaunchRequest,
                 onConsumeLaunchRequest = onConsumeLaunchRequest,
             )
@@ -251,8 +231,9 @@ private fun SeshatUnauthenticatedRoot(
     activity: Activity,
     container: SeshatContainer,
 ) {
+    val authCoordinator = container.authSessionCoordinator
     val coroutineScope = rememberCoroutineScope()
-    val showAccountDeletedBanner by container.accountDeletedConfirmation.collectAsStateWithLifecycle()
+    val showAccountDeletedBanner by authCoordinator.accountDeletedConfirmation.collectAsStateWithLifecycle()
     val statusMessage =
         if (showAccountDeletedBanner) {
             stringResource(R.string.auth_account_deleted_confirmation)
@@ -279,9 +260,8 @@ private fun SeshatUnauthenticatedRoot(
             if (!isSigningIn) {
                 isSigningIn = true
                 signInError = null
-                container.dismissAccountDeletedConfirmation()
                 coroutineScope.launch {
-                    val outcome = container.authController.signInInteractively(activity = activity)
+                    val outcome = authCoordinator.signInInteractively(activity = activity)
                     isSigningIn = false
                     signInError =
                         when (outcome) {
@@ -297,7 +277,7 @@ private fun SeshatUnauthenticatedRoot(
             }
         },
         onDismissError = { signInError = null },
-        onDismissStatus = container::dismissAccountDeletedConfirmation,
+        onDismissStatus = authCoordinator::dismissAccountDeletedConfirmation,
     )
 }
 
@@ -309,15 +289,16 @@ private fun SeshatSignedInRoot(
     launchRequest: AppLaunchRequest?,
     onConsumeLaunchRequest: (Long) -> Unit,
 ) {
+    val authCoordinator = container.authSessionCoordinator
     // Keep authenticated ViewModels and Firestore listeners scoped to this user.
     key(userId) {
         val activeSession = remember(userId) { container.activeSession(userId) }
         val userScope = activeSession.scope
-        val accountDeletionState by userScope.accountDeletionState.collectAsStateWithLifecycle()
+        val accountDeletionState by authCoordinator.accountDeletionState.collectAsStateWithLifecycle()
         val sessionViewModelStoreOwner =
             remember(activeSession, activity) {
                 object :
-                    ViewModelStoreOwner by activeSession.viewModelStoreOwner,
+                    ViewModelStoreOwner by activeSession,
                     HasDefaultViewModelProviderFactory {
                     override val defaultViewModelProviderFactory: ViewModelProvider.Factory
                         get() = userScope.viewModelFactory
@@ -333,89 +314,18 @@ private fun SeshatSignedInRoot(
             SeshatApp(
                 viewModelFactory = userScope.viewModelFactory,
                 journalViewModelKey = userScope.userId,
-                onSignOut = {
-                    launchSignOut(
-                        activity = activity,
-                        container = container,
-                        userScope = userScope,
-                    )
-                },
+                onSignOut = authCoordinator::signOut,
                 accountDeletionState = accountDeletionState,
                 onDeleteAccount = {
-                    launchAccountDeletion(
+                    authCoordinator.deleteAccount(
                         activity = activity,
-                        container = container,
-                        userScope = userScope,
+                        userId = userScope.userId,
                     )
                 },
-                onDismissDeleteAccountError = userScope::dismissAccountDeletionError,
+                onDismissDeleteAccountError = authCoordinator::dismissAccountDeletionError,
                 launchRequest = launchRequest,
                 onConsumeLaunchRequest = onConsumeLaunchRequest,
             )
         }
     }
 }
-
-private fun launchSignOut(
-    activity: Activity,
-    container: SeshatContainer,
-    userScope: SeshatContainer.UserSessionScope,
-) {
-    if (!userScope.isSigningOut.compareAndSet(false, true)) return
-    val appContext = activity.applicationContext
-    userScope.sessionCoroutineScope.launch {
-        try {
-            container.authController.signOut(context = appContext)
-        } finally {
-            if (container.authSessionRepository.currentAccount() != null) {
-                userScope.isSigningOut.set(false)
-            }
-        }
-    }
-}
-
-private fun launchAccountDeletion(
-    activity: Activity,
-    container: SeshatContainer,
-    userScope: SeshatContainer.UserSessionScope,
-) {
-    if (!userScope.isSigningOut.compareAndSet(false, true)) return
-    userScope.updateAccountDeletionState(AccountDeletionUiState(isDeleting = true))
-    userScope.sessionCoroutineScope.launch {
-        val outcome =
-            try {
-                container.authController.deleteAccount(
-                    activity = activity,
-                    taskRepository = userScope.taskRepository,
-                    isOffline = container.connectivityRepository::isCurrentlyOffline,
-                    onAccountDeleted = container::markAccountDeleted,
-                )
-            } finally {
-                if (container.authSessionRepository.currentAccount() != null) {
-                    userScope.isSigningOut.set(false)
-                }
-            }
-        userScope.updateAccountDeletionState(outcome.toUiState())
-    }
-}
-
-private fun AccountDeletionOutcome.toUiState(): AccountDeletionUiState =
-    when (this) {
-        AccountDeletionOutcome.SUCCESS,
-        AccountDeletionOutcome.CANCELLED,
-        -> {
-            AccountDeletionUiState()
-        }
-
-        AccountDeletionOutcome.OFFLINE -> {
-            AccountDeletionUiState(error = AccountDeletionError.OFFLINE)
-        }
-
-        AccountDeletionOutcome.WRONG_ACCOUNT -> {
-            AccountDeletionUiState(error = AccountDeletionError.WRONG_ACCOUNT)
-        }
-
-        AccountDeletionOutcome.FAILED -> {
-            AccountDeletionUiState(error = AccountDeletionError.GENERIC)
-        }
-    }

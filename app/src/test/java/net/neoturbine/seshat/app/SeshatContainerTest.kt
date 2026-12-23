@@ -1,5 +1,6 @@
 package net.neoturbine.seshat.app
 
+import android.app.Activity
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -10,15 +11,26 @@ import androidx.test.core.app.ApplicationProvider
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import net.neoturbine.seshat.presentation.settings.AccountDeletionUiState
+import net.neoturbine.seshat.domain.model.ReflectionStatus
+import net.neoturbine.seshat.domain.model.UserAccount
+import net.neoturbine.seshat.domain.port.AuthSessionRepository
+import net.neoturbine.seshat.domain.port.ConnectivityRepository
+import net.neoturbine.seshat.domain.port.ReflectionStatusObserver
+import net.neoturbine.seshat.domain.port.TaskRepository
+import net.neoturbine.seshat.testutil.FakeQuickCaptureDraftRepository
+import net.neoturbine.seshat.testutil.FakeRolloverDraftRepository
+import net.neoturbine.seshat.testutil.FakeTaskRepository
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -27,6 +39,7 @@ import org.junit.runner.RunWith
 import org.mockito.Mockito.mock
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.time.YearMonth
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
@@ -52,16 +65,16 @@ class SeshatContainerTest {
     fun `container reuses same user session and clears stores on switch and sign out`() {
         val container = SeshatContainer(ApplicationProvider.getApplicationContext<Context>())
         val aliceSession = container.activeSession("alice_uid_123")
-        val aliceViewModel = createSpyViewModel(aliceSession.viewModelStoreOwner)
+        val aliceViewModel = createSpyViewModel(aliceSession)
 
         assertSame(aliceSession, container.activeSession("alice_uid_123"))
         assertFalse(aliceViewModel.cleared)
 
         val bobSession = container.activeSession("bob_uid_456")
-        val bobViewModel = createSpyViewModel(bobSession.viewModelStoreOwner)
+        val bobViewModel = createSpyViewModel(bobSession)
         assertTrue(aliceViewModel.cleared)
         assertFalse(bobViewModel.cleared)
-        assertNotSame(aliceSession.viewModelStoreOwner, bobSession.viewModelStoreOwner)
+        assertNotSame(aliceSession, bobSession)
 
         container.clearActiveSession()
         assertTrue(bobViewModel.cleared)
@@ -71,29 +84,144 @@ class SeshatContainerTest {
     }
 
     @Test
-    fun `session retains account deletion state across reuse and cancels scope on clear`() {
-        val container = SeshatContainer(ApplicationProvider.getApplicationContext<Context>())
-        val session = container.activeSession("alice_uid_123")
-        val scope = session.scope
+    fun `session retains account deletion state across reuse and clears coordinator state on clear`() {
+        val alice = UserAccount(uid = "alice_uid_123", displayName = "Example User", email = "example@example.com")
+        val authFlow = MutableStateFlow<UserAccount?>(alice)
+        val deleteGate = CompletableDeferred<AccountDeletionOutcome>()
+        val container =
+            SeshatContainer(
+                context = ApplicationProvider.getApplicationContext<Context>(),
+                overrides =
+                    SeshatContainerOverrides(
+                        authSessionRepository =
+                            object : AuthSessionRepository {
+                                override fun observeSignedInAccount(): Flow<UserAccount?> = authFlow
 
-        assertTrue(scope.isSigningOut.compareAndSet(false, true))
-        assertFalse(scope.isSigningOut.compareAndSet(false, true))
-        scope.updateAccountDeletionState(AccountDeletionUiState(isDeleting = true))
-        assertTrue(scope.sessionCoroutineScope.isActive)
+                                override fun currentAccount(): UserAccount? = authFlow.value
+                            },
+                        connectivityRepository =
+                            object : ConnectivityRepository {
+                                override fun observeIsOffline(): Flow<Boolean> = flowOf(false)
+
+                                override fun isCurrentlyOffline(): Boolean = false
+                            },
+                        taskRepositoryFactory = { FakeTaskRepository(YearMonth.of(2026, 11)) },
+                        authController =
+                            object : GoogleCredentialAuthController() {
+                                override suspend fun deleteAccount(
+                                    activity: Activity,
+                                    taskRepository: TaskRepository,
+                                    isOffline: () -> Boolean,
+                                    onAccountDeleted: () -> Unit,
+                                ): AccountDeletionOutcome = deleteGate.await()
+                            },
+                    ),
+            )
+        val session = container.activeSession("alice_uid_123")
+        val coordinator = container.authSessionCoordinator
+
+        coordinator.deleteAccount(activity = mock(Activity::class.java), userId = session.userId)
+        assertTrue(coordinator.accountDeletionState.value.isDeleting)
 
         val reused = container.activeSession("alice_uid_123")
-        assertTrue(reused.scope.accountDeletionState.value.isDeleting)
-        assertFalse(reused.scope.isSigningOut.compareAndSet(false, true))
+        assertSame(session, reused)
+        assertTrue(coordinator.accountDeletionState.value.isDeleting)
 
-        container.markAccountDeleted()
-        assertTrue(container.accountDeletedConfirmation.value)
+        coordinator.markAccountDeleted()
+        assertTrue(coordinator.accountDeletedConfirmation.value)
 
         container.clearActiveSession()
-        assertFalse(scope.sessionCoroutineScope.isActive)
-        assertTrue(container.accountDeletedConfirmation.value)
+        assertFalse(coordinator.accountDeletionState.value.isDeleting)
+        assertTrue(coordinator.accountDeletedConfirmation.value)
 
-        container.dismissAccountDeletedConfirmation()
-        assertFalse(container.accountDeletedConfirmation.value)
+        coordinator.dismissAccountDeletedConfirmation()
+        assertFalse(coordinator.accountDeletedConfirmation.value)
+        deleteGate.complete(AccountDeletionOutcome.CANCELLED)
+    }
+
+    @Test
+    fun `taskRepositoryForUser and cleanup work without creating an active session`() =
+        runTest {
+            val aliceRepo = FakeTaskRepository(YearMonth.of(2026, 11))
+            val rolloverDrafts = FakeRolloverDraftRepository()
+            val captureDrafts = FakeQuickCaptureDraftRepository()
+            var firestoreCleared = false
+            val authFlow = MutableStateFlow<UserAccount?>(null)
+            val container =
+                SeshatContainer(
+                    context = ApplicationProvider.getApplicationContext<Context>(),
+                    overrides =
+                        SeshatContainerOverrides(
+                            authSessionRepository =
+                                object : AuthSessionRepository {
+                                    override fun observeSignedInAccount(): Flow<UserAccount?> = authFlow
+
+                                    override fun currentAccount(): UserAccount? = authFlow.value
+                                },
+                            taskRepositoryFactory = { aliceRepo },
+                            rolloverDraftRepositoryFactory = { rolloverDrafts },
+                            quickCaptureDraftRepositoryFactory = { captureDrafts },
+                            firestoreManager =
+                                object : FirestoreInstanceManager {
+                                    override fun getOrCreate(): FirebaseFirestore =
+                                        error("Unexpected Firestore creation")
+
+                                    override suspend fun clearPersistence() {
+                                        firestoreCleared = true
+                                    }
+                                },
+                        ),
+                )
+
+            assertSame(aliceRepo, container.taskRepositoryForUser("alice_uid_123"))
+            assertNull(container.activeSessionUserId)
+
+            val cleanup = container.createAuthSessionCleanup()
+            cleanup.onAccountChanged("alice_uid_123")
+            cleanup.onAccountChanged(null)
+
+            assertTrue(firestoreCleared)
+            assertNull(container.activeSessionUserId)
+        }
+
+    @Test
+    fun `reflectionStatusObserverForUser fans out only when additional observers are configured`() {
+        val observed = mutableListOf<ReflectionStatus>()
+        val extraObserver = ReflectionStatusObserver { status -> observed += status }
+        val baseContainer =
+            SeshatContainer(
+                context = ApplicationProvider.getApplicationContext<Context>(),
+                overrides =
+                    SeshatContainerOverrides(
+                        authSessionRepository =
+                            object : AuthSessionRepository {
+                                override fun observeSignedInAccount(): Flow<UserAccount?> = flowOf(null)
+
+                                override fun currentAccount(): UserAccount? = null
+                            },
+                    ),
+            )
+        val fanOutContainer =
+            SeshatContainer(
+                context = ApplicationProvider.getApplicationContext<Context>(),
+                overrides =
+                    SeshatContainerOverrides(
+                        authSessionRepository =
+                            object : AuthSessionRepository {
+                                override fun observeSignedInAccount(): Flow<UserAccount?> = flowOf(null)
+
+                                override fun currentAccount(): UserAccount? = null
+                            },
+                        additionalReflectionStatusObservers = listOf(extraObserver),
+                    ),
+            )
+
+        val directObserver = baseContainer.reflectionStatusObserverForUser("alice_uid_123")
+        val fanOutObserver = fanOutContainer.reflectionStatusObserverForUser("alice_uid_123")
+        assertNotSame(directObserver, fanOutObserver)
+
+        fanOutObserver.onReflectionStatusChanged(ReflectionStatus.CLEAR)
+        assertEquals(listOf(ReflectionStatus.CLEAR), observed)
     }
 
     @Test

@@ -15,6 +15,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.onStart
 import net.neoturbine.seshat.app.AccountDeletionOutcome
 import net.neoturbine.seshat.app.FirestoreInstanceManager
 import net.neoturbine.seshat.app.GoogleCredentialAuthController
@@ -67,6 +68,7 @@ class MainActivityRobolectricTest {
         val clearPersistenceCalls = mutableListOf<Int>()
         val cleanupGate = CompletableDeferred<Unit>()
         var blockNextCleanup = false
+        var authObserveCount = 0
 
         val autoSignInGate = CompletableDeferred<Boolean>()
         var autoSignInCalls = 0
@@ -100,6 +102,7 @@ class MainActivityRobolectricTest {
                 authController = authController,
                 prefsFlow = prefsFlow,
                 authFlow = authFlow,
+                onObserveAuth = { authObserveCount++ },
                 onClearPersistence = {
                     if (blockNextCleanup) {
                         blockNextCleanup = false
@@ -160,7 +163,7 @@ class MainActivityRobolectricTest {
             // 5. Signing out shows AuthCheckingScreen during async cleanup, then AuthScreen without re-running auto sign-in
             composeTestRule.mainClock.autoAdvance = false
             blockNextCleanup = true
-            container.markAccountDeleted()
+            container.authSessionCoordinator.markAccountDeleted()
             composeTestRule.runOnUiThread {
                 authFlow.value = null
             }
@@ -176,6 +179,7 @@ class MainActivityRobolectricTest {
             composeTestRule.waitForIdle()
             composeTestRule.onNodeWithTag("auth_status_banner").assertDoesNotExist()
             assertEquals(1, autoSignInCalls)
+            assertEquals(1, authObserveCount)
             assertEquals(1, clearPersistenceCalls.size)
         } finally {
             autoSignInGate.complete(false)
@@ -184,17 +188,20 @@ class MainActivityRobolectricTest {
     }
 
     @Test
-    fun `re-signing in while sign-out cleanup is in flight stays on auth checking until cleanup finishes`() {
+    fun `re-signing in while sign-out cleanup is in flight stays on auth checking and preserves pending launch request`() {
         val app = ApplicationProvider.getApplicationContext<SeshatApplication>()
         val alice = UserAccount(uid = "alice_uid_123", displayName = "Example User", email = "example@example.com")
         val authFlow = MutableStateFlow<UserAccount?>(alice)
         val cleanupGate = CompletableDeferred<Unit>()
+        val handledIds = mutableListOf<Long>()
+        var authObserveCount = 0
         val container =
             createTestContainer(
                 app = app,
                 authController = fakeAuthController(),
                 prefsFlow = flowOf(DisplayPreferences(themePreference = ThemePreference.LIGHT, dynamicColor = false)),
                 authFlow = authFlow,
+                onObserveAuth = { authObserveCount++ },
                 onClearPersistence = { cleanupGate.await() },
             )
 
@@ -204,12 +211,16 @@ class MainActivityRobolectricTest {
                     SeshatAuthenticatedRoot(
                         activity = composeTestRule.activity,
                         container = container,
+                        launchRequest = AppLaunchRequest(id = 7L, target = AppLaunchTarget.REFLECTION),
+                        onConsumeLaunchRequest = { handledIds += it },
                     )
                 }
             }
             composeTestRule.waitForIdle()
             composeTestRule.onNodeWithTag("feed_screen").assertIsDisplayed()
             assertEquals("alice_uid_123", container.activeSessionUserId)
+            assertEquals(1, authObserveCount)
+            handledIds.clear()
 
             // Sign out and pause inside async Firestore persistence cleanup
             composeTestRule.mainClock.autoAdvance = false
@@ -218,6 +229,7 @@ class MainActivityRobolectricTest {
             }
             composeTestRule.mainClock.advanceTimeBy(100L)
             composeTestRule.onNodeWithTag("auth_checking_screen").assertIsDisplayed()
+            assertEquals(emptyList<Long>(), handledIds)
 
             // Account emits non-null before cleanup finishes -> must remain on AuthCheckingScreen
             composeTestRule.runOnUiThread {
@@ -226,6 +238,7 @@ class MainActivityRobolectricTest {
             composeTestRule.mainClock.advanceTimeBy(100L)
             composeTestRule.onNodeWithTag("auth_checking_screen").assertIsDisplayed()
             assertEquals(null, container.activeSessionUserId)
+            assertEquals(emptyList<Long>(), handledIds)
 
             // Once cleanup finishes, signed-in session mounts safely
             cleanupGate.complete(Unit)
@@ -233,8 +246,62 @@ class MainActivityRobolectricTest {
             composeTestRule.waitForIdle()
             composeTestRule.onNodeWithTag("feed_screen").assertIsDisplayed()
             assertEquals("alice_uid_123", container.activeSessionUserId)
+            assertEquals(1, authObserveCount)
         } finally {
             cleanupGate.complete(Unit)
+        }
+    }
+
+    @Test
+    fun `successful auto sign-in preserves pending reflection launch request without flashing auth screen`() {
+        val app = ApplicationProvider.getApplicationContext<SeshatApplication>()
+        val alice = UserAccount(uid = "alice_uid_123", displayName = "Example User", email = "example@example.com")
+        val authFlow = MutableStateFlow<UserAccount?>(null)
+        val autoSignInGate = CompletableDeferred<Unit>()
+        val handledIds = mutableListOf<Long>()
+        var authObserveCount = 0
+        val container =
+            createTestContainer(
+                app = app,
+                authController =
+                    fakeAuthController(
+                        onAttemptAutoSignIn = {
+                            autoSignInGate.await()
+                            authFlow.value = alice
+                            true
+                        },
+                    ),
+                prefsFlow = flowOf(DisplayPreferences(themePreference = ThemePreference.LIGHT, dynamicColor = false)),
+                authFlow = authFlow,
+                onObserveAuth = { authObserveCount++ },
+            )
+
+        try {
+            composeTestRule.mainClock.autoAdvance = false
+            composeTestRule.setContent {
+                SeshatTheme(darkTheme = false, dynamicColor = false) {
+                    SeshatAuthenticatedRoot(
+                        activity = composeTestRule.activity,
+                        container = container,
+                        launchRequest = AppLaunchRequest(id = 42L, target = AppLaunchTarget.REFLECTION),
+                        onConsumeLaunchRequest = { handledIds += it },
+                    )
+                }
+            }
+            composeTestRule.mainClock.advanceTimeBy(100L)
+            composeTestRule.onNodeWithTag("auth_checking_screen").assertIsDisplayed()
+            assertEquals(emptyList<Long>(), handledIds)
+
+            autoSignInGate.complete(Unit)
+            composeTestRule.mainClock.autoAdvance = true
+            composeTestRule.waitForIdle()
+
+            composeTestRule.onNodeWithTag("feed_screen").assertIsDisplayed()
+            assertEquals("alice_uid_123", container.activeSessionUserId)
+            assertEquals(listOf(42L), handledIds)
+            assertEquals(1, authObserveCount)
+        } finally {
+            autoSignInGate.complete(Unit)
         }
     }
 
@@ -386,6 +453,7 @@ class MainActivityRobolectricTest {
         authController: GoogleCredentialAuthController,
         prefsFlow: Flow<DisplayPreferences>,
         authFlow: MutableStateFlow<UserAccount?>,
+        onObserveAuth: () -> Unit = {},
         onClearPersistence: suspend () -> Unit = {},
     ): SeshatContainer =
         SeshatContainer(
@@ -403,7 +471,8 @@ class MainActivityRobolectricTest {
                         },
                     authSessionRepository =
                         object : AuthSessionRepository {
-                            override fun observeSignedInAccount(): Flow<UserAccount?> = authFlow
+                            override fun observeSignedInAccount(): Flow<UserAccount?> =
+                                authFlow.onStart { onObserveAuth() }
 
                             override fun currentAccount(): UserAccount? = authFlow.value
                         },

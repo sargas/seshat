@@ -8,12 +8,6 @@ import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.google.firebase.firestore.FirebaseFirestore
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import net.neoturbine.seshat.MainActivity
 import net.neoturbine.seshat.R
 import net.neoturbine.seshat.data.remote.CrashlyticsDiagnosticReporter
@@ -43,28 +37,27 @@ import net.neoturbine.seshat.presentation.archive.ArchiveMonthViewModel
 import net.neoturbine.seshat.presentation.archive.ArchiveViewModel
 import net.neoturbine.seshat.presentation.journal.JournalViewModel
 import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionViewModel
-import net.neoturbine.seshat.presentation.settings.AccountDeletionUiState
 import net.neoturbine.seshat.presentation.settings.SettingsViewModel
 import net.neoturbine.seshat.widget.AndroidReflectionWidgetSurface
 import net.neoturbine.seshat.widget.ReflectionWidgetCoordinator
 import net.neoturbine.seshat.widget.ReflectionWidgetSurface
 import net.neoturbine.seshat.widget.ReflectionWidgetWorkScheduler
 import net.neoturbine.seshat.widget.WorkManagerReflectionWidgetScheduler
-import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Active authenticated session pairing a per-user dependency [scope] with a dedicated
- * [ViewModelStoreOwner] so ViewModels and Firestore snapshot listeners survive configuration
+ * [ViewModelStore] so ViewModels and Firestore snapshot listeners survive configuration
  * changes for the same user while tearing down immediately on sign-out or account switch.
  */
-data class ActiveUserSession(
+class ActiveUserSession internal constructor(
     val userId: String,
     val scope: SeshatContainer.UserSessionScope,
-    val viewModelStoreOwner: ViewModelStoreOwner,
-) {
+    override val viewModelStore: ViewModelStore = ViewModelStore(),
+    private val onCleared: () -> Unit = {},
+) : ViewModelStoreOwner {
     internal fun clear() {
-        viewModelStoreOwner.viewModelStore.clear()
-        scope.clear()
+        viewModelStore.clear()
+        onCleared()
     }
 }
 
@@ -158,16 +151,20 @@ class SeshatContainer internal constructor(
         )
     }
 
-    private val _accountDeletedConfirmation = MutableStateFlow(false)
-    val accountDeletedConfirmation: StateFlow<Boolean> = _accountDeletedConfirmation.asStateFlow()
+    private val authSessionCoordinatorLazy =
+        lazy {
+            AuthSessionCoordinator(
+                appContext = appContext,
+                authSessionRepository = authSessionRepository,
+                authController = authController,
+                connectivityRepository = connectivityRepository,
+                taskRepositoryForUser = ::taskRepositoryForUser,
+                createAuthSessionCleanup = ::createAuthSessionCleanup,
+            )
+        }
 
-    fun markAccountDeleted() {
-        _accountDeletedConfirmation.value = true
-    }
-
-    fun dismissAccountDeletedConfirmation() {
-        _accountDeletedConfirmation.value = false
-    }
+    val authSessionCoordinator: AuthSessionCoordinator
+        get() = authSessionCoordinatorLazy.value
 
     private val sessionLock = Any()
     private var currentSession: ActiveUserSession? = null
@@ -179,15 +176,14 @@ class SeshatContainer internal constructor(
                 return existing
             }
             existing?.clear()
-            val store = ViewModelStore()
-            val owner =
-                object : ViewModelStoreOwner {
-                    override val viewModelStore: ViewModelStore = store
-                }
             ActiveUserSession(
                 userId = userId,
                 scope = UserSessionScope(userId),
-                viewModelStoreOwner = owner,
+                onCleared = {
+                    if (authSessionCoordinatorLazy.isInitialized()) {
+                        authSessionCoordinatorLazy.value.onSessionCleared()
+                    }
+                },
             ).also { currentSession = it }
         }
 
@@ -204,87 +200,70 @@ class SeshatContainer internal constructor(
     internal fun createAuthSessionCleanup(onCleanupStateChanged: (Boolean) -> Unit = {}): AuthSessionCleanup =
         AuthSessionCleanup(
             initialUserId = authSessionRepository.currentAccount()?.uid ?: activeSessionUserId,
-            clearRolloverDraft = { userId -> userScope(userId).rolloverDraftRepository.clearDraft() },
-            clearQuickCaptureDraft = { userId -> userScope(userId).quickCaptureDraftRepository.clearDraft() },
+            clearRolloverDraft = { userId -> createRolloverDraftRepository(userId).clearDraft() },
+            clearQuickCaptureDraft = { userId -> createQuickCaptureDraftRepository(userId).clearDraft() },
             clearActiveSession = ::clearActiveSession,
             clearFirestorePersistence = ::clearFirestorePersistence,
             onAccountTransition = { newUserId -> reflectionWidgetCoordinator.onAuthTransition(newUserId) },
             onCleanupStateChanged = onCleanupStateChanged,
         )
 
-    private fun taskRepositoryForUser(userId: String): TaskRepository =
+    private fun createTaskRepository(userId: String): TaskRepository =
+        overrides.taskRepositoryFactory?.invoke(userId)
+            ?: FirestoreTaskRepository(
+                db = getOrCreateFirestore(),
+                clockProvider = clockProvider,
+                connectivityRepository = connectivityRepository,
+                scopedUserId = userId,
+                diagnosticReporter = diagnosticReporter,
+            )
+
+    private fun createRolloverDraftRepository(userId: String): RolloverDraftRepository =
+        overrides.rolloverDraftRepositoryFactory?.invoke(userId)
+            ?: DataStoreRolloverDraftRepository(
+                context = appContext,
+                userId = userId,
+            )
+
+    private fun createQuickCaptureDraftRepository(userId: String): QuickCaptureDraftRepository =
+        overrides.quickCaptureDraftRepositoryFactory?.invoke(userId)
+            ?: DataStoreQuickCaptureDraftRepository(
+                context = appContext,
+                userId = userId,
+            )
+
+    internal fun taskRepositoryForUser(userId: String): TaskRepository =
         synchronized(sessionLock) {
             currentSession?.takeIf { it.userId == userId }?.scope?.taskRepository
-        } ?: userScope(userId).taskRepository
+        } ?: createTaskRepository(userId)
 
     internal fun reflectionStatusObserverForUser(userId: String): ReflectionStatusObserver {
-        val observers =
-            buildList {
-                add(reflectionWidgetCoordinator.observerForUser(userId))
-                addAll(overrides.additionalReflectionStatusObservers)
-            }
+        val widgetObserver = reflectionWidgetCoordinator.observerForUser(userId)
+        val additional = overrides.additionalReflectionStatusObservers
+        if (additional.isEmpty()) return widgetObserver
+        val observers = listOf(widgetObserver) + additional
         return ReflectionStatusObserver { status ->
             observers.forEach { observer -> observer.onReflectionStatusChanged(status) }
         }
     }
 
-    fun userScope(userId: String): UserSessionScope = UserSessionScope(userId)
-
     /**
      * Authenticated per-user dependency scope owned by [activeSession] so switching accounts
      * or signing out cleanly tears down old ViewModels and Firestore listeners immediately.
      */
-    inner class UserSessionScope(
+    inner class UserSessionScope internal constructor(
         val userId: String,
     ) {
-        private val sessionJob = SupervisorJob()
-
-        internal val sessionCoroutineScope: CoroutineScope by lazy {
-            CoroutineScope(sessionJob + Dispatchers.Main.immediate)
-        }
-
-        internal val isSigningOut = AtomicBoolean(false)
-
-        private val _accountDeletionState = MutableStateFlow(AccountDeletionUiState())
-        val accountDeletionState: StateFlow<AccountDeletionUiState> = _accountDeletionState.asStateFlow()
-
-        internal fun updateAccountDeletionState(state: AccountDeletionUiState) {
-            _accountDeletionState.value = state
-        }
-
-        internal fun dismissAccountDeletionError() {
-            _accountDeletionState.value = _accountDeletionState.value.copy(error = null)
-        }
-
-        internal fun clear() {
-            sessionJob.cancel()
-        }
-
         val taskRepository: TaskRepository by lazy {
-            overrides.taskRepositoryFactory?.invoke(userId)
-                ?: FirestoreTaskRepository(
-                    db = getOrCreateFirestore(),
-                    clockProvider = clockProvider,
-                    connectivityRepository = connectivityRepository,
-                    scopedUserId = userId,
-                    diagnosticReporter = diagnosticReporter,
-                )
+            createTaskRepository(userId)
         }
 
         val rolloverDraftRepository: RolloverDraftRepository by lazy {
-            overrides.rolloverDraftRepositoryFactory?.invoke(userId)
-                ?: DataStoreRolloverDraftRepository(
-                    context = appContext,
-                    userId = userId,
-                )
+            createRolloverDraftRepository(userId)
         }
 
         val quickCaptureDraftRepository: QuickCaptureDraftRepository by lazy {
-            overrides.quickCaptureDraftRepositoryFactory?.invoke(userId)
-                ?: DataStoreQuickCaptureDraftRepository(
-                    context = appContext,
-                    userId = userId,
-                )
+            createQuickCaptureDraftRepository(userId)
         }
 
         val executeMonthlyReflectionUseCase: ExecuteMonthlyReflectionUseCase by lazy {
