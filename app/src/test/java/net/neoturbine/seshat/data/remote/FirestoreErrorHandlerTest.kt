@@ -53,7 +53,7 @@ class FirestoreErrorHandlerTest {
     }
 
     @Test
-    fun `logFirestoreFailureInternal skips cancellation and transient network errors`() {
+    fun `logFirestoreFailure skips cancellation and transient network errors`() {
         val logged = mutableListOf<Pair<String, String>>()
         val reported = mutableListOf<String>()
         val logger: (String, String) -> Unit = { tag, msg -> logged += tag to msg }
@@ -62,25 +62,25 @@ class FirestoreErrorHandlerTest {
                 reported += "$category:$message"
             }
 
-        logFirestoreFailureInternal(
+        logFirestoreFailure(
             path = "users/alice_uid_123/tasks/task-1",
             error = CancellationException("scope cancelled"),
             logger = logger,
             diagnosticReporter = reporter,
         )
-        logFirestoreFailureInternal(
+        logFirestoreFailure(
             path = "users/alice_uid_123/tasks/task-1",
             error = FirebaseFirestoreException("offline", FirebaseFirestoreException.Code.UNAVAILABLE),
             logger = logger,
             diagnosticReporter = reporter,
         )
-        logFirestoreFailureInternal(
+        logFirestoreFailure(
             path = "users/alice_uid_123/tasks/task-1",
             error = FirebaseFirestoreException("timeout", FirebaseFirestoreException.Code.DEADLINE_EXCEEDED),
             logger = logger,
             diagnosticReporter = reporter,
         )
-        logFirestoreFailureInternal(
+        logFirestoreFailure(
             path = "users/alice_uid_123/tasks/task-1",
             error =
                 CancellationException(
@@ -99,7 +99,7 @@ class FirestoreErrorHandlerTest {
     }
 
     @Test
-    fun `logFirestoreFailureInternal logs fatal firestore errors with redacted path and message`() {
+    fun `logFirestoreFailure logs fatal firestore errors with redacted path and message`() {
         val logged = mutableListOf<Pair<String, String>>()
         val reported = mutableListOf<Triple<String, Throwable, Map<String, String>>>()
         val error =
@@ -108,7 +108,7 @@ class FirestoreErrorHandlerTest {
                 FirebaseFirestoreException.Code.PERMISSION_DENIED,
             )
 
-        logFirestoreFailureInternal(
+        logFirestoreFailure(
             path = "users/alice_uid_123/tasks/task-99",
             error = error,
             logger = { tag, msg -> logged += tag to msg },
@@ -134,7 +134,7 @@ class FirestoreErrorHandlerTest {
     }
 
     @Test
-    fun `logFirestoreFailureInternal unwraps firestore cause from cancellation and handles null path`() {
+    fun `logFirestoreFailure unwraps firestore cause from cancellation and handles null path`() {
         val logged = mutableListOf<Pair<String, String>>()
         val firestoreError =
             FirebaseFirestoreException(
@@ -142,7 +142,7 @@ class FirestoreErrorHandlerTest {
                 FirebaseFirestoreException.Code.INVALID_ARGUMENT,
             )
 
-        logFirestoreFailureInternal(
+        logFirestoreFailure(
             path = null,
             error = CancellationException("outer", firestoreError),
             logger = { tag, msg -> logged += tag to msg },
@@ -156,10 +156,10 @@ class FirestoreErrorHandlerTest {
     }
 
     @Test
-    fun `logFirestoreFailureInternal logs non-firestore errors with class name and redacted path`() {
+    fun `logFirestoreFailure logs non-firestore errors with class name and redacted path`() {
         val logged = mutableListOf<Pair<String, String>>()
 
-        logFirestoreFailureInternal(
+        logFirestoreFailure(
             path = "users/bob_uid_456/journal_meta/state",
             error = IllegalStateException("Corrupt cache"),
             logger = { tag, msg -> logged += tag to msg },

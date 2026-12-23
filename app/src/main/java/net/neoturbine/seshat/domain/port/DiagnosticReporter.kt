@@ -16,17 +16,6 @@ fun interface DiagnosticReporter {
         attributes: Map<String, String>,
     )
 
-    fun recordNonFatal(
-        category: String,
-        message: String,
-        error: Throwable,
-    ) = recordNonFatal(
-        category = category,
-        message = message,
-        error = error,
-        attributes = emptyMap(),
-    )
-
     companion object {
         val NoOp: DiagnosticReporter = DiagnosticReporter { _, _, _, _ -> }
     }

@@ -37,6 +37,7 @@ class CrashlyticsDiagnosticReporterTest {
             category = "widget_refresh",
             message = "Cancelled",
             error = CancellationException("scope cancelled"),
+            attributes = emptyMap(),
         )
         assertTrue("Expected ordinary CancellationException to be ignored", events.isEmpty())
 
@@ -115,6 +116,7 @@ class CrashlyticsDiagnosticReporterTest {
             category = "firestore",
             message = "Cache error",
             error = cleanError,
+            attributes = emptyMap(),
         )
 
         assertEquals(1, events.size)

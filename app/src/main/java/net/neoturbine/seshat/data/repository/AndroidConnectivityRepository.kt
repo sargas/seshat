@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.shareIn
 import net.neoturbine.seshat.domain.port.ConnectivityRepository
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Android [ConnectivityManager] adapter exposing whether the device currently lacks validated
@@ -52,20 +53,11 @@ class AndroidConnectivityRepository(
 
     private fun createOfflineCallbackFlow(manager: ConnectivityManager): Flow<Boolean> =
         callbackFlow {
-            val stateLock = Any()
-            var trackedNetwork: Network?
             val (initialNetwork, initialOffline) = readInitialConnectivity(manager)
-            synchronized(stateLock) {
-                trackedNetwork = initialNetwork
-            }
+            val trackedNetwork = AtomicReference(initialNetwork)
             trySend(initialOffline)
 
-            val callback =
-                createNetworkCallback(
-                    stateLock = stateLock,
-                    getTrackedNetwork = { trackedNetwork },
-                    setTrackedNetwork = { trackedNetwork = it },
-                )
+            val callback = createNetworkCallback(trackedNetwork)
 
             val registered =
                 try {
@@ -88,47 +80,33 @@ class AndroidConnectivityRepository(
         }
 
     private fun ProducerScope<Boolean>.createNetworkCallback(
-        stateLock: Any,
-        getTrackedNetwork: () -> Network?,
-        setTrackedNetwork: (Network?) -> Unit,
+        trackedNetwork: AtomicReference<Network?>,
     ): ConnectivityManager.NetworkCallback =
         object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
-                synchronized(stateLock) {
-                    setTrackedNetwork(network)
-                }
+                trackedNetwork.set(network)
             }
 
             override fun onCapabilitiesChanged(
                 network: Network,
                 networkCapabilities: NetworkCapabilities,
             ) {
-                synchronized(stateLock) {
-                    setTrackedNetwork(network)
-                }
+                trackedNetwork.set(network)
                 trySend(!networkCapabilities.hasValidatedInternet())
             }
 
             override fun onLost(network: Network) {
-                val shouldMarkOffline =
-                    synchronized(stateLock) {
-                        val current = getTrackedNetwork()
-                        if (current == null || current == network) {
-                            setTrackedNetwork(null)
-                            true
-                        } else {
-                            false
-                        }
+                val previous =
+                    trackedNetwork.getAndUpdate { current ->
+                        if (current == network) null else current
                     }
-                if (shouldMarkOffline) {
+                if (previous == null || previous == network) {
                     trySend(true)
                 }
             }
 
             override fun onUnavailable() {
-                synchronized(stateLock) {
-                    setTrackedNetwork(null)
-                }
+                trackedNetwork.set(null)
                 trySend(true)
             }
         }

@@ -14,6 +14,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -219,5 +220,40 @@ class AndroidConnectivityRepositoryRobolectricTest {
 
             assertFalse(repository.isCurrentlyOffline())
             assertFalse(repository.observeIsOffline().first())
+        }
+
+    @Test
+    fun `observeIsOffline marks offline when onLost receives a distinct value-equal Network instance`() =
+        runTest {
+            val context: Context = ApplicationProvider.getApplicationContext()
+            val connectivityManager =
+                context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val shadowCm = Shadows.shadowOf(connectivityManager)
+            val firstInstance: Network = ShadowNetwork.newInstance(123)
+            val equalSecondInstance: Network = ShadowNetwork.newInstance(123)
+            assertNotSame(firstInstance, equalSecondInstance)
+            assertEquals(firstInstance, equalSecondInstance)
+
+            val validatedCaps =
+                createCapabilities(
+                    NetworkCapabilities.NET_CAPABILITY_INTERNET,
+                    NetworkCapabilities.NET_CAPABILITY_VALIDATED,
+                )
+            val repository = AndroidConnectivityRepository(context)
+            val emissions = mutableListOf<Boolean>()
+            val job =
+                backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                    repository.observeIsOffline().collect { emissions.add(it) }
+                }
+
+            val callback = shadowCm.networkCallbacks.single()
+            callback.onAvailable(firstInstance)
+            callback.onCapabilitiesChanged(firstInstance, validatedCaps)
+            assertEquals(false, emissions.last())
+
+            callback.onLost(equalSecondInstance)
+            assertEquals(true, emissions.last())
+
+            job.cancel()
         }
 }

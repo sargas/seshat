@@ -20,19 +20,7 @@ fun logFirestoreFailure(
     path: String?,
     error: Throwable,
     diagnosticReporter: DiagnosticReporter = DiagnosticReporter.NoOp,
-) {
-    logFirestoreFailureInternal(
-        path = path,
-        error = error,
-        diagnosticReporter = diagnosticReporter,
-    )
-}
-
-internal fun logFirestoreFailureInternal(
-    path: String?,
-    error: Throwable,
     logger: (String, String) -> Unit = { tag, msg -> Log.e(tag, msg) },
-    diagnosticReporter: DiagnosticReporter = DiagnosticReporter.NoOp,
 ) {
     val firestoreError = findFirestoreException(error)
     if (firestoreError == null && error is CancellationException) return
