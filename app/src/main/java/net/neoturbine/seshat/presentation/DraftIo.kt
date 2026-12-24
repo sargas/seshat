@@ -32,59 +32,33 @@ internal inline fun runDraftIo(block: () -> Unit) {
 }
 
 /**
- * Serialized, debounced local draft persister shared by Quick Capture and Monthly Reflection.
- *
- * Guarantees serialized writes under [Mutex], survives ViewModel cancellation via [NonCancellable],
- * absorbs transient [IOException]s quietly through [runDraftIo], and supports optional write
- * deduplication ([deduplicateWrites]) and completion write-locking ([clear] with `lockWrites = true`).
+ * Minimal serialized, debounced writer shared by Quick Capture and Monthly Reflection drafts.
  */
-internal class DebouncedDraftSaver<T>(
+internal class DebouncedDraftWriter(
     private val scope: CoroutineScope,
-    private val readLatest: () -> T,
-    private val persist: suspend (T) -> Unit,
-    private val clearStore: suspend () -> Unit,
-    private val isEmpty: (T) -> Boolean,
-    private val emptyValue: T,
+    private val onPersistLocked: suspend () -> Unit,
     private val debounceMillis: Long = DEFAULT_DEBOUNCE_MILLIS,
-    private val deduplicateWrites: Boolean = false,
 ) {
     private val writeMutex = Mutex()
     private var pendingSaveJob: Job? = null
-    private var hasPersisted: Boolean = false
-    private var lastPersisted: T = emptyValue
-
-    @Volatile
-    private var isLocked: Boolean = false
 
     fun scheduleSave() {
-        if (isLocked) return
         cancelPending()
         pendingSaveJob =
             scope.launch {
                 delay(debounceMillis)
-                persistCurrent()
+                withWriteLock { onPersistLocked() }
             }
     }
 
     fun launchSaveNow() {
-        if (isLocked) return
         cancelPending()
-        scope.launch {
-            persistCurrent()
-        }
-    }
-
-    suspend fun saveNow() {
-        cancelPending()
-        persistCurrent()
+        scope.launch { withWriteLock { onPersistLocked() } }
     }
 
     fun flush() {
-        if (isLocked || pendingSaveJob?.isActive != true) return
-        cancelPending()
-        scope.launch {
-            persistCurrent()
-        }
+        if (pendingSaveJob?.isActive != true) return
+        launchSaveNow()
     }
 
     fun cancelPending() {
@@ -92,55 +66,14 @@ internal class DebouncedDraftSaver<T>(
         pendingSaveJob = null
     }
 
-    suspend fun clear(lockWrites: Boolean = false) {
+    suspend fun persistNow() {
         cancelPending()
+        withWriteLock { onPersistLocked() }
+    }
+
+    suspend fun withWriteLock(block: suspend () -> Unit) {
         withContext(NonCancellable) {
-            writeMutex.withLock {
-                if (lockWrites) {
-                    isLocked = true
-                }
-                runDraftIo {
-                    clearStore()
-                    lastPersisted = emptyValue
-                    hasPersisted = true
-                }
-            }
-        }
-    }
-
-    fun unlock() {
-        isLocked = false
-    }
-
-    suspend fun seedRestored(
-        value: T,
-        onSeededLocked: () -> Unit,
-    ) {
-        writeMutex.withLock {
-            if (!hasPersisted) {
-                lastPersisted = value
-                hasPersisted = true
-            }
-            onSeededLocked()
-        }
-    }
-
-    private suspend fun persistCurrent() {
-        withContext(NonCancellable) {
-            writeMutex.withLock {
-                if (isLocked) return@withLock
-                val latest = readLatest()
-                if (deduplicateWrites && hasPersisted && latest == lastPersisted) return@withLock
-                runDraftIo {
-                    if (isEmpty(latest)) {
-                        clearStore()
-                    } else {
-                        persist(latest)
-                    }
-                    lastPersisted = latest
-                    hasPersisted = true
-                }
-            }
+            writeMutex.withLock { block() }
         }
     }
 

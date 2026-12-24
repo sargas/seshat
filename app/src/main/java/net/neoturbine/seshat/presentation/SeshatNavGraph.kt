@@ -314,10 +314,7 @@ private fun MonthlyReflectionEffect.toSnackbarMessage(
         is MonthlyReflectionEffect.RolloverCompleted -> {
             when (mode) {
                 RolloverMode.MONTHLY_ADVANCE -> {
-                    resources.getString(
-                        R.string.snackbar_rollover_completed,
-                        formatMonthHeader(targetMonth, locale),
-                    )
+                    resources.getString(R.string.snackbar_rollover_completed, formatMonthHeader(targetMonth, locale))
                 }
 
                 RolloverMode.LATE_SYNCED_RECOVERY -> {
@@ -327,16 +324,11 @@ private fun MonthlyReflectionEffect.toSnackbarMessage(
         }
 
         is MonthlyReflectionEffect.AlreadyCompletedExternally -> {
-            val messageRes =
+            resources.getString(
                 when (mode) {
-                    RolloverMode.MONTHLY_ADVANCE -> {
-                        R.string.snackbar_rollover_already_completed
-                    }
-
-                    RolloverMode.LATE_SYNCED_RECOVERY -> {
-                        R.string.snackbar_late_synced_already_reviewed
-                    }
-                }
-            resources.getString(messageRes)
+                    RolloverMode.MONTHLY_ADVANCE -> R.string.snackbar_rollover_already_completed
+                    RolloverMode.LATE_SYNCED_RECOVERY -> R.string.snackbar_late_synced_already_reviewed
+                },
+            )
         }
     }

@@ -199,7 +199,7 @@ class JournalViewModel(
                     val hasLateSyncedPriorOpenTasks = eligibility.hasLateSyncedPriorOpenTasks
                     val hasDraftInProgress =
                         hasMatchingRolloverDraft(
-                            rolloverDraft = metaAndDraft.rolloverDraft,
+                            draftIds = metaAndDraft.rolloverDraft.entries.keys,
                             pendingRolloverTarget = pendingTarget,
                             hasLateSyncedPriorOpenTasks = hasLateSyncedPriorOpenTasks,
                             activeTasks = builtFeeds.tasks,
@@ -639,26 +639,26 @@ class JournalViewModel(
 }
 
 private fun hasMatchingRolloverDraft(
-    rolloverDraft: RolloverDraft,
+    draftIds: Set<String>,
     pendingRolloverTarget: YearMonth?,
     hasLateSyncedPriorOpenTasks: Boolean,
     activeTasks: List<Task>,
     priorOpenTasks: List<Task>,
 ): Boolean {
-    if (rolloverDraft.isEmpty) return false
-    val draftTaskIds = rolloverDraft.entries.keys
+    if (draftIds.isEmpty()) return false
+    val matchesPrior = priorOpenTasks.any { it.id in draftIds }
     return when {
         pendingRolloverTarget != null -> {
-            activeTasks.any { task ->
-                task.activeMonth.isBefore(pendingRolloverTarget) &&
-                    task.status == TaskStatus.OPEN &&
-                    task.id in draftTaskIds
-            } ||
-                priorOpenTasks.any { task -> task.id in draftTaskIds }
+            matchesPrior ||
+                activeTasks.any {
+                    it.activeMonth.isBefore(pendingRolloverTarget) &&
+                        it.status == TaskStatus.OPEN &&
+                        it.id in draftIds
+                }
         }
 
         hasLateSyncedPriorOpenTasks -> {
-            priorOpenTasks.any { task -> task.id in draftTaskIds }
+            matchesPrior
         }
 
         else -> {

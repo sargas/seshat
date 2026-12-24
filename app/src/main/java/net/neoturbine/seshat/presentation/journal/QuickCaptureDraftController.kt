@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.port.QuickCaptureDraftRepository
-import net.neoturbine.seshat.presentation.DebouncedDraftSaver
+import net.neoturbine.seshat.presentation.DebouncedDraftWriter
 import net.neoturbine.seshat.presentation.runDraftIo
 
 /**
@@ -21,24 +21,12 @@ internal class QuickCaptureDraftController(
     private val _captureText = MutableStateFlow("")
     val captureText: StateFlow<String> = _captureText.asStateFlow()
 
+    private var lastPersistedDraft: String? = null
+
     @Volatile
     private var hasUserEdited: Boolean = false
 
-    private val draftSaver =
-        DebouncedDraftSaver(
-            scope = scope,
-            readLatest = {
-                _captureText.value
-                    .take(Task.MAX_TITLE_LENGTH)
-                    .takeUnless { it.isBlank() }
-                    .orEmpty()
-            },
-            persist = draftRepository::saveDraft,
-            clearStore = draftRepository::clearDraft,
-            isEmpty = String::isEmpty,
-            emptyValue = "",
-            deduplicateWrites = true,
-        )
+    private val writer = DebouncedDraftWriter(scope = scope, onPersistLocked = ::persistLatestDraftLocked)
 
     init {
         restoreDraft()
@@ -47,14 +35,14 @@ internal class QuickCaptureDraftController(
     fun onTextChanged(value: String) {
         hasUserEdited = true
         _captureText.value = value.take(Task.MAX_TITLE_LENGTH)
-        draftSaver.scheduleSave()
+        writer.scheduleSave()
     }
 
     fun consumeForSubmit(): String? {
         val trimmed = _captureText.value.trim().take(Task.MAX_TITLE_LENGTH)
         if (trimmed.isEmpty()) return null
         hasUserEdited = true
-        draftSaver.cancelPending()
+        writer.cancelPending()
         _captureText.value = ""
         return trimmed
     }
@@ -66,11 +54,11 @@ internal class QuickCaptureDraftController(
         if (!succeeded && _captureText.value.isEmpty()) {
             _captureText.value = submittedText
         }
-        draftSaver.saveNow()
+        writer.persistNow()
     }
 
     fun flushPendingDraft() {
-        draftSaver.flush()
+        writer.flush()
     }
 
     private fun restoreDraft() {
@@ -83,11 +71,31 @@ internal class QuickCaptureDraftController(
                         .takeUnless { it.isBlank() }
                         .orEmpty()
                 } ?: return@launch
-            draftSaver.seedRestored(restored) {
+            writer.withWriteLock {
+                if (lastPersistedDraft == null) {
+                    lastPersistedDraft = restored
+                }
                 if (!hasUserEdited && restored.isNotEmpty()) {
                     _captureText.value = restored
                 }
             }
+        }
+    }
+
+    private suspend fun persistLatestDraftLocked() {
+        val normalized =
+            _captureText.value
+                .take(Task.MAX_TITLE_LENGTH)
+                .takeUnless { it.isBlank() }
+                .orEmpty()
+        if (normalized == lastPersistedDraft) return
+        runDraftIo {
+            if (normalized.isEmpty()) {
+                draftRepository.clearDraft()
+            } else {
+                draftRepository.saveDraft(normalized)
+            }
+            lastPersistedDraft = normalized
         }
     }
 }
