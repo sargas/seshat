@@ -73,53 +73,43 @@ class AuthSessionCoordinator internal constructor(
         return authController.signInInteractively(activity = activity)
     }
 
-    fun signOut() {
-        val (generation, scope) =
-            synchronized(lock) {
-                if (isAuthActionInFlight) return
-                isAuthActionInFlight = true
-                activeSessionGeneration to CoroutineScope(activeSessionJob + dispatcher)
-            }
-        scope.launch {
-            try {
-                authController.signOut(context = applicationContext)
-            } finally {
-                synchronized(lock) {
-                    if (activeSessionGeneration == generation && authSessionRepository.currentAccount() != null) {
-                        isAuthActionInFlight = false
-                    }
-                }
-            }
-        }
-    }
+    fun signOut() = launchAuthAction { authController.signOut(context = applicationContext) }
 
     fun deleteAccount(
         activity: Activity,
         userId: String,
+    ) = launchAuthAction(
+        onStart = { _accountDeletionState.value = AccountDeletionUiState(isDeleting = true) },
+        onComplete = { outcome -> _accountDeletionState.value = outcome.toUiState() },
+    ) {
+        authController.deleteAccount(
+            activity = activity,
+            taskRepository = taskRepositoryForUser(userId),
+            isOffline = connectivityRepository::isCurrentlyOffline,
+            onAccountDeleted = ::markAccountDeleted,
+        )
+    }
+
+    private fun <T : Any> launchAuthAction(
+        onStart: () -> Unit = {},
+        onComplete: (T) -> Unit = {},
+        action: suspend () -> T,
     ) {
         val (generation, scope) =
             synchronized(lock) {
                 if (isAuthActionInFlight) return
                 isAuthActionInFlight = true
-                _accountDeletionState.value = AccountDeletionUiState(isDeleting = true)
+                onStart()
                 activeSessionGeneration to CoroutineScope(activeSessionJob + dispatcher)
             }
         scope.launch {
-            var outcome: AccountDeletionOutcome? = null
+            var result: T? = null
             try {
-                outcome =
-                    authController.deleteAccount(
-                        activity = activity,
-                        taskRepository = taskRepositoryForUser(userId),
-                        isOffline = connectivityRepository::isCurrentlyOffline,
-                        onAccountDeleted = ::markAccountDeleted,
-                    )
+                result = action()
             } finally {
                 synchronized(lock) {
                     if (activeSessionGeneration == generation) {
-                        outcome?.let { resolved ->
-                            _accountDeletionState.value = resolved.toUiState()
-                        }
+                        result?.let(onComplete)
                         if (authSessionRepository.currentAccount() != null) {
                             isAuthActionInFlight = false
                         }
@@ -159,9 +149,7 @@ class AuthSessionCoordinator internal constructor(
     ) {
         val cleanup =
             createAuthSessionCleanup { isCleaning ->
-                if (isCleaning) {
-                    onStateChanged(AuthRootState.Checking)
-                }
+                if (isCleaning) onStateChanged(AuthRootState.Checking)
             }
         authSessionRepository.observeSignedInAccount().collect { account ->
             cleanup.onAccountChanged(account?.uid)
@@ -184,21 +172,8 @@ class AuthSessionCoordinator internal constructor(
 
 private fun AccountDeletionOutcome.toUiState(): AccountDeletionUiState =
     when (this) {
-        AccountDeletionOutcome.SUCCESS,
-        AccountDeletionOutcome.CANCELLED,
-        -> {
-            AccountDeletionUiState()
-        }
-
-        AccountDeletionOutcome.OFFLINE -> {
-            AccountDeletionUiState(error = AccountDeletionError.OFFLINE)
-        }
-
-        AccountDeletionOutcome.WRONG_ACCOUNT -> {
-            AccountDeletionUiState(error = AccountDeletionError.WRONG_ACCOUNT)
-        }
-
-        AccountDeletionOutcome.FAILED -> {
-            AccountDeletionUiState(error = AccountDeletionError.GENERIC)
-        }
+        AccountDeletionOutcome.SUCCESS, AccountDeletionOutcome.CANCELLED -> AccountDeletionUiState()
+        AccountDeletionOutcome.OFFLINE -> AccountDeletionUiState(error = AccountDeletionError.OFFLINE)
+        AccountDeletionOutcome.WRONG_ACCOUNT -> AccountDeletionUiState(error = AccountDeletionError.WRONG_ACCOUNT)
+        AccountDeletionOutcome.FAILED -> AccountDeletionUiState(error = AccountDeletionError.GENERIC)
     }

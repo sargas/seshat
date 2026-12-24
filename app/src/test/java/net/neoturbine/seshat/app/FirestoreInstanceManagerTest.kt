@@ -8,6 +8,7 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -24,14 +25,13 @@ class FirestoreInstanceManagerTest {
             val provided = ArrayDeque(listOf(first, second))
             var providerCalls = 0
             val terminated = mutableListOf<FirebaseFirestore>()
-
             val manager =
-                DefaultFirestoreInstanceManager(
+                FirestoreInstanceManager(
                     firestoreProvider = {
                         providerCalls++
                         provided.removeFirst()
                     },
-                    terminateAndClear = { instance -> terminated += instance },
+                    terminateAndClear = { terminated += it },
                 )
 
             assertSame(first, manager.getOrCreate())
@@ -40,7 +40,6 @@ class FirestoreInstanceManagerTest {
 
             manager.clearPersistence()
             assertEquals(listOf(first), terminated)
-
             assertSame(second, manager.getOrCreate())
             assertEquals(2, providerCalls)
         }
@@ -51,7 +50,7 @@ class FirestoreInstanceManagerTest {
             var providerCalls = 0
             var terminateCalls = 0
             val manager =
-                DefaultFirestoreInstanceManager(
+                FirestoreInstanceManager(
                     firestoreProvider = {
                         providerCalls++
                         mock(FirebaseFirestore::class.java)
@@ -74,9 +73,8 @@ class FirestoreInstanceManagerTest {
             var providerCalls = 0
             val terminateStarted = CompletableDeferred<FirebaseFirestore>()
             val allowTerminateFinish = CompletableDeferred<Unit>()
-
             val manager =
-                DefaultFirestoreInstanceManager(
+                FirestoreInstanceManager(
                     firestoreProvider = {
                         providerCalls++
                         provided.removeFirst()
@@ -88,8 +86,6 @@ class FirestoreInstanceManagerTest {
                 )
 
             assertSame(first, manager.getOrCreate())
-            assertEquals(1, providerCalls)
-
             val cleanupJob = launch { manager.clearPersistence() }
             runCurrent()
             assertSame(first, terminateStarted.await())
@@ -113,14 +109,12 @@ class FirestoreInstanceManagerTest {
     @Test
     fun `concurrent clearPersistence awaits in-flight cleanup without double termination`() =
         runTest {
-            val first = mock(FirebaseFirestore::class.java)
             val terminateStarted = CompletableDeferred<Unit>()
             val allowTerminateFinish = CompletableDeferred<Unit>()
             var terminateCalls = 0
-
             val manager =
-                DefaultFirestoreInstanceManager(
-                    firestoreProvider = { first },
+                FirestoreInstanceManager(
+                    firestoreProvider = { mock(FirebaseFirestore::class.java) },
                     terminateAndClear = {
                         terminateCalls++
                         terminateStarted.complete(Unit)
@@ -129,7 +123,6 @@ class FirestoreInstanceManagerTest {
                 )
 
             manager.getOrCreate()
-
             val firstCleanup = launch { manager.clearPersistence() }
             runCurrent()
             terminateStarted.await()
@@ -142,7 +135,7 @@ class FirestoreInstanceManagerTest {
                 }
             runCurrent()
             assertEquals(1, terminateCalls)
-            assertTrue(!secondCompleted)
+            assertFalse(secondCompleted)
 
             allowTerminateFinish.complete(Unit)
             advanceUntilIdle()
@@ -161,9 +154,8 @@ class FirestoreInstanceManagerTest {
             val provided = ArrayDeque(listOf(first, second))
             val terminateStarted = CompletableDeferred<Unit>()
             val allowTerminateThrow = CompletableDeferred<Unit>()
-
             val manager =
-                DefaultFirestoreInstanceManager(
+                FirestoreInstanceManager(
                     firestoreProvider = { provided.removeFirst() },
                     terminateAndClear = {
                         terminateStarted.complete(Unit)
@@ -173,12 +165,8 @@ class FirestoreInstanceManagerTest {
                 )
 
             manager.getOrCreate()
-
             var firstFailure: Throwable? = null
-            val firstCleanup =
-                launch {
-                    firstFailure = runCatching { manager.clearPersistence() }.exceptionOrNull()
-                }
+            val firstCleanup = launch { firstFailure = runCatching { manager.clearPersistence() }.exceptionOrNull() }
             runCurrent()
             terminateStarted.await()
 

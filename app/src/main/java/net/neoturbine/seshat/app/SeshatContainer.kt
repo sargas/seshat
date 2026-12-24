@@ -107,19 +107,11 @@ class SeshatContainer internal constructor(
     // CRITICAL: Always initialize Firestore with the provisioned named database ID (never default).
     private val firestoreManager: FirestoreInstanceManager =
         overrides.firestoreManager
-            ?: DefaultFirestoreInstanceManager(
+            ?: FirestoreInstanceManager(
                 firestoreProvider = {
                     FirebaseFirestore.getInstance(appContext.getString(R.string.firestore_database_id))
                 },
             )
-
-    internal fun getOrCreateFirestore(): FirebaseFirestore = firestoreManager.getOrCreate()
-
-    /**
-     * Terminates the active Firestore instance and wipes its persistent SQLite local cache so
-     * signed-out user data and pending writes are never left on disk across accounts.
-     */
-    internal suspend fun clearFirestorePersistence() = firestoreManager.clearPersistence()
 
     val buildMonthFeedUseCase: BuildMonthFeedUseCase = BuildMonthFeedUseCase()
     val evaluateReflectionStatusUseCase: EvaluateReflectionStatusUseCase = EvaluateReflectionStatusUseCase()
@@ -203,7 +195,7 @@ class SeshatContainer internal constructor(
             clearRolloverDraft = { userId -> createRolloverDraftRepository(userId).clearDraft() },
             clearQuickCaptureDraft = { userId -> createQuickCaptureDraftRepository(userId).clearDraft() },
             clearActiveSession = ::clearActiveSession,
-            clearFirestorePersistence = ::clearFirestorePersistence,
+            clearFirestorePersistence = firestoreManager::clearPersistence,
             onAccountTransition = { newUserId -> reflectionWidgetCoordinator.onAuthTransition(newUserId) },
             onCleanupStateChanged = onCleanupStateChanged,
         )
@@ -211,7 +203,7 @@ class SeshatContainer internal constructor(
     private fun createTaskRepository(userId: String): TaskRepository =
         overrides.taskRepositoryFactory?.invoke(userId)
             ?: FirestoreTaskRepository(
-                db = getOrCreateFirestore(),
+                db = firestoreManager.getOrCreate(),
                 clockProvider = clockProvider,
                 connectivityRepository = connectivityRepository,
                 scopedUserId = userId,
@@ -254,13 +246,9 @@ class SeshatContainer internal constructor(
     inner class UserSessionScope internal constructor(
         val userId: String,
     ) {
-        val taskRepository: TaskRepository by lazy {
-            createTaskRepository(userId)
-        }
+        val taskRepository: TaskRepository by lazy { createTaskRepository(userId) }
 
-        val rolloverDraftRepository: RolloverDraftRepository by lazy {
-            createRolloverDraftRepository(userId)
-        }
+        val rolloverDraftRepository: RolloverDraftRepository by lazy { createRolloverDraftRepository(userId) }
 
         val quickCaptureDraftRepository: QuickCaptureDraftRepository by lazy {
             createQuickCaptureDraftRepository(userId)

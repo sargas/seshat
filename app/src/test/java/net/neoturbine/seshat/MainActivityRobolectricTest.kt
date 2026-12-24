@@ -13,7 +13,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
-import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -199,25 +198,13 @@ class MainActivityRobolectricTest {
         val handledIds = mutableListOf<Long>()
         var authObserveCount = 0
         var pendingLaunchRequest by mutableStateOf<AppLaunchRequest?>(null)
-        val nov = YearMonth.of(2026, 11)
         val container =
             createTestContainer(
                 app = app,
                 authController = fakeAuthController(),
                 prefsFlow = flowOf(DisplayPreferences(themePreference = ThemePreference.LIGHT, dynamicColor = false)),
                 authFlow = authFlow,
-                clockProvider = FakeClockProvider(today = LocalDate.of(2026, 11, 15)),
-                initialTasks =
-                    listOf(
-                        Task(
-                            id = "nov-1",
-                            title = "Prior day task",
-                            status = TaskStatus.OPEN,
-                            loggedDate = LocalDate.of(2026, 11, 12),
-                            activeMonth = nov,
-                            createdAt = Instant.ofEpochMilli(100L),
-                        ),
-                    ),
+                initialTasks = listOf(priorDayTask()),
                 onObserveAuth = { authObserveCount++ },
                 onClearPersistence = { cleanupGate.await() },
             )
@@ -286,7 +273,6 @@ class MainActivityRobolectricTest {
         var pendingLaunchRequest by mutableStateOf<AppLaunchRequest?>(
             AppLaunchRequest(id = 42L, target = AppLaunchTarget.REFLECTION),
         )
-        val nov = YearMonth.of(2026, 11)
         val container =
             createTestContainer(
                 app = app,
@@ -300,18 +286,7 @@ class MainActivityRobolectricTest {
                     ),
                 prefsFlow = flowOf(DisplayPreferences(themePreference = ThemePreference.LIGHT, dynamicColor = false)),
                 authFlow = authFlow,
-                clockProvider = FakeClockProvider(today = LocalDate.of(2026, 11, 15)),
-                initialTasks =
-                    listOf(
-                        Task(
-                            id = "nov-1",
-                            title = "Prior day task",
-                            status = TaskStatus.OPEN,
-                            loggedDate = LocalDate.of(2026, 11, 12),
-                            activeMonth = nov,
-                            createdAt = Instant.ofEpochMilli(100L),
-                        ),
-                    ),
+                initialTasks = listOf(priorDayTask()),
                 onObserveAuth = { authObserveCount++ },
             )
 
@@ -538,13 +513,20 @@ class MainActivityRobolectricTest {
                     rolloverDraftRepositoryFactory = { FakeRolloverDraftRepository() },
                     quickCaptureDraftRepositoryFactory = { FakeQuickCaptureDraftRepository() },
                     firestoreManager =
-                        object : FirestoreInstanceManager {
-                            override fun getOrCreate(): FirebaseFirestore =
-                                error("Unexpected Firestore creation in fake MainActivity test")
-
+                        object : FirestoreInstanceManager({ error("Unexpected Firestore creation") }) {
                             override suspend fun clearPersistence() = onClearPersistence()
                         },
                 ),
+        )
+
+    private fun priorDayTask(): Task =
+        Task(
+            id = "nov-1",
+            title = "Prior day task",
+            status = TaskStatus.OPEN,
+            loggedDate = LocalDate.of(2026, 11, 12),
+            activeMonth = YearMonth.of(2026, 11),
+            createdAt = Instant.ofEpochMilli(100L),
         )
 
     private fun fakeAuthController(

@@ -10,19 +10,13 @@ import kotlinx.coroutines.withContext
  * Manages the active [FirebaseFirestore] instance lifecycle and guarantees that local SQLite
  * persistence cleanup completes before a new instance can be acquired for a subsequent session.
  */
-internal interface FirestoreInstanceManager {
-    fun getOrCreate(): FirebaseFirestore
-
-    suspend fun clearPersistence()
-}
-
-internal class DefaultFirestoreInstanceManager(
+internal open class FirestoreInstanceManager(
     private val firestoreProvider: () -> FirebaseFirestore,
     private val terminateAndClear: suspend (FirebaseFirestore) -> Unit = { instance ->
         instance.terminate().await()
         instance.clearPersistence().await()
     },
-) : FirestoreInstanceManager {
+) {
     private val lock = Any()
     private var firestoreInstance: FirebaseFirestore? = null
     private var cleanupInFlight: CompletableDeferred<Unit>? = null
@@ -40,7 +34,7 @@ internal class DefaultFirestoreInstanceManager(
         ) : CleanupClaim
     }
 
-    override fun getOrCreate(): FirebaseFirestore =
+    open fun getOrCreate(): FirebaseFirestore =
         synchronized(lock) {
             check(cleanupInFlight == null) {
                 "Firestore persistence cleanup is in progress; refusing to acquire a terminating instance."
@@ -66,7 +60,7 @@ internal class DefaultFirestoreInstanceManager(
             }
         }
 
-    override suspend fun clearPersistence() {
+    open suspend fun clearPersistence() {
         while (true) {
             when (val claim = claimCleanup()) {
                 CleanupClaim.NothingToClear -> {
@@ -82,9 +76,7 @@ internal class DefaultFirestoreInstanceManager(
                         try {
                             terminateAndClear(claim.instance)
                         } finally {
-                            synchronized(lock) {
-                                cleanupInFlight = null
-                            }
+                            synchronized(lock) { cleanupInFlight = null }
                             claim.completion.complete(Unit)
                         }
                     }

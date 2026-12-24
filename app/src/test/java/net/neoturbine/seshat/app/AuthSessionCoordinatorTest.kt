@@ -3,7 +3,9 @@ package net.neoturbine.seshat.app
 import android.app.Activity
 import android.content.Context
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -11,6 +13,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -35,15 +38,36 @@ class AuthSessionCoordinatorTest {
     private val appContext = mock(Context::class.java)
     private val activity = mock(Activity::class.java)
 
+    private class RootCollectorHarness(
+        val states: MutableList<AuthRootState>,
+        val job: Job,
+        val isAttempted: () -> Boolean,
+    )
+
+    private fun TestScope.startRootCollector(
+        coordinator: AuthSessionCoordinator,
+        initialAttempted: Boolean = false,
+    ): RootCollectorHarness {
+        val states = mutableListOf<AuthRootState>()
+        var attempted = initialAttempted
+        val job =
+            launch {
+                coordinator.collectAuthRootState(
+                    activity = activity,
+                    hasAttemptedAutoSignIn = { attempted },
+                    onAutoSignInAttempted = { attempted = true },
+                    onStateChanged = { states += it },
+                )
+            }
+        return RootCollectorHarness(states, job) { attempted }
+    }
+
     @Test
     fun `collectAuthRootState observes once and stays Checking on auto sign-in until account emits`() =
         runTest {
             val authFlow = MutableStateFlow<UserAccount?>(null)
             var observeCount = 0
-            val autoSignInGate = CompletableDeferred<Unit>()
-            val states = mutableListOf<AuthRootState>()
-            var attempted = false
-
+            val gate = CompletableDeferred<Unit>()
             val coordinator =
                 createCoordinator(
                     authFlow = authFlow,
@@ -51,7 +75,7 @@ class AuthSessionCoordinatorTest {
                     authController =
                         fakeAuthController(
                             onAttemptAutoSignIn = {
-                                autoSignInGate.await()
+                                gate.await()
                                 authFlow.value = alice
                                 true
                             },
@@ -59,95 +83,59 @@ class AuthSessionCoordinatorTest {
                 )
 
             assertEquals(AuthRootState.Checking, coordinator.initialAuthRootState(hasAttemptedAutoSignIn = false))
-
-            val collectorJob =
-                launch {
-                    coordinator.collectAuthRootState(
-                        activity = activity,
-                        hasAttemptedAutoSignIn = { attempted },
-                        onAutoSignInAttempted = { attempted = true },
-                        onStateChanged = { states += it },
-                    )
-                }
+            val harness = startRootCollector(coordinator)
             runCurrent()
             assertEquals(1, observeCount)
-            assertEquals(listOf(AuthRootState.Checking), states)
+            assertEquals(listOf(AuthRootState.Checking), harness.states)
 
-            autoSignInGate.complete(Unit)
+            gate.complete(Unit)
             advanceUntilIdle()
 
-            assertTrue(attempted)
+            assertTrue(harness.isAttempted())
             assertEquals(1, observeCount)
-            assertFalse(states.contains(AuthRootState.Unauthenticated))
-            assertEquals(AuthRootState.SignedIn(alice), states.last())
-            collectorJob.cancel()
+            assertFalse(harness.states.contains(AuthRootState.Unauthenticated))
+            assertEquals(AuthRootState.SignedIn(alice), harness.states.last())
+            harness.job.cancel()
         }
 
     @Test
     fun `collectAuthRootState transitions Checking to Unauthenticated when auto sign-in returns false`() =
         runTest {
-            val authFlow = MutableStateFlow<UserAccount?>(null)
-            val states = mutableListOf<AuthRootState>()
-            var attempted = false
-
             val coordinator =
                 createCoordinator(
-                    authFlow = authFlow,
+                    authFlow = MutableStateFlow(null),
                     authController = fakeAuthController(onAttemptAutoSignIn = { false }),
                 )
-
-            val collectorJob =
-                launch {
-                    coordinator.collectAuthRootState(
-                        activity = activity,
-                        hasAttemptedAutoSignIn = { attempted },
-                        onAutoSignInAttempted = { attempted = true },
-                        onStateChanged = { states += it },
-                    )
-                }
+            val harness = startRootCollector(coordinator)
             advanceUntilIdle()
 
-            assertTrue(attempted)
-            assertEquals(listOf(AuthRootState.Checking, AuthRootState.Unauthenticated), states)
-            collectorJob.cancel()
+            assertTrue(harness.isAttempted())
+            assertEquals(listOf(AuthRootState.Checking, AuthRootState.Unauthenticated), harness.states)
+            harness.job.cancel()
         }
 
     @Test
     fun `collectAuthRootState does not mark auto sign-in attempted when cancelled mid-flight`() =
         runTest {
-            val authFlow = MutableStateFlow<UserAccount?>(null)
-            val autoSignInStarted = CompletableDeferred<Unit>()
-            val neverFinish = CompletableDeferred<Boolean>()
-            var attempted = false
-
+            val started = CompletableDeferred<Unit>()
             val coordinator =
                 createCoordinator(
-                    authFlow = authFlow,
+                    authFlow = MutableStateFlow(null),
                     authController =
                         fakeAuthController(
                             onAttemptAutoSignIn = {
-                                autoSignInStarted.complete(Unit)
-                                neverFinish.await()
+                                started.complete(Unit)
+                                CompletableDeferred<Boolean>().await()
                             },
                         ),
                 )
-
-            val collectorJob =
-                launch {
-                    coordinator.collectAuthRootState(
-                        activity = activity,
-                        hasAttemptedAutoSignIn = { attempted },
-                        onAutoSignInAttempted = { attempted = true },
-                        onStateChanged = {},
-                    )
-                }
+            val harness = startRootCollector(coordinator)
             runCurrent()
-            autoSignInStarted.await()
+            started.await()
 
-            collectorJob.cancel()
+            harness.job.cancel()
             advanceUntilIdle()
-
-            assertFalse(attempted)
+            assertFalse(harness.isAttempted())
         }
 
     @Test
@@ -155,40 +143,24 @@ class AuthSessionCoordinatorTest {
         runTest {
             val authFlow = MutableStateFlow<UserAccount?>(alice)
             val cleanupGate = CompletableDeferred<Unit>()
-            val states = mutableListOf<AuthRootState>()
-            var attempted = true
-
-            val coordinator =
-                createCoordinator(
-                    authFlow = authFlow,
-                    onClearFirestorePersistence = { cleanupGate.await() },
-                )
+            val coordinator = createCoordinator(authFlow, onClearFirestorePersistence = { cleanupGate.await() })
 
             assertEquals(AuthRootState.SignedIn(alice), coordinator.initialAuthRootState(hasAttemptedAutoSignIn = true))
-
-            val collectorJob =
-                launch {
-                    coordinator.collectAuthRootState(
-                        activity = activity,
-                        hasAttemptedAutoSignIn = { attempted },
-                        onAutoSignInAttempted = { attempted = true },
-                        onStateChanged = { states += it },
-                    )
-                }
+            val harness = startRootCollector(coordinator, initialAttempted = true)
             runCurrent()
-            assertEquals(listOf(AuthRootState.SignedIn(alice)), states)
+            assertEquals(listOf(AuthRootState.SignedIn(alice)), harness.states)
 
             authFlow.value = null
             runCurrent()
-            assertEquals(listOf(AuthRootState.SignedIn(alice), AuthRootState.Checking), states)
+            assertEquals(listOf(AuthRootState.SignedIn(alice), AuthRootState.Checking), harness.states)
 
             cleanupGate.complete(Unit)
             advanceUntilIdle()
             assertEquals(
                 listOf(AuthRootState.SignedIn(alice), AuthRootState.Checking, AuthRootState.Unauthenticated),
-                states,
+                harness.states,
             )
-            collectorJob.cancel()
+            harness.job.cancel()
         }
 
     @Test
@@ -196,112 +168,101 @@ class AuthSessionCoordinatorTest {
         runTest {
             val authFlow = MutableStateFlow<UserAccount?>(alice)
             val cleanupGate = CompletableDeferred<Unit>()
-            val states = mutableListOf<AuthRootState>()
-            var attempted = true
-
-            val coordinator =
-                createCoordinator(
-                    authFlow = authFlow,
-                    onClearFirestorePersistence = { cleanupGate.await() },
-                )
-
-            val collectorJob =
-                launch {
-                    coordinator.collectAuthRootState(
-                        activity = activity,
-                        hasAttemptedAutoSignIn = { attempted },
-                        onAutoSignInAttempted = { attempted = true },
-                        onStateChanged = { states += it },
-                    )
-                }
+            val coordinator = createCoordinator(authFlow, onClearFirestorePersistence = { cleanupGate.await() })
+            val harness = startRootCollector(coordinator, initialAttempted = true)
             runCurrent()
 
             authFlow.value = null
             runCurrent()
-            assertEquals(AuthRootState.Checking, states.last())
+            assertEquals(AuthRootState.Checking, harness.states.last())
 
-            // Re-sign-in arrives before cleanup finishes
             authFlow.value = alice
             runCurrent()
-            assertEquals(AuthRootState.Checking, states.last())
+            assertEquals(AuthRootState.Checking, harness.states.last())
 
             cleanupGate.complete(Unit)
             advanceUntilIdle()
 
-            assertFalse(states.contains(AuthRootState.Unauthenticated))
-            assertEquals(AuthRootState.SignedIn(alice), states.last())
-            collectorJob.cancel()
+            assertFalse(harness.states.contains(AuthRootState.Unauthenticated))
+            assertEquals(AuthRootState.SignedIn(alice), harness.states.last())
+            harness.job.cancel()
         }
 
     @Test
     fun `signOut ignores concurrent re-entrant calls and resets guard when still signed in`() =
         runTest {
-            val dispatcher = StandardTestDispatcher(testScheduler)
-            val authFlow = MutableStateFlow<UserAccount?>(alice)
-            val signOutGate = CompletableDeferred<Unit>()
-            var signOutCalls = 0
-
+            val gate = CompletableDeferred<Unit>()
+            var calls = 0
             val coordinator =
                 createCoordinator(
-                    authFlow = authFlow,
+                    authFlow = MutableStateFlow(alice),
                     authController =
                         fakeAuthController(
                             onSignOut = {
-                                signOutCalls++
-                                signOutGate.await()
+                                calls++
+                                gate.await()
                             },
                         ),
-                    dispatcher = dispatcher,
+                    dispatcher = StandardTestDispatcher(testScheduler),
                 )
 
             coordinator.signOut()
             coordinator.signOut()
             runCurrent()
-            assertEquals(1, signOutCalls)
+            assertEquals(1, calls)
 
-            // Finish without clearing currentAccount -> guard resets so a subsequent retry succeeds
-            signOutGate.complete(Unit)
+            gate.complete(Unit)
             advanceUntilIdle()
 
             coordinator.signOut()
             advanceUntilIdle()
-            assertEquals(2, signOutCalls)
+            assertEquals(2, calls)
         }
 
     @Test
-    fun `deleteAccount maps all outcomes and marks confirmation on delete`() =
+    fun `deleteAccount maps all outcomes marks confirmation and atomically resets guard for retry`() =
         runTest {
-            val dispatcher = StandardTestDispatcher(testScheduler)
             val authFlow = MutableStateFlow<UserAccount?>(alice)
-            val outcomes =
+            val firstGate = CompletableDeferred<AccountDeletionOutcome>()
+            val remaining =
                 ArrayDeque(
                     listOf(
-                        AccountDeletionOutcome.OFFLINE,
                         AccountDeletionOutcome.WRONG_ACCOUNT,
                         AccountDeletionOutcome.FAILED,
                         AccountDeletionOutcome.CANCELLED,
                         AccountDeletionOutcome.SUCCESS,
                     ),
                 )
-
+            var calls = 0
             val coordinator =
                 createCoordinator(
                     authFlow = authFlow,
                     authController =
                         fakeAuthController(
                             onDeleteAccount = { onAccountDeleted ->
-                                val next = outcomes.removeFirst()
-                                if (next == AccountDeletionOutcome.SUCCESS) {
-                                    onAccountDeleted()
-                                    authFlow.value = null
+                                if (++calls == 1) {
+                                    firstGate.await()
+                                } else {
+                                    remaining.removeFirst().also { outcome ->
+                                        if (outcome == AccountDeletionOutcome.SUCCESS) {
+                                            onAccountDeleted()
+                                            authFlow.value = null
+                                        }
+                                    }
                                 }
-                                next
                             },
                         ),
-                    dispatcher = dispatcher,
+                    dispatcher = StandardTestDispatcher(testScheduler),
                 )
 
-            coordinator.deleteAccount(activity = activity, userId = alice.uid)
+            // Re-entrant call ignored while first deletion is in flight
+            coordinator.deleteAccount(activity, alice.uid)
+            coordinator.deleteAccount(activity, alice.uid)
+            runCurrent()
+            assertEquals(1, calls)
+            assertTrue(coordinator.accountDeletionState.value.isDeleting)
+
+            firstGate.complete(AccountDeletionOutcome.OFFLINE)
             advanceUntilIdle()
             assertEquals(
                 AccountDeletionUiState(error = AccountDeletionError.OFFLINE),
@@ -311,97 +272,36 @@ class AuthSessionCoordinatorTest {
             coordinator.dismissAccountDeletionError()
             assertEquals(AccountDeletionUiState(), coordinator.accountDeletionState.value)
 
-            coordinator.deleteAccount(activity = activity, userId = alice.uid)
-            advanceUntilIdle()
-            assertEquals(
-                AccountDeletionUiState(error = AccountDeletionError.WRONG_ACCOUNT),
-                coordinator.accountDeletionState.value,
-            )
-
-            coordinator.deleteAccount(activity = activity, userId = alice.uid)
-            advanceUntilIdle()
-            assertEquals(
-                AccountDeletionUiState(error = AccountDeletionError.GENERIC),
-                coordinator.accountDeletionState.value,
-            )
-
-            coordinator.deleteAccount(activity = activity, userId = alice.uid)
-            advanceUntilIdle()
-            assertEquals(AccountDeletionUiState(), coordinator.accountDeletionState.value)
-
-            coordinator.deleteAccount(activity = activity, userId = alice.uid)
-            advanceUntilIdle()
-            assertEquals(AccountDeletionUiState(), coordinator.accountDeletionState.value)
-            assertTrue(coordinator.accountDeletedConfirmation.value)
-        }
-
-    @Test
-    fun `deleteAccount atomically updates state before releasing in-flight guard for immediate retry`() =
-        runTest {
-            val dispatcher = StandardTestDispatcher(testScheduler)
-            val authFlow = MutableStateFlow<UserAccount?>(alice)
-            val firstGate = CompletableDeferred<AccountDeletionOutcome>()
-            val secondGate = CompletableDeferred<AccountDeletionOutcome>()
-            var callCount = 0
-
-            val coordinator =
-                createCoordinator(
-                    authFlow = authFlow,
-                    authController =
-                        fakeAuthController(
-                            onDeleteAccount = {
-                                if (++callCount == 1) firstGate.await() else secondGate.await()
-                            },
-                        ),
-                    dispatcher = dispatcher,
+            val expectedStates =
+                listOf(
+                    AccountDeletionUiState(error = AccountDeletionError.WRONG_ACCOUNT),
+                    AccountDeletionUiState(error = AccountDeletionError.GENERIC),
+                    AccountDeletionUiState(),
+                    AccountDeletionUiState(),
                 )
-
-            coordinator.deleteAccount(activity = activity, userId = alice.uid)
-            runCurrent()
-            assertTrue(coordinator.accountDeletionState.value.isDeleting)
-
-            // Re-entrant call while first is in flight is ignored
-            coordinator.deleteAccount(activity = activity, userId = alice.uid)
-            runCurrent()
-            assertEquals(1, callCount)
-
-            // First fails -> error state is published and retry can immediately enter isDeleting
-            firstGate.complete(AccountDeletionOutcome.FAILED)
-            advanceUntilIdle()
-            assertEquals(
-                AccountDeletionUiState(error = AccountDeletionError.GENERIC),
-                coordinator.accountDeletionState.value,
-            )
-
-            coordinator.deleteAccount(activity = activity, userId = alice.uid)
-            runCurrent()
-            assertEquals(2, callCount)
-            assertTrue(coordinator.accountDeletionState.value.isDeleting)
-
-            secondGate.complete(AccountDeletionOutcome.CANCELLED)
-            advanceUntilIdle()
-            assertEquals(AccountDeletionUiState(), coordinator.accountDeletionState.value)
+            for (expected in expectedStates) {
+                coordinator.deleteAccount(activity, alice.uid)
+                advanceUntilIdle()
+                assertEquals(expected, coordinator.accountDeletionState.value)
+            }
+            assertTrue(coordinator.accountDeletedConfirmation.value)
         }
 
     @Test
     fun `onSessionCleared resets deletion state and prevents stale completion from clobbering next session`() =
         runTest {
-            val dispatcher = StandardTestDispatcher(testScheduler)
-            val authFlow = MutableStateFlow<UserAccount?>(alice)
             val aliceWipeStarted = CompletableDeferred<Unit>()
             val allowAliceWipeFinish = CompletableDeferred<Unit>()
             val bobWipeStarted = CompletableDeferred<Unit>()
             val allowBobWipeFinish = CompletableDeferred<Unit>()
             var callIndex = 0
-
             val coordinator =
                 createCoordinator(
-                    authFlow = authFlow,
+                    authFlow = MutableStateFlow(alice),
                     authController =
                         fakeAuthController(
                             onDeleteAccount = {
-                                val currentCall = ++callIndex
-                                if (currentCall == 1) {
+                                if (++callIndex == 1) {
                                     withContext(NonCancellable) {
                                         aliceWipeStarted.complete(Unit)
                                         allowAliceWipeFinish.await()
@@ -414,34 +314,30 @@ class AuthSessionCoordinatorTest {
                                 }
                             },
                         ),
-                    dispatcher = dispatcher,
+                    dispatcher = StandardTestDispatcher(testScheduler),
                 )
 
-            // Alice starts account deletion (enters NonCancellable wipe)
-            coordinator.deleteAccount(activity = activity, userId = alice.uid)
+            coordinator.deleteAccount(activity, alice.uid)
             runCurrent()
             aliceWipeStarted.await()
             assertTrue(coordinator.accountDeletionState.value.isDeleting)
 
-            // Session clears (e.g. account switch to Bob) while Alice's NonCancellable wipe is still running
             coordinator.markAccountDeleted()
             coordinator.onSessionCleared()
             assertEquals(AccountDeletionUiState(), coordinator.accountDeletionState.value)
             assertTrue(coordinator.accountDeletedConfirmation.value)
 
-            // Bob starts his own deletion in the new generation
-            coordinator.deleteAccount(activity = activity, userId = "bob_uid_456")
+            coordinator.deleteAccount(activity, "bob_uid_456")
             runCurrent()
             bobWipeStarted.await()
             assertTrue(coordinator.accountDeletionState.value.isDeleting)
 
-            // Alice's stale NonCancellable wipe finishes with FAILED -> must not clobber Bob's state or guard
+            // Alice's stale NonCancellable wipe finishes -> must not clobber Bob's state or guard
             allowAliceWipeFinish.complete(Unit)
             runCurrent()
             assertTrue(coordinator.accountDeletionState.value.isDeleting)
 
-            // Re-entrant call for Bob must still be blocked (Alice's finally didn't clear Bob's guard)
-            coordinator.deleteAccount(activity = activity, userId = "bob_uid_456")
+            coordinator.deleteAccount(activity, "bob_uid_456")
             runCurrent()
             assertEquals(2, callIndex)
 
@@ -453,12 +349,11 @@ class AuthSessionCoordinatorTest {
     @Test
     fun `signInInteractively dismisses accountDeletedConfirmation before delegating`() =
         runTest {
-            val authFlow = MutableStateFlow<UserAccount?>(null)
             var confirmationDuringSignIn = true
             lateinit var coordinator: AuthSessionCoordinator
             coordinator =
                 createCoordinator(
-                    authFlow = authFlow,
+                    authFlow = MutableStateFlow(null),
                     authController =
                         fakeAuthController(
                             onSignInInteractively = {
@@ -469,10 +364,7 @@ class AuthSessionCoordinatorTest {
                 )
 
             coordinator.markAccountDeleted()
-            assertTrue(coordinator.accountDeletedConfirmation.value)
-
-            val outcome = coordinator.signInInteractively(activity)
-            assertEquals(SignInOutcome.SUCCESS, outcome)
+            assertEquals(SignInOutcome.SUCCESS, coordinator.signInInteractively(activity))
             assertFalse(confirmationDuringSignIn)
             assertFalse(coordinator.accountDeletedConfirmation.value)
         }
@@ -482,7 +374,7 @@ class AuthSessionCoordinatorTest {
         onObserve: () -> Unit = {},
         authController: GoogleCredentialAuthController = fakeAuthController(),
         onClearFirestorePersistence: suspend () -> Unit = {},
-        dispatcher: kotlinx.coroutines.CoroutineDispatcher = StandardTestDispatcher(),
+        dispatcher: CoroutineDispatcher = StandardTestDispatcher(),
     ): AuthSessionCoordinator {
         val authRepo =
             object : AuthSessionRepository {
