@@ -7,6 +7,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
@@ -133,11 +134,12 @@ class SeshatResilienceRobolectricTest {
 
         composeTestRule.setContent {
             snackbarHostState = remember { SnackbarHostState() }
+            val snackbarController = rememberSeshatSnackbarController(snackbarHostState, rememberCoroutineScope())
             SeshatTheme {
                 JournalEffectsHost(
                     journalEffects = effectsFlow,
-                    snackbarHostState = snackbarHostState,
-                    navigateToFeedTab = { navigateToFeedCalls++ },
+                    snackbarController = snackbarController,
+                    onNavigateToFeedTab = { navigateToFeedCalls++ },
                     onJournalIntent = {},
                 )
             }
@@ -179,11 +181,12 @@ class SeshatResilienceRobolectricTest {
 
         composeTestRule.setContent {
             snackbarHostState = remember { SnackbarHostState() }
+            val snackbarController = rememberSeshatSnackbarController(snackbarHostState, rememberCoroutineScope())
             SeshatTheme {
                 JournalEffectsHost(
                     journalEffects = effectsFlow,
-                    snackbarHostState = snackbarHostState,
-                    navigateToFeedTab = {},
+                    snackbarController = snackbarController,
+                    onNavigateToFeedTab = {},
                     onJournalIntent = {},
                 )
             }

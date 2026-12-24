@@ -1,18 +1,13 @@
 package net.neoturbine.seshat.presentation.journal
 
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.port.QuickCaptureDraftRepository
+import net.neoturbine.seshat.presentation.DebouncedDraftSaver
 import net.neoturbine.seshat.presentation.runDraftIo
 
 /**
@@ -26,12 +21,24 @@ internal class QuickCaptureDraftController(
     private val _captureText = MutableStateFlow("")
     val captureText: StateFlow<String> = _captureText.asStateFlow()
 
-    private val writeMutex = Mutex()
-    private var pendingSaveJob: Job? = null
-    private var lastPersistedDraft: String? = null
-
     @Volatile
     private var hasUserEdited: Boolean = false
+
+    private val draftSaver =
+        DebouncedDraftSaver(
+            scope = scope,
+            readLatest = {
+                _captureText.value
+                    .take(Task.MAX_TITLE_LENGTH)
+                    .takeUnless { it.isBlank() }
+                    .orEmpty()
+            },
+            persist = draftRepository::saveDraft,
+            clearStore = draftRepository::clearDraft,
+            isEmpty = String::isEmpty,
+            emptyValue = "",
+            deduplicateWrites = true,
+        )
 
     init {
         restoreDraft()
@@ -40,14 +47,14 @@ internal class QuickCaptureDraftController(
     fun onTextChanged(value: String) {
         hasUserEdited = true
         _captureText.value = value.take(Task.MAX_TITLE_LENGTH)
-        scheduleDebouncedSave()
+        draftSaver.scheduleSave()
     }
 
     fun consumeForSubmit(): String? {
         val trimmed = _captureText.value.trim().take(Task.MAX_TITLE_LENGTH)
         if (trimmed.isEmpty()) return null
         hasUserEdited = true
-        cancelPendingSave()
+        draftSaver.cancelPending()
         _captureText.value = ""
         return trimmed
     }
@@ -59,15 +66,11 @@ internal class QuickCaptureDraftController(
         if (!succeeded && _captureText.value.isEmpty()) {
             _captureText.value = submittedText
         }
-        persistLatestDraft()
+        draftSaver.saveNow()
     }
 
     fun flushPendingDraft() {
-        if (pendingSaveJob?.isActive != true) return
-        cancelPendingSave()
-        scope.launch {
-            persistLatestDraft()
-        }
+        draftSaver.flush()
     }
 
     private fun restoreDraft() {
@@ -80,50 +83,11 @@ internal class QuickCaptureDraftController(
                         .takeUnless { it.isBlank() }
                         .orEmpty()
                 } ?: return@launch
-            writeMutex.withLock {
-                if (lastPersistedDraft == null) {
-                    lastPersistedDraft = restored
-                }
+            draftSaver.seedRestored(restored) {
                 if (!hasUserEdited && restored.isNotEmpty()) {
                     _captureText.value = restored
                 }
             }
         }
-    }
-
-    private fun scheduleDebouncedSave() {
-        cancelPendingSave()
-        pendingSaveJob =
-            scope.launch {
-                delay(DRAFT_DEBOUNCE_MILLIS)
-                persistLatestDraft()
-            }
-    }
-
-    private fun cancelPendingSave() {
-        pendingSaveJob?.cancel()
-        pendingSaveJob = null
-    }
-
-    private suspend fun persistLatestDraft() {
-        withContext(NonCancellable) {
-            writeMutex.withLock {
-                val latest = _captureText.value.take(Task.MAX_TITLE_LENGTH)
-                val normalized = latest.takeUnless { it.isBlank() }.orEmpty()
-                if (normalized == lastPersistedDraft) return@withLock
-                runDraftIo {
-                    if (normalized.isEmpty()) {
-                        draftRepository.clearDraft()
-                    } else {
-                        draftRepository.saveDraft(normalized)
-                    }
-                    lastPersistedDraft = normalized
-                }
-            }
-        }
-    }
-
-    internal companion object {
-        const val DRAFT_DEBOUNCE_MILLIS = 200L
     }
 }

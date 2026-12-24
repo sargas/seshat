@@ -663,7 +663,7 @@ class MonthlyReflectionViewModelTest {
             val refreshed = viewModel.uiState.value
             assertFalse(refreshed.isCommitting)
             assertNull(refreshed.error)
-            assertEquals(RolloverSyncNotice.NEW_TASKS_SYNCED, refreshed.syncNotice)
+            assertTrue(refreshed.hasNewSyncedTasks)
             assertFalse(refreshed.canCommit)
             assertEquals(listOf("t-1", "t-late"), refreshed.items.map { it.task.id })
             // Existing draft choice & edited title preserved
@@ -675,7 +675,7 @@ class MonthlyReflectionViewModelTest {
 
             // Deciding the late-synced task auto-clears the calm notice and enables commit
             viewModel.onIntent(MonthlyReflectionIntent.SelectChoice("t-late", RolloverDraftChoice.CROSS_OUT))
-            assertNull(viewModel.uiState.value.syncNotice)
+            assertFalse(viewModel.uiState.value.hasNewSyncedTasks)
             assertTrue(viewModel.uiState.value.canCommit)
 
             viewModel.onIntent(MonthlyReflectionIntent.CommitRollover)
@@ -1198,7 +1198,8 @@ class MonthlyReflectionViewModelTest {
                 }
             advanceUntilIdle()
 
-            // Initial observer failed on failNextMetaStream; RetryLoad should re-attach it
+            // Initial shared meta stream failed on failNextMetaStream; RetryLoad re-attaches it
+            assertEquals(RolloverError.LOAD_FAILED, viewModel.uiState.value.error)
             viewModel.onIntent(MonthlyReflectionIntent.RetryLoad)
             advanceUntilIdle()
             assertTrue(viewModel.uiState.value.isRolloverEligible)
@@ -1296,5 +1297,55 @@ class MonthlyReflectionViewModelTest {
                 effects,
             )
             collector.cancel()
+        }
+
+    @Test
+    fun `reuses a single metadata subscription across initial load, reconnect, and clock refresh`() =
+        runTest(testDispatcher) {
+            val nov = YearMonth.of(2026, 11)
+            val task =
+                Task(
+                    id = "nov-1",
+                    title = "Review subscriptions",
+                    status = TaskStatus.OPEN,
+                    loggedDate = LocalDate.of(2026, 11, 10),
+                    activeMonth = nov,
+                    createdAt = Instant.ofEpochMilli(100L),
+                )
+            val repo = FakeTaskRepository(initialMonth = nov, initialTasks = listOf(task))
+            val clock = FakeClockProvider(LocalDate.of(2026, 12, 31))
+            val connectivity = FakeConnectivityRepository(MutableStateFlow(true))
+            val queueUseCase = BuildRolloverQueueUseCase()
+            val executeUseCase =
+                ExecuteMonthlyReflectionUseCase(
+                    taskRepository = repo,
+                    buildRolloverQueueUseCase = queueUseCase,
+                    clockProvider = clock,
+                    connectivityRepository = connectivity,
+                )
+
+            val viewModel =
+                MonthlyReflectionViewModel(
+                    taskRepository = repo,
+                    buildRolloverQueueUseCase = queueUseCase,
+                    executeMonthlyReflectionUseCase = executeUseCase,
+                    clockProvider = clock,
+                    connectivityRepository = connectivity,
+                    rolloverDraftRepository = FakeRolloverDraftRepository(),
+                )
+            advanceUntilIdle()
+            assertEquals(1, repo.metaSubscriptionCount)
+
+            // Reconnect refresh reuses the existing metadata subscription
+            connectivity.isOffline.value = false
+            advanceUntilIdle()
+            assertEquals(1, repo.metaSubscriptionCount)
+
+            // Month-boundary clock refresh also reuses the existing metadata subscription
+            clock.jumpTo(LocalDate.of(2027, 1, 1))
+            viewModel.onIntent(MonthlyReflectionIntent.RefreshClock)
+            advanceUntilIdle()
+            assertEquals(YearMonth.of(2027, 1), viewModel.uiState.value.targetYearMonth)
+            assertEquals(1, repo.metaSubscriptionCount)
         }
 }

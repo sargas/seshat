@@ -22,7 +22,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,11 +35,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import net.neoturbine.seshat.R
 import net.neoturbine.seshat.domain.model.RolloverMode
+import net.neoturbine.seshat.presentation.ResumePauseLifecycleEffect
 import net.neoturbine.seshat.presentation.adaptive.SeshatWindowLayout
 import net.neoturbine.seshat.presentation.components.EditorialTopBar
 import net.neoturbine.seshat.presentation.components.EmptyJournalState
@@ -72,7 +69,10 @@ fun MonthlyReflectionScreen(
             formatMonthName(uiState.targetYearMonth, locale)
         }
     var datePickerTaskId by rememberSaveable { mutableStateOf<String?>(null) }
-    RolloverDraftLifecycleEffect(onIntent)
+    ResumePauseLifecycleEffect(
+        onResume = { onIntent(MonthlyReflectionIntent.RefreshClock) },
+        onPauseOrStop = { onIntent(MonthlyReflectionIntent.FlushDraft) },
+    )
 
     val maxContentWidth = if (windowLayout.isWidthExpanded) 1040.dp else 640.dp
 
@@ -114,7 +114,7 @@ fun MonthlyReflectionScreen(
                     onCommit = { onIntent(MonthlyReflectionIntent.CommitRollover) },
                     isOffline = uiState.isOffline,
                     mode = uiState.mode,
-                    syncNotice = uiState.syncNotice,
+                    hasNewSyncedTasks = uiState.hasNewSyncedTasks,
                     onDismissSyncNotice = { onIntent(MonthlyReflectionIntent.DismissSyncNotice) },
                 )
             }
@@ -136,23 +136,6 @@ fun MonthlyReflectionScreen(
             confirmButtonTestTag = "rollover_date_picker_confirm_button",
             cancelButtonTestTag = "rollover_date_picker_cancel_button",
         )
-    }
-}
-
-@Composable
-private fun RolloverDraftLifecycleEffect(onIntent: (MonthlyReflectionIntent) -> Unit) {
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner, onIntent) {
-        val observer =
-            LifecycleEventObserver { _, event ->
-                when (event) {
-                    Lifecycle.Event.ON_RESUME -> onIntent(MonthlyReflectionIntent.RefreshClock)
-                    Lifecycle.Event.ON_STOP -> onIntent(MonthlyReflectionIntent.FlushDraft)
-                    else -> Unit
-                }
-            }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 }
 

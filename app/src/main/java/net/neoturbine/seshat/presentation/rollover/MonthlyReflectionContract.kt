@@ -22,10 +22,6 @@ enum class RolloverError {
     COMMIT_FAILED,
 }
 
-enum class RolloverSyncNotice {
-    NEW_TASKS_SYNCED,
-}
-
 @Immutable
 data class RolloverTriageItem(
     val task: Task,
@@ -87,7 +83,7 @@ data class MonthlyReflectionUiState(
     val isCommitting: Boolean = false,
     val isOffline: Boolean = false,
     val error: RolloverError? = null,
-    val syncNotice: RolloverSyncNotice? = null,
+    val hasNewSyncedTasks: Boolean = false,
 ) {
     val isRolloverEligible: Boolean
         get() =

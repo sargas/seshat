@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.TweenSpec
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -67,114 +68,52 @@ internal object SeshatNavTransitions {
     const val DRILL_DOWN_EXIT_DURATION_MS = 190
     const val DRILL_DOWN_POP_DURATION_MS = 200
 
+    private fun <T> editorialTween(durationMillis: Int): TweenSpec<T> =
+        tween(
+            durationMillis = durationMillis,
+            easing = FastOutSlowInEasing,
+        )
+
     private fun AnimatedContentTransitionScope<NavBackStackEntry>.isTabSwitch(): Boolean =
         initialState.destination.isTopLevelTab() && targetState.destination.isTopLevelTab()
 
     fun enterTransition(scope: AnimatedContentTransitionScope<NavBackStackEntry>): EnterTransition =
         if (scope.isTabSwitch()) {
-            fadeIn(
-                animationSpec =
-                    tween(
-                        durationMillis = TAB_ENTER_DURATION_MS,
-                        easing = FastOutSlowInEasing,
-                    ),
-            )
+            fadeIn(animationSpec = editorialTween(TAB_ENTER_DURATION_MS))
         } else {
             slideInHorizontally(
-                animationSpec =
-                    tween(
-                        durationMillis = DRILL_DOWN_ENTER_DURATION_MS,
-                        easing = FastOutSlowInEasing,
-                    ),
+                animationSpec = editorialTween(DRILL_DOWN_ENTER_DURATION_MS),
                 initialOffsetX = { fullWidth -> fullWidth / 7 },
-            ) +
-                fadeIn(
-                    animationSpec =
-                        tween(
-                            durationMillis = DRILL_DOWN_ENTER_DURATION_MS,
-                            easing = FastOutSlowInEasing,
-                        ),
-                )
+            ) + fadeIn(animationSpec = editorialTween(DRILL_DOWN_ENTER_DURATION_MS))
         }
 
     fun exitTransition(scope: AnimatedContentTransitionScope<NavBackStackEntry>): ExitTransition =
         if (scope.isTabSwitch()) {
-            fadeOut(
-                animationSpec =
-                    tween(
-                        durationMillis = TAB_EXIT_DURATION_MS,
-                        easing = FastOutSlowInEasing,
-                    ),
-            )
+            fadeOut(animationSpec = editorialTween(TAB_EXIT_DURATION_MS))
         } else {
             slideOutHorizontally(
-                animationSpec =
-                    tween(
-                        durationMillis = DRILL_DOWN_EXIT_DURATION_MS,
-                        easing = FastOutSlowInEasing,
-                    ),
+                animationSpec = editorialTween(DRILL_DOWN_EXIT_DURATION_MS),
                 targetOffsetX = { fullWidth -> -fullWidth / 10 },
-            ) +
-                fadeOut(
-                    animationSpec =
-                        tween(
-                            durationMillis = DRILL_DOWN_EXIT_DURATION_MS,
-                            easing = FastOutSlowInEasing,
-                        ),
-                )
+            ) + fadeOut(animationSpec = editorialTween(DRILL_DOWN_EXIT_DURATION_MS))
         }
 
     fun popEnterTransition(scope: AnimatedContentTransitionScope<NavBackStackEntry>): EnterTransition =
         if (scope.isTabSwitch()) {
-            fadeIn(
-                animationSpec =
-                    tween(
-                        durationMillis = TAB_ENTER_DURATION_MS,
-                        easing = FastOutSlowInEasing,
-                    ),
-            )
+            fadeIn(animationSpec = editorialTween(TAB_ENTER_DURATION_MS))
         } else {
             slideInHorizontally(
-                animationSpec =
-                    tween(
-                        durationMillis = DRILL_DOWN_POP_DURATION_MS,
-                        easing = FastOutSlowInEasing,
-                    ),
+                animationSpec = editorialTween(DRILL_DOWN_POP_DURATION_MS),
                 initialOffsetX = { fullWidth -> -fullWidth / 10 },
-            ) +
-                fadeIn(
-                    animationSpec =
-                        tween(
-                            durationMillis = DRILL_DOWN_POP_DURATION_MS,
-                            easing = FastOutSlowInEasing,
-                        ),
-                )
+            ) + fadeIn(animationSpec = editorialTween(DRILL_DOWN_POP_DURATION_MS))
         }
 
     fun popExitTransition(scope: AnimatedContentTransitionScope<NavBackStackEntry>): ExitTransition =
         if (scope.isTabSwitch()) {
-            fadeOut(
-                animationSpec =
-                    tween(
-                        durationMillis = TAB_EXIT_DURATION_MS,
-                        easing = FastOutSlowInEasing,
-                    ),
-            )
+            fadeOut(animationSpec = editorialTween(TAB_EXIT_DURATION_MS))
         } else {
             slideOutHorizontally(
-                animationSpec =
-                    tween(
-                        durationMillis = DRILL_DOWN_POP_DURATION_MS,
-                        easing = FastOutSlowInEasing,
-                    ),
+                animationSpec = editorialTween(DRILL_DOWN_POP_DURATION_MS),
                 targetOffsetX = { fullWidth -> fullWidth / 7 },
-            ) +
-                fadeOut(
-                    animationSpec =
-                        tween(
-                            durationMillis = DRILL_DOWN_POP_DURATION_MS,
-                            easing = FastOutSlowInEasing,
-                        ),
-                )
+            ) + fadeOut(animationSpec = editorialTween(DRILL_DOWN_POP_DURATION_MS))
         }
 }

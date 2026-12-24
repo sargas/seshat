@@ -38,7 +38,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import net.neoturbine.seshat.R
 import net.neoturbine.seshat.domain.model.RolloverMode
-import net.neoturbine.seshat.presentation.rollover.RolloverSyncNotice
 
 /**
  * Sticky bottom commit footer for Monthly Reflection showing inline commit errors,
@@ -55,7 +54,7 @@ fun RolloverCommitBar(
     modifier: Modifier = Modifier,
     isOffline: Boolean = false,
     mode: RolloverMode = RolloverMode.MONTHLY_ADVANCE,
-    syncNotice: RolloverSyncNotice? = null,
+    hasNewSyncedTasks: Boolean = false,
     onDismissSyncNotice: () -> Unit = {},
 ) {
     val colorScheme = MaterialTheme.colorScheme
@@ -82,7 +81,7 @@ fun RolloverCommitBar(
                     mode = mode,
                     targetMonthName = targetMonthName,
                 )
-                SyncNoticeBanner(visible = syncNotice != null, onDismiss = onDismissSyncNotice)
+                SyncNoticeBanner(visible = hasNewSyncedTasks, onDismiss = onDismissSyncNotice)
                 if (hasCommitError) CommitErrorBanner(onDismiss = onDismissError)
                 CommitRolloverButton(
                     canCommit = canCommit,

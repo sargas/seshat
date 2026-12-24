@@ -3,26 +3,28 @@ package net.neoturbine.seshat.presentation.rollover
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
+import net.neoturbine.seshat.domain.model.JournalMeta
 import net.neoturbine.seshat.domain.model.RolloverDecision
 import net.neoturbine.seshat.domain.model.RolloverDraft
 import net.neoturbine.seshat.domain.model.RolloverExecutionResult
@@ -34,11 +36,12 @@ import net.neoturbine.seshat.domain.port.RolloverDraftRepository
 import net.neoturbine.seshat.domain.port.TaskRepository
 import net.neoturbine.seshat.domain.usecase.BuildRolloverQueueUseCase
 import net.neoturbine.seshat.domain.usecase.ExecuteMonthlyReflectionUseCase
+import net.neoturbine.seshat.presentation.DebouncedDraftSaver
 import net.neoturbine.seshat.presentation.runDraftIo
 import java.time.LocalDate
 import java.time.YearMonth
-import kotlin.coroutines.coroutineContext
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class MonthlyReflectionViewModel(
     private val taskRepository: TaskRepository,
     private val buildRolloverQueueUseCase: BuildRolloverQueueUseCase,
@@ -67,47 +70,78 @@ class MonthlyReflectionViewModel(
     private val _effects = Channel<MonthlyReflectionEffect>(Channel.BUFFERED)
     val effects: Flow<MonthlyReflectionEffect> = _effects.receiveAsFlow()
 
-    private val draftWriteMutex = Mutex()
-    private var pendingTitleSaveJob: Job? = null
+    private val draftSaver =
+        DebouncedDraftSaver(
+            scope = viewModelScope,
+            readLatest = { buildDraftFromItems(_uiState.value.items) },
+            persist = rolloverDraftRepository::saveDraft,
+            clearStore = rolloverDraftRepository::clearDraft,
+            isEmpty = RolloverDraft::isEmpty,
+            emptyValue = RolloverDraft.EMPTY,
+        )
+
+    private val metaRetryTrigger = MutableStateFlow(0L)
+    private val sharedMetaFlow: SharedFlow<Pair<Long, Result<JournalMeta>>> =
+        metaRetryTrigger
+            .flatMapLatest { attempt ->
+                taskRepository
+                    .observeJournalMeta()
+                    .map { attempt to Result.success(it) }
+                    .catch { emit(attempt to Result.failure(it)) }
+            }.shareIn(
+                scope = viewModelScope,
+                started = SharingStarted.Eagerly,
+                replay = 1,
+            )
+
     private var loadQueueJob: Job? = null
-    private var metaObserverJob: Job? = null
     private var recoveryTasksObserverJob: Job? = null
 
     @Volatile
     private var hasLoadedQueue: Boolean = false
 
     @Volatile
-    private var draftClearedAfterCompletion: Boolean = false
-
-    @Volatile
     private var hasEmittedExternalCompletion: Boolean = false
-
-    @Volatile
-    private var latestObservedActiveMonth: YearMonth? = null
 
     init {
         observeConnectivity()
-        ensureMetaObserverActive()
+        observeExternalAdvanceCompletion()
         loadRolloverQueue()
     }
 
-    private fun ensureMetaObserverActive() {
-        if (metaObserverJob?.isActive == true) return
-        metaObserverJob =
-            viewModelScope.launch {
-                taskRepository
-                    .observeJournalMeta()
-                    .catch { /* Initial and retry load failures are handled by loadRolloverQueue. */ }
-                    .collect { meta ->
-                        latestObservedActiveMonth = meta.activeYearMonth
-                        if (isExternallyCompletedInAdvanceMode(_uiState.value, meta.activeYearMonth)) {
-                            completeExternally(
-                                activeYearMonth = meta.activeYearMonth,
-                                completedMode = RolloverMode.MONTHLY_ADVANCE,
-                            )
-                        }
-                    }
-            }
+    private fun observeExternalAdvanceCompletion() {
+        viewModelScope.launch {
+            val advanceCheckFlow =
+                _uiState
+                    .map { state ->
+                        ExternalAdvanceCheckState(
+                            mode = state.mode,
+                            isRolloverEligible = state.isRolloverEligible,
+                            targetYearMonth = state.targetYearMonth,
+                            isLoading = state.isLoading,
+                            isCommitting = state.isCommitting,
+                            hasLoadFailed = state.error == RolloverError.LOAD_FAILED,
+                        )
+                    }.distinctUntilChanged()
+
+            combine(sharedMetaFlow, advanceCheckFlow) { (_, metaResult), check ->
+                metaResult.getOrNull()?.activeYearMonth?.takeIf { activeMonth ->
+                    hasLoadedQueue &&
+                        !check.isLoading &&
+                        !check.isCommitting &&
+                        !check.hasLoadFailed &&
+                        check.mode == RolloverMode.MONTHLY_ADVANCE &&
+                        check.isRolloverEligible &&
+                        !check.targetYearMonth.isAfter(activeMonth)
+                }
+            }.filterNotNull()
+                .collect { activeMonth ->
+                    triggerExternalCompletion(
+                        activeYearMonth = activeMonth,
+                        completedMode = RolloverMode.MONTHLY_ADVANCE,
+                    )
+                }
+        }
     }
 
     private fun observeRecoveryExternalCompletion(targetMonth: YearMonth) {
@@ -125,7 +159,7 @@ class MonthlyReflectionViewModel(
                             isExternallyCompletedInRecoveryMode(_uiState.value, openTasks)
                         }
                 if (cleared != null && cleared.isEmpty()) {
-                    completeExternally(
+                    triggerExternalCompletion(
                         activeYearMonth = _uiState.value.closingYearMonth,
                         completedMode = RolloverMode.LATE_SYNCED_RECOVERY,
                     )
@@ -133,25 +167,13 @@ class MonthlyReflectionViewModel(
             }
     }
 
-    private fun isReadyForExternalSync(state: MonthlyReflectionUiState): Boolean =
-        hasLoadedQueue && !state.isCommitting && state.error != RolloverError.LOAD_FAILED
-
-    private fun isExternallyCompletedInAdvanceMode(
-        state: MonthlyReflectionUiState,
-        activeYearMonth: YearMonth,
-    ): Boolean {
-        if (!isReadyForExternalSync(state)) return false
-        if (state.mode != RolloverMode.MONTHLY_ADVANCE || !state.isRolloverEligible) return false
-        return !state.targetYearMonth.isAfter(activeYearMonth)
-    }
-
     private fun isExternallyCompletedInRecoveryMode(
         state: MonthlyReflectionUiState,
         openTasks: List<Task>,
     ): Boolean {
-        if (!isReadyForExternalSync(state)) return false
-        if (state.mode != RolloverMode.LATE_SYNCED_RECOVERY) return false
-        return state.items.isNotEmpty() && openTasks.isEmpty()
+        val ready = hasLoadedQueue && !state.isCommitting && state.error != RolloverError.LOAD_FAILED
+        return ready && state.mode == RolloverMode.LATE_SYNCED_RECOVERY && state.items.isNotEmpty() &&
+            openTasks.isEmpty()
     }
 
     private fun observeConnectivity() {
@@ -160,7 +182,7 @@ class MonthlyReflectionViewModel(
             connectivityRepository.observeIsOffline().collect { isOffline ->
                 _uiState.update { it.copy(isOffline = isOffline) }
                 if (shouldRefreshOnReconnect(wasOffline = wasOffline, isOffline = isOffline)) {
-                    loadRolloverQueue(showLoading = false)
+                    loadRolloverQueue(showLoading = false, retryFailedMeta = true)
                 }
                 wasOffline = isOffline
             }
@@ -175,18 +197,33 @@ class MonthlyReflectionViewModel(
         return reconnected && hasLoadedQueue && !_uiState.value.isCommitting
     }
 
-    private fun loadRolloverQueue(showLoading: Boolean = true) {
+    private fun loadRolloverQueue(
+        showLoading: Boolean = true,
+        retryFailedMeta: Boolean = false,
+    ) {
         loadQueueJob?.cancel()
         recoveryTasksObserverJob?.cancel()
         recoveryTasksObserverJob = null
-        ensureMetaObserverActive()
+        val requiredMetaAttempt =
+            if (retryFailedMeta && sharedMetaFlow.replayCache
+                    .firstOrNull()
+                    ?.second
+                    ?.isFailure == true
+            ) {
+                (metaRetryTrigger.value + 1L).also { metaRetryTrigger.value = it }
+            } else {
+                metaRetryTrigger.value
+            }
         if (showLoading) {
             _uiState.update { it.copy(isLoading = true, error = null) }
         }
         loadQueueJob =
             viewModelScope.launch {
                 try {
-                    loadRolloverQueueInternal(showLoading = showLoading)
+                    loadRolloverQueueInternal(
+                        showLoading = showLoading,
+                        requiredMetaAttempt = requiredMetaAttempt,
+                    )
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
@@ -201,10 +238,18 @@ class MonthlyReflectionViewModel(
             }
     }
 
-    private suspend fun loadRolloverQueueInternal(showLoading: Boolean) {
+    private suspend fun loadRolloverQueueInternal(
+        showLoading: Boolean,
+        requiredMetaAttempt: Long,
+    ) {
         val previousState = _uiState.value
         val wasEligibleBeforeRefresh = hasLoadedQueue && previousState.isRolloverEligible
-        val activeMonth = taskRepository.observeJournalMeta().first().activeYearMonth
+        val activeMonth =
+            sharedMetaFlow
+                .first { (attempt, _) -> attempt >= requiredMetaAttempt }
+                .second
+                .getOrThrow()
+                .activeYearMonth
         val today = clockProvider.today()
         val currentCalendarMonth = YearMonth.from(today)
         val isOffline = connectivityRepository.isCurrentlyOffline()
@@ -224,14 +269,14 @@ class MonthlyReflectionViewModel(
         if (mode == RolloverMode.LATE_SYNCED_RECOVERY && queue.isEmpty()) {
             if (wasEligibleBeforeRefresh) {
                 hasLoadedQueue = true
-                completeExternally(
+                triggerExternalCompletion(
                     activeYearMonth = activeMonth,
                     completedMode = previousState.mode,
                 )
                 return
             }
             if (!isOffline) {
-                clearDraftSafely(markCompleted = true)
+                draftSaver.clear(lockWrites = true)
             }
             hasLoadedQueue = true
             _uiState.value =
@@ -253,7 +298,7 @@ class MonthlyReflectionViewModel(
         val mergedItems = mergeQueueWithDraft(queue = queue, draft = savedDraft, today = today)
         val prunedDraft = buildDraftFromItems(mergedItems)
 
-        draftClearedAfterCompletion = false
+        draftSaver.unlock()
         hasEmittedExternalCompletion = false
         hasLoadedQueue = true
         _uiState.value =
@@ -267,21 +312,12 @@ class MonthlyReflectionViewModel(
                 isOffline = isOffline,
             )
 
-        val observedMonth = latestObservedActiveMonth
-        if (observedMonth != null && isExternallyCompletedInAdvanceMode(_uiState.value, observedMonth)) {
-            completeExternally(
-                activeYearMonth = observedMonth,
-                completedMode = RolloverMode.MONTHLY_ADVANCE,
-            )
-            return
-        }
-
         if (mode == RolloverMode.LATE_SYNCED_RECOVERY && mergedItems.isNotEmpty()) {
             observeRecoveryExternalCompletion(targetMonth = targetMonth)
         }
 
         if (prunedDraft != savedDraft) {
-            writeDraftSafely(prunedDraft)
+            draftSaver.saveNow()
         }
     }
 
@@ -307,7 +343,7 @@ class MonthlyReflectionViewModel(
             }
 
             MonthlyReflectionIntent.RetryLoad -> {
-                loadRolloverQueue()
+                loadRolloverQueue(retryFailedMeta = true)
             }
 
             MonthlyReflectionIntent.DismissError -> {
@@ -315,11 +351,11 @@ class MonthlyReflectionViewModel(
             }
 
             MonthlyReflectionIntent.DismissSyncNotice -> {
-                _uiState.update { it.copy(syncNotice = null) }
+                _uiState.update { it.copy(hasNewSyncedTasks = false) }
             }
 
             MonthlyReflectionIntent.FlushDraft -> {
-                flushPendingTitleDraft()
+                if (hasLoadedQueue) draftSaver.flush()
             }
 
             MonthlyReflectionIntent.RefreshClock -> {
@@ -347,7 +383,7 @@ class MonthlyReflectionViewModel(
         updateItemAndState(taskId) { item ->
             item.copy(selectedChoice = choice)
         }
-        persistLatestDraftImmediately()
+        if (hasLoadedQueue) draftSaver.launchSaveNow()
     }
 
     private fun updateEditedTitle(
@@ -361,7 +397,7 @@ class MonthlyReflectionViewModel(
                 editedTitle = clamped,
             )
         }
-        scheduleDebouncedTitleDraftSave()
+        if (hasLoadedQueue) draftSaver.scheduleSave()
     }
 
     private fun updateEditedTargetDate(
@@ -374,7 +410,7 @@ class MonthlyReflectionViewModel(
                 editedTargetDate = targetDate,
             )
         }
-        persistLatestDraftImmediately()
+        if (hasLoadedQueue) draftSaver.launchSaveNow()
     }
 
     private fun updateItemAndState(
@@ -387,10 +423,10 @@ class MonthlyReflectionViewModel(
                     if (item.task.id == taskId) transform(item) else item
                 }
             val shouldClearNotice =
-                state.syncNotice != null && updatedItems.all { it.isValidDecision }
+                state.hasNewSyncedTasks && updatedItems.all { it.isValidDecision }
             state.copy(
                 items = updatedItems,
-                syncNotice = if (shouldClearNotice) null else state.syncNotice,
+                hasNewSyncedTasks = state.hasNewSyncedTasks && !shouldClearNotice,
             )
         }
     }
@@ -407,9 +443,8 @@ class MonthlyReflectionViewModel(
                 }
             }
 
-        pendingTitleSaveJob?.cancel()
-        pendingTitleSaveJob = null
-        _uiState.update { it.copy(isCommitting = true, error = null, syncNotice = null) }
+        draftSaver.cancelPending()
+        _uiState.update { it.copy(isCommitting = true, error = null, hasNewSyncedTasks = false) }
 
         viewModelScope.launch {
             val result =
@@ -445,14 +480,14 @@ class MonthlyReflectionViewModel(
                 recoveryTasksObserverJob?.cancel()
                 recoveryTasksObserverJob = null
                 hasEmittedExternalCompletion = true
-                clearDraftSafely(markCompleted = true)
+                draftSaver.clear(lockWrites = true)
                 _uiState.update { state ->
                     state.copy(
                         closingYearMonth = result.targetMonth,
                         items = emptyList(),
                         isCommitting = false,
                         error = null,
-                        syncNotice = null,
+                        hasNewSyncedTasks = false,
                     )
                 }
                 _effects.send(
@@ -479,14 +514,14 @@ class MonthlyReflectionViewModel(
                         items = refreshedItems,
                         isCommitting = false,
                         error = null,
-                        syncNotice = RolloverSyncNotice.NEW_TASKS_SYNCED,
+                        hasNewSyncedTasks = true,
                     )
                 }
-                writeDraftSafely(buildDraftFromItems(refreshedItems))
+                draftSaver.saveNow()
             }
 
             is RolloverExecutionResult.AlreadyUpToDate -> {
-                completeExternally(
+                triggerExternalCompletion(
                     activeYearMonth = result.activeYearMonth,
                     completedMode = _uiState.value.mode,
                 )
@@ -504,99 +539,30 @@ class MonthlyReflectionViewModel(
         }
     }
 
-    private suspend fun completeExternally(
+    private fun triggerExternalCompletion(
         activeYearMonth: YearMonth,
         completedMode: RolloverMode,
     ) {
         if (hasEmittedExternalCompletion) return
         hasEmittedExternalCompletion = true
-        val currentJob = coroutineContext[Job]
-        if (loadQueueJob != currentJob) {
-            loadQueueJob?.cancel()
-            loadQueueJob = null
-        }
-        if (recoveryTasksObserverJob != currentJob) {
-            recoveryTasksObserverJob?.cancel()
-            recoveryTasksObserverJob = null
-        }
-        clearDraftSafely(markCompleted = true)
+        loadQueueJob?.cancel()
+        loadQueueJob = null
+        recoveryTasksObserverJob?.cancel()
+        recoveryTasksObserverJob = null
         _uiState.update { state ->
             state.copy(
                 closingYearMonth = activeYearMonth,
                 mode = RolloverMode.LATE_SYNCED_RECOVERY,
                 items = emptyList(),
+                isLoading = false,
                 isCommitting = false,
                 error = null,
-                syncNotice = null,
+                hasNewSyncedTasks = false,
             )
         }
-        _effects.send(MonthlyReflectionEffect.AlreadyCompletedExternally(mode = completedMode))
-    }
-
-    private fun persistLatestDraftImmediately() {
-        if (!hasLoadedQueue || draftClearedAfterCompletion) return
-        pendingTitleSaveJob?.cancel()
-        pendingTitleSaveJob = null
         viewModelScope.launch {
-            persistLatestUiDraft()
-        }
-    }
-
-    private fun scheduleDebouncedTitleDraftSave() {
-        if (!hasLoadedQueue || draftClearedAfterCompletion) return
-        pendingTitleSaveJob?.cancel()
-        pendingTitleSaveJob =
-            viewModelScope.launch {
-                delay(TITLE_DRAFT_DEBOUNCE_MILLIS)
-                persistLatestUiDraft()
-            }
-    }
-
-    private fun flushPendingTitleDraft() {
-        if (!hasLoadedQueue || draftClearedAfterCompletion) return
-        if (pendingTitleSaveJob?.isActive != true) return
-        pendingTitleSaveJob?.cancel()
-        pendingTitleSaveJob = null
-        viewModelScope.launch {
-            persistLatestUiDraft()
-        }
-    }
-
-    private suspend fun persistLatestUiDraft() {
-        withContext(NonCancellable) {
-            draftWriteMutex.withLock {
-                if (draftClearedAfterCompletion) return@withLock
-                val latestDraft = buildDraftFromItems(_uiState.value.items)
-                runDraftIo {
-                    rolloverDraftRepository.saveDraft(latestDraft)
-                }
-            }
-        }
-    }
-
-    private suspend fun writeDraftSafely(draft: RolloverDraft) {
-        withContext(NonCancellable) {
-            draftWriteMutex.withLock {
-                if (draftClearedAfterCompletion) return@withLock
-                runDraftIo {
-                    rolloverDraftRepository.saveDraft(draft)
-                }
-            }
-        }
-    }
-
-    private suspend fun clearDraftSafely(markCompleted: Boolean) {
-        pendingTitleSaveJob?.cancel()
-        pendingTitleSaveJob = null
-        withContext(NonCancellable) {
-            draftWriteMutex.withLock {
-                if (markCompleted) {
-                    draftClearedAfterCompletion = true
-                }
-                runDraftIo {
-                    rolloverDraftRepository.clearDraft()
-                }
-            }
+            draftSaver.clear(lockWrites = true)
+            _effects.send(MonthlyReflectionEffect.AlreadyCompletedExternally(mode = completedMode))
         }
     }
 
@@ -666,7 +632,12 @@ class MonthlyReflectionViewModel(
         return if (entries.isEmpty()) RolloverDraft.EMPTY else RolloverDraft(entries = entries)
     }
 
-    private companion object {
-        const val TITLE_DRAFT_DEBOUNCE_MILLIS = 200L
-    }
+    private data class ExternalAdvanceCheckState(
+        val mode: RolloverMode,
+        val isRolloverEligible: Boolean,
+        val targetYearMonth: YearMonth,
+        val isLoading: Boolean,
+        val isCommitting: Boolean,
+        val hasLoadFailed: Boolean,
+    )
 }

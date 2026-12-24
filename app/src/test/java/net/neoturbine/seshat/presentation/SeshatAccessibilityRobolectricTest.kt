@@ -55,7 +55,6 @@ import net.neoturbine.seshat.presentation.journal.JournalUiState
 import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionUiState
 import net.neoturbine.seshat.presentation.rollover.RolloverDraftChoice
 import net.neoturbine.seshat.presentation.rollover.RolloverError
-import net.neoturbine.seshat.presentation.rollover.RolloverSyncNotice
 import net.neoturbine.seshat.presentation.rollover.RolloverTriageItem
 import net.neoturbine.seshat.presentation.screens.ArchiveListScreen
 import net.neoturbine.seshat.presentation.screens.ArchiveMonthScreen
@@ -449,7 +448,7 @@ class SeshatAccessibilityRobolectricTest {
                         targetMonthName = "December",
                         onDismissError = {},
                         onCommit = {},
-                        syncNotice = RolloverSyncNotice.NEW_TASKS_SYNCED,
+                        hasNewSyncedTasks = true,
                     )
                 }
             }
@@ -741,7 +740,7 @@ class SeshatAccessibilityRobolectricTest {
                                     ),
                                 ),
                             error = RolloverError.COMMIT_FAILED,
-                            syncNotice = RolloverSyncNotice.NEW_TASKS_SYNCED,
+                            hasNewSyncedTasks = true,
                         ),
                     onIntent = {},
                     onNavigateBack = {},

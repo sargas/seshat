@@ -18,7 +18,6 @@ import kotlinx.coroutines.test.setMain
 import net.neoturbine.seshat.domain.model.ReflectionStatus
 import net.neoturbine.seshat.domain.model.RolloverDecision
 import net.neoturbine.seshat.domain.model.RolloverDraft
-import net.neoturbine.seshat.domain.model.RolloverMode
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.port.ConnectivityRepository
@@ -724,7 +723,10 @@ class JournalViewModelTest {
             advanceUntilIdle()
 
             // Emit an effect while no UI collector is subscribed (e.g., during backgrounding/rotation)
-            viewModel.onIntent(JournalIntent.NotifyRolloverCompleted(YearMonth.of(2026, 12)))
+            viewModel.onIntent(JournalIntent.CaptureTextChanged("Buffered undo task"))
+            viewModel.onIntent(JournalIntent.SubmitCapture)
+            advanceUntilIdle()
+            viewModel.onIntent(JournalIntent.ToggleTaskDone("task-1"))
             advanceUntilIdle()
 
             val collected = mutableListOf<JournalEffect>()
@@ -733,10 +735,9 @@ class JournalViewModelTest {
             }
             advanceUntilIdle()
 
-            assertEquals(
-                listOf(JournalEffect.ShowRolloverCompletedSnackbar(YearMonth.of(2026, 12))),
-                collected,
-            )
+            assertEquals(1, collected.size)
+            val undoEffect = collected.single() as JournalEffect.ShowUndoSnackbar
+            assertEquals(SnackbarKind.TASK_DONE, undoEffect.kind)
         }
 
     @Test
@@ -1453,33 +1454,87 @@ class JournalViewModelTest {
         }
 
     @Test
-    fun `RefreshClock increments clockRefreshGeneration and status notification intents emit snackbar effects`() =
+    fun `refreshClockAndAwaitState waits for midnight clock update and resolves immediately on load error`() =
         runTest {
+            val oct = YearMonth.of(2026, 10)
+            val repo =
+                FakeTaskRepository(
+                    initialMonth = oct,
+                    initialTasks =
+                        listOf(
+                            Task(
+                                id = "oct-1",
+                                title = "October task",
+                                status = TaskStatus.OPEN,
+                                loggedDate = LocalDate.of(2026, 10, 20),
+                                activeMonth = oct,
+                                createdAt = Instant.ofEpochMilli(100L),
+                            ),
+                        ),
+                )
+            repo.lastDailyReflectionDate.value = LocalDate.of(2026, 10, 31)
+            fakeClock.today = LocalDate.of(2026, 10, 31)
+            val vm = createViewModel(taskRepository = repo)
+            backgroundScope.launch { vm.uiState.collect {} }
+            advanceUntilIdle()
+            assertEquals(ReflectionStatus.CLEAR, vm.uiState.value.reflectionStatus)
+
+            // Cross into November without manually firing RefreshClock first
+            fakeClock.today = LocalDate.of(2026, 11, 1)
+            val refreshed = vm.refreshClockAndAwaitState()
+            assertEquals(LocalDate.of(2026, 11, 1), refreshed.today)
+            assertEquals(ReflectionStatus.MONTHLY_PENDING, refreshed.reflectionStatus)
+
+            // Load failure resolves refreshClockAndAwaitState with hasLoadError = true
+            repo.failNextMetaStream = true
+            vm.onIntent(JournalIntent.RetryLoad)
+            advanceUntilIdle()
+            val errorState = vm.refreshClockAndAwaitState()
+            assertTrue(errorState.hasLoadError)
+        }
+
+    @Test
+    fun `CompleteDailyReflection is ignored when late-synced prior open tasks exist`() =
+        runTest {
+            val oct = YearMonth.of(2026, 10)
+            val nov = YearMonth.of(2026, 11)
+            val repo =
+                FakeTaskRepository(
+                    initialMonth = nov,
+                    initialTasks =
+                        listOf(
+                            Task(
+                                id = "late-oct-1",
+                                title = "Late synced prior task",
+                                status = TaskStatus.OPEN,
+                                loggedDate = LocalDate.of(2026, 10, 29),
+                                activeMonth = oct,
+                                createdAt = Instant.ofEpochMilli(100L),
+                            ),
+                            Task(
+                                id = "nov-1",
+                                title = "Prior day November task",
+                                status = TaskStatus.OPEN,
+                                loggedDate = LocalDate.of(2026, 11, 20),
+                                activeMonth = nov,
+                                createdAt = Instant.ofEpochMilli(200L),
+                            ),
+                        ),
+                )
+            val vm = createViewModel(taskRepository = repo)
             val effects = mutableListOf<JournalEffect>()
+            backgroundScope.launch { vm.uiState.collect {} }
             backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                viewModel.effects.collect { effects += it }
+                vm.effects.collect { effects += it }
             }
-            collectUiState()
             advanceUntilIdle()
 
-            val initialGeneration = viewModel.uiState.value.clockRefreshGeneration
-            viewModel.onIntent(JournalIntent.RefreshClock)
-            advanceUntilIdle()
-            assertEquals(initialGeneration + 1L, viewModel.uiState.value.clockRefreshGeneration)
-
-            viewModel.onIntent(JournalIntent.NotifyAlreadyCaughtUp)
-            viewModel.onIntent(JournalIntent.NotifyRolloverAlreadyCompleted(RolloverMode.MONTHLY_ADVANCE))
-            viewModel.onIntent(JournalIntent.NotifyRolloverAlreadyCompleted(RolloverMode.LATE_SYNCED_RECOVERY))
+            assertEquals(ReflectionStatus.MONTHLY_PENDING, vm.uiState.value.reflectionStatus)
+            vm.onIntent(JournalIntent.CompleteDailyReflection)
             advanceUntilIdle()
 
-            assertEquals(
-                listOf(
-                    JournalEffect.ShowAlreadyCaughtUpSnackbar,
-                    JournalEffect.ShowRolloverAlreadyCompletedSnackbar(RolloverMode.MONTHLY_ADVANCE),
-                    JournalEffect.ShowRolloverAlreadyCompletedSnackbar(RolloverMode.LATE_SYNCED_RECOVERY),
-                ),
-                effects,
-            )
+            assertNull(repo.lastDailyReflectionDateValue)
+            assertTrue(effects.none { it is JournalEffect.DailyReflectionCompleted })
         }
 
     private class FakeConnectivityRepository(

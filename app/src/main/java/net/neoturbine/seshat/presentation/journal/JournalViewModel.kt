@@ -14,7 +14,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
@@ -50,13 +49,13 @@ import java.util.concurrent.ConcurrentHashMap
 class JournalViewModel(
     private val taskRepository: TaskRepository,
     buildMonthFeedUseCase: BuildMonthFeedUseCase,
-    evaluateReflectionStatusUseCase: EvaluateReflectionStatusUseCase = EvaluateReflectionStatusUseCase(),
+    private val evaluateReflectionStatusUseCase: EvaluateReflectionStatusUseCase = EvaluateReflectionStatusUseCase(),
     private val clockProvider: ClockProvider,
     private val connectivityRepository: ConnectivityRepository,
     rolloverDraftRepository: RolloverDraftRepository,
     quickCaptureDraftRepository: QuickCaptureDraftRepository,
     private val savedStateHandle: SavedStateHandle,
-    private val reflectionStatusObserver: ReflectionStatusObserver = ReflectionStatusObserver.NoOp,
+    reflectionStatusObserver: ReflectionStatusObserver = ReflectionStatusObserver.NoOp,
     private val idGenerator: () -> String = { UUID.randomUUID().toString() },
 ) : ViewModel() {
     // Kept outside `uiState`'s combine pipeline so typing in Quick Capture never re-runs
@@ -83,19 +82,11 @@ class JournalViewModel(
     @Volatile
     private var latestJournalMeta: JournalMeta? = null
 
-    private val activeTasksById = MutableStateFlow<Map<String, Task>>(emptyMap())
-    private val latestReflectionStatus = MutableStateFlow<ReflectionStatus?>(null)
+    @Volatile
+    private var latestPriorOpenTasks: List<Task> = emptyList()
 
-    init {
-        viewModelScope.launch {
-            latestReflectionStatus
-                .filterNotNull()
-                .distinctUntilChanged()
-                .collect { status ->
-                    reflectionStatusObserver.onReflectionStatusChanged(status)
-                }
-        }
-    }
+    private val activeTasksById = MutableStateFlow<Map<String, Task>>(emptyMap())
+    private var lastNotifiedReflectionStatus: ReflectionStatus? = null
 
     private fun initialUiState(
         isLoading: Boolean,
@@ -118,11 +109,10 @@ class JournalViewModel(
             isLoading = isLoading,
             isOffline = connectivityRepository.isCurrentlyOffline(),
             hasLoadError = hasLoadError,
-            clockRefreshGeneration = clockRefreshTick.value,
         )
     }
 
-    val uiState: StateFlow<JournalUiState> =
+    private val uiStateSnapshots: StateFlow<UiStateSnapshot> =
         retryTrigger
             .flatMapLatest { attempt ->
                 // Share one metadata listener across Feed/Reflection projections and cache the latest
@@ -150,7 +140,9 @@ class JournalViewModel(
                                 taskRepository
                                     .observeActiveMonthTasks(activeMonth)
                                     .onEach { tasks -> activeTasksById.value = tasks.associateBy { it.id } },
-                                taskRepository.observeOpenTasksBeforeMonth(activeMonth),
+                                taskRepository
+                                    .observeOpenTasksBeforeMonth(activeMonth)
+                                    .onEach { priorTasks -> latestPriorOpenTasks = priorTasks },
                             ) { activeTasks, priorOpenTasks ->
                                 Triple(activeMonth, activeTasks, priorOpenTasks)
                             }
@@ -203,59 +195,67 @@ class JournalViewModel(
                             activeTasks = builtFeeds.tasks,
                             priorOpenTasks = builtFeeds.priorOpenTasks,
                         )
-                    latestReflectionStatus.value = eligibility.status
                     val pendingTarget = eligibility.pendingRolloverTarget
                     val hasLateSyncedPriorOpenTasks = eligibility.hasLateSyncedPriorOpenTasks
                     val hasDraftInProgress =
-                        !metaAndDraft.rolloverDraft.isEmpty &&
-                            when {
-                                pendingTarget != null -> {
-                                    builtFeeds.tasks.any { task ->
-                                        task.activeMonth.isBefore(pendingTarget) &&
-                                            task.status == TaskStatus.OPEN &&
-                                            task.id in metaAndDraft.rolloverDraft.entries
-                                    } ||
-                                        builtFeeds.priorOpenTasks.any { task ->
-                                            task.id in metaAndDraft.rolloverDraft.entries
-                                        }
-                                }
+                        hasMatchingRolloverDraft(
+                            rolloverDraft = metaAndDraft.rolloverDraft,
+                            pendingRolloverTarget = pendingTarget,
+                            hasLateSyncedPriorOpenTasks = hasLateSyncedPriorOpenTasks,
+                            activeTasks = builtFeeds.tasks,
+                            priorOpenTasks = builtFeeds.priorOpenTasks,
+                        )
 
-                                hasLateSyncedPriorOpenTasks -> {
-                                    builtFeeds.priorOpenTasks.any { task ->
-                                        task.id in metaAndDraft.rolloverDraft.entries
-                                    }
-                                }
-
-                                else -> {
-                                    false
-                                }
-                            }
-
-                    JournalUiState(
-                        activeYearMonth = builtFeeds.activeMonth,
-                        today = today,
-                        pendingRolloverTarget = pendingTarget,
-                        hasLateSyncedPriorOpenTasks = hasLateSyncedPriorOpenTasks,
-                        hasRolloverDraftInProgress = hasDraftInProgress,
-                        lastDailyReflectionDate = metaAndDraft.lastDailyReflectionDate,
-                        reflectionStatus = eligibility.status,
-                        feed = builtFeeds.feed,
-                        reflectionFeed = builtFeeds.reflectionFeed,
-                        isLoading = false,
-                        isOffline = isOffline,
-                        hasLoadError = false,
-                        clockRefreshGeneration = refreshTick,
+                    UiStateSnapshot(
+                        state =
+                            JournalUiState(
+                                activeYearMonth = builtFeeds.activeMonth,
+                                today = today,
+                                pendingRolloverTarget = pendingTarget,
+                                hasLateSyncedPriorOpenTasks = hasLateSyncedPriorOpenTasks,
+                                hasRolloverDraftInProgress = hasDraftInProgress,
+                                lastDailyReflectionDate = metaAndDraft.lastDailyReflectionDate,
+                                reflectionStatus = eligibility.status,
+                                feed = builtFeeds.feed,
+                                reflectionFeed = builtFeeds.reflectionFeed,
+                                isLoading = false,
+                                isOffline = isOffline,
+                                hasLoadError = false,
+                            ),
+                        refreshTick = refreshTick,
                     )
                 }.onStart {
                     if (attempt > 0L) {
-                        emit(initialUiState(isLoading = true))
+                        emit(UiStateSnapshot(initialUiState(isLoading = true), clockRefreshTick.value))
                     }
                 }.catch { _ ->
                     latestJournalMeta = null
                     activeTasksById.value = emptyMap()
-                    emit(initialUiState(isLoading = false, hasLoadError = true))
+                    latestPriorOpenTasks = emptyList()
+                    emit(
+                        UiStateSnapshot(
+                            initialUiState(isLoading = false, hasLoadError = true),
+                            clockRefreshTick.value,
+                        ),
+                    )
+                }
+            }.onEach { snapshot ->
+                val state = snapshot.state
+                if (!state.isLoading && !state.hasLoadError && state.reflectionStatus != lastNotifiedReflectionStatus) {
+                    lastNotifiedReflectionStatus = state.reflectionStatus
+                    reflectionStatusObserver.onReflectionStatusChanged(state.reflectionStatus)
                 }
             }.stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5_000),
+                initialValue = UiStateSnapshot(initialUiState(isLoading = true), 0L),
+            )
+
+    val uiState: StateFlow<JournalUiState> =
+        uiStateSnapshots
+            .map { it.state }
+            .distinctUntilChanged()
+            .stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(5_000),
                 initialValue = initialUiState(isLoading = true),
@@ -273,6 +273,16 @@ class JournalViewModel(
                 initialValue = null,
             )
 
+    internal suspend fun refreshClockAndAwaitState(): JournalUiState {
+        val targetTick = clockRefreshTick.value + 1L
+        clockRefreshTick.value = targetTick
+        return uiStateSnapshots
+            .first { snapshot ->
+                !snapshot.state.isLoading &&
+                    (snapshot.state.hasLoadError || snapshot.refreshTick >= targetTick)
+            }.state
+    }
+
     fun onIntent(intent: JournalIntent) {
         when (intent) {
             is JournalIntent.CaptureTextChanged -> {
@@ -288,11 +298,22 @@ class JournalViewModel(
             }
 
             is JournalIntent.ToggleTaskDone -> {
-                toggleDone(intent.taskId)
+                toggleTaskStatus(
+                    taskId = intent.taskId,
+                    targetStatus = TaskStatus.DONE,
+                    setSnackbarKind = SnackbarKind.TASK_DONE,
+                    reopenSnackbarKind = SnackbarKind.TASK_REOPENED,
+                )
             }
 
             is JournalIntent.ToggleTaskCrossedOut -> {
-                toggleCrossedOut(intent.taskId)
+                toggleTaskStatus(
+                    taskId = intent.taskId,
+                    targetStatus = TaskStatus.CROSSED_OUT,
+                    setSnackbarKind = SnackbarKind.TASK_CROSSED_OUT,
+                    reopenSnackbarKind = SnackbarKind.TASK_RESTORED,
+                    dismissEditorIfOpen = true,
+                )
             }
 
             is JournalIntent.OpenTaskEditor -> {
@@ -329,29 +350,6 @@ class JournalViewModel(
 
             JournalIntent.RetryLoad -> {
                 retryTrigger.value = retryTrigger.value + 1
-            }
-
-            is JournalIntent.NotifyRolloverCompleted -> {
-                viewModelScope.launch {
-                    _effects.send(
-                        JournalEffect.ShowRolloverCompletedSnackbar(
-                            targetMonth = intent.targetMonth,
-                            mode = intent.mode,
-                        ),
-                    )
-                }
-            }
-
-            JournalIntent.NotifyAlreadyCaughtUp -> {
-                viewModelScope.launch {
-                    _effects.send(JournalEffect.ShowAlreadyCaughtUpSnackbar)
-                }
-            }
-
-            is JournalIntent.NotifyRolloverAlreadyCompleted -> {
-                viewModelScope.launch {
-                    _effects.send(JournalEffect.ShowRolloverAlreadyCompletedSnackbar(mode = intent.mode))
-                }
             }
         }
     }
@@ -410,80 +408,23 @@ class JournalViewModel(
     private suspend fun findTask(taskId: String): Task? =
         activeTasksById.value[taskId] ?: taskRepository.getTaskById(taskId)
 
-    private fun toggleDone(taskId: String) {
+    private fun toggleTaskStatus(
+        taskId: String,
+        targetStatus: TaskStatus,
+        setSnackbarKind: SnackbarKind,
+        reopenSnackbarKind: SnackbarKind,
+        dismissEditorIfOpen: Boolean = false,
+    ) {
         viewModelScope.launch {
             withTaskLock(taskId) {
                 runMutation {
                     val current = findTask(taskId) ?: return@runMutation
-                    val (nextStatus, nextResolvedAt, snackbarKind) =
-                        when (current.status) {
-                            TaskStatus.DONE -> {
-                                Triple(TaskStatus.OPEN, null, SnackbarKind.TASK_REOPENED)
-                            }
-
-                            TaskStatus.OPEN, TaskStatus.CROSSED_OUT -> {
-                                Triple(
-                                    TaskStatus.DONE,
-                                    clockProvider.now(),
-                                    SnackbarKind.TASK_DONE,
-                                )
-                            }
-
-                            TaskStatus.MIGRATED -> {
-                                return@runMutation
-                            }
-                        }
-                    val updated =
-                        current.copy(
-                            status = nextStatus,
-                            resolvedAt = nextResolvedAt,
-                        )
-                    taskRepository.updateTask(
-                        existing = current,
-                        updated = updated,
-                    )
-                    activeTasksById.value = activeTasksById.value + (updated.id to updated)
-                    _effects.send(
-                        JournalEffect.ShowUndoSnackbar(
-                            kind = snackbarKind,
-                            undoAction =
-                                UndoAction.RevertTaskStatus(
-                                    taskId = current.id,
-                                    activeMonth = current.activeMonth,
-                                    previousStatus = current.status,
-                                    previousResolvedAt = current.resolvedAt,
-                                ),
-                        ),
-                    )
-                }
-            }
-        }
-    }
-
-    private fun toggleCrossedOut(taskId: String) {
-        viewModelScope.launch {
-            withTaskLock(taskId) {
-                runMutation {
-                    val current = findTask(taskId) ?: return@runMutation
-                    val (nextStatus, nextResolvedAt, snackbarKind) =
-                        when (current.status) {
-                            TaskStatus.CROSSED_OUT -> {
-                                Triple(TaskStatus.OPEN, null, SnackbarKind.TASK_RESTORED)
-                            }
-
-                            TaskStatus.OPEN, TaskStatus.DONE -> {
-                                Triple(
-                                    TaskStatus.CROSSED_OUT,
-                                    clockProvider.now(),
-                                    SnackbarKind.TASK_CROSSED_OUT,
-                                )
-                            }
-
-                            TaskStatus.MIGRATED -> {
-                                return@runMutation
-                            }
-                        }
-                    if (editingTaskId.value == taskId) {
+                    if (current.status == TaskStatus.MIGRATED) return@runMutation
+                    val isReopening = current.status == targetStatus
+                    val nextStatus = if (isReopening) TaskStatus.OPEN else targetStatus
+                    val nextResolvedAt = if (isReopening) null else clockProvider.now()
+                    val snackbarKind = if (isReopening) reopenSnackbarKind else setSnackbarKind
+                    if (dismissEditorIfOpen && editingTaskId.value == taskId) {
                         setEditingTaskId(null)
                     }
                     val updated =
@@ -516,7 +457,7 @@ class JournalViewModel(
     private fun saveEdits(
         taskId: String,
         newTitle: String,
-        targetDate: java.time.LocalDate?,
+        targetDate: LocalDate?,
     ) {
         val trimmed = newTitle.trim().take(Task.MAX_TITLE_LENGTH)
         if (trimmed.isEmpty()) return
@@ -567,23 +508,17 @@ class JournalViewModel(
             runMutation {
                 val today = clockProvider.today()
                 val meta = currentJournalMeta()
-                // Monthly Reflection takes precedence and covers that day's reflection.
-                if (YearMonth.from(today).isAfter(meta.activeYearMonth)) {
-                    return@runMutation
-                }
-                val hasReviewableEntries =
-                    activeTasksById.value.values.any { task ->
-                        !task.activeMonth.isBefore(meta.activeYearMonth) &&
-                            task.status != TaskStatus.MIGRATED &&
-                            task.loggedDate != today
-                    }
-                if (!hasReviewableEntries) {
+                val status =
+                    evaluateReflectionStatusUseCase(
+                        today = today,
+                        meta = meta,
+                        activeTasks = activeTasksById.value.values.toList(),
+                        priorOpenTasks = latestPriorOpenTasks,
+                    )
+                if (status != ReflectionStatus.DAILY_PENDING) {
                     return@runMutation
                 }
                 val previousDate = meta.lastDailyReflectionDate
-                if (previousDate != null && !previousDate.isBefore(today)) {
-                    return@runMutation
-                }
                 taskRepository.setLastDailyReflectionDate(today)
                 _effects.send(
                     JournalEffect.DailyReflectionCompleted(
@@ -693,7 +628,41 @@ class JournalViewModel(
         val rolloverDraft: RolloverDraft,
     )
 
+    private data class UiStateSnapshot(
+        val state: JournalUiState,
+        val refreshTick: Long,
+    )
+
     internal companion object {
         const val KEY_EDITING_TASK_ID = "editing_task_id"
+    }
+}
+
+private fun hasMatchingRolloverDraft(
+    rolloverDraft: RolloverDraft,
+    pendingRolloverTarget: YearMonth?,
+    hasLateSyncedPriorOpenTasks: Boolean,
+    activeTasks: List<Task>,
+    priorOpenTasks: List<Task>,
+): Boolean {
+    if (rolloverDraft.isEmpty) return false
+    val draftTaskIds = rolloverDraft.entries.keys
+    return when {
+        pendingRolloverTarget != null -> {
+            activeTasks.any { task ->
+                task.activeMonth.isBefore(pendingRolloverTarget) &&
+                    task.status == TaskStatus.OPEN &&
+                    task.id in draftTaskIds
+            } ||
+                priorOpenTasks.any { task -> task.id in draftTaskIds }
+        }
+
+        hasLateSyncedPriorOpenTasks -> {
+            priorOpenTasks.any { task -> task.id in draftTaskIds }
+        }
+
+        else -> {
+            false
+        }
     }
 }

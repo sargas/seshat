@@ -3,7 +3,6 @@ package net.neoturbine.seshat.presentation.journal
 import androidx.compose.runtime.Immutable
 import net.neoturbine.seshat.domain.model.MonthFeed
 import net.neoturbine.seshat.domain.model.ReflectionStatus
-import net.neoturbine.seshat.domain.model.RolloverMode
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import java.time.Instant
@@ -31,7 +30,6 @@ data class JournalUiState(
     val isLoading: Boolean = true,
     val isOffline: Boolean = false,
     val hasLoadError: Boolean = false,
-    val clockRefreshGeneration: Long = 0L,
 ) {
     val hasPendingRollover: Boolean
         get() = pendingRolloverTarget != null
@@ -93,17 +91,6 @@ sealed interface JournalIntent {
     data object RefreshClock : JournalIntent
 
     data object RetryLoad : JournalIntent
-
-    data class NotifyRolloverCompleted(
-        val targetMonth: YearMonth,
-        val mode: RolloverMode = RolloverMode.MONTHLY_ADVANCE,
-    ) : JournalIntent
-
-    data object NotifyAlreadyCaughtUp : JournalIntent
-
-    data class NotifyRolloverAlreadyCompleted(
-        val mode: RolloverMode = RolloverMode.MONTHLY_ADVANCE,
-    ) : JournalIntent
 }
 
 enum class SnackbarKind {
@@ -140,17 +127,6 @@ sealed interface JournalEffect {
 
     data class DailyReflectionCompleted(
         val undoAction: UndoAction.RestoreDailyReflection,
-    ) : JournalEffect
-
-    data class ShowRolloverCompletedSnackbar(
-        val targetMonth: YearMonth,
-        val mode: RolloverMode = RolloverMode.MONTHLY_ADVANCE,
-    ) : JournalEffect
-
-    data object ShowAlreadyCaughtUpSnackbar : JournalEffect
-
-    data class ShowRolloverAlreadyCompletedSnackbar(
-        val mode: RolloverMode = RolloverMode.MONTHLY_ADVANCE,
     ) : JournalEffect
 
     data object ShowStorageError : JournalEffect

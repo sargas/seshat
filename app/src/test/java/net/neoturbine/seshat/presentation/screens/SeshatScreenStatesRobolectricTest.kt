@@ -24,7 +24,6 @@ import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionIntent
 import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionUiState
 import net.neoturbine.seshat.presentation.rollover.RolloverDraftChoice
 import net.neoturbine.seshat.presentation.rollover.RolloverError
-import net.neoturbine.seshat.presentation.rollover.RolloverSyncNotice
 import net.neoturbine.seshat.presentation.rollover.RolloverTriageItem
 import net.neoturbine.seshat.presentation.settings.AccountDeletionError
 import net.neoturbine.seshat.presentation.settings.AccountDeletionUiState
@@ -236,7 +235,7 @@ class SeshatScreenStatesRobolectricTest {
                             RolloverTriageItem(task = sampleTask, selectedChoice = RolloverDraftChoice.MARK_DONE),
                         ),
                     error = RolloverError.COMMIT_FAILED,
-                    syncNotice = RolloverSyncNotice.NEW_TASKS_SYNCED,
+                    hasNewSyncedTasks = true,
                 )
         }
         composeTestRule.waitForIdle()
@@ -280,13 +279,13 @@ class SeshatScreenStatesRobolectricTest {
         composeTestRule.onNodeWithTag("rollover_not_needed_state").assertIsDisplayed()
         composeTestRule.onNodeWithTag("rollover_commit_button").assertDoesNotExist()
 
-        // 5. Back button and ON_STOP both flush pending draft
+        // 5. Back button, ON_PAUSE, and ON_STOP flush pending draft
         composeTestRule.onNodeWithTag("rollover_back_button").performClick()
         composeTestRule.runOnUiThread {
             testLifecycleOwner.registry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
         }
         composeTestRule.waitForIdle()
         assertEquals(1, backClicks)
-        assertEquals(2, intents.count { it == MonthlyReflectionIntent.FlushDraft })
+        assertEquals(3, intents.count { it == MonthlyReflectionIntent.FlushDraft })
     }
 }

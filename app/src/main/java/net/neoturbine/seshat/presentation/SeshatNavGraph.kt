@@ -1,0 +1,342 @@
+package net.neoturbine.seshat.presentation
+
+import android.content.res.Resources
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLocale
+import androidx.compose.ui.platform.LocalResources
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.viewmodel.MutableCreationExtras
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavHostController
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
+import net.neoturbine.seshat.R
+import net.neoturbine.seshat.domain.model.RolloverMode
+import net.neoturbine.seshat.presentation.adaptive.SeshatWindowLayout
+import net.neoturbine.seshat.presentation.archive.ArchiveIntent
+import net.neoturbine.seshat.presentation.archive.ArchiveMonthIntent
+import net.neoturbine.seshat.presentation.archive.ArchiveMonthViewModel
+import net.neoturbine.seshat.presentation.archive.ArchiveViewModel
+import net.neoturbine.seshat.presentation.components.formatMonthHeader
+import net.neoturbine.seshat.presentation.journal.JournalIntent
+import net.neoturbine.seshat.presentation.journal.JournalUiState
+import net.neoturbine.seshat.presentation.navigation.SeshatNavTransitions
+import net.neoturbine.seshat.presentation.navigation.SeshatRoute
+import net.neoturbine.seshat.presentation.navigation.popBackStackIfResumed
+import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionEffect
+import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionViewModel
+import net.neoturbine.seshat.presentation.screens.ArchiveListDetailScreen
+import net.neoturbine.seshat.presentation.screens.ArchiveMonthScreen
+import net.neoturbine.seshat.presentation.screens.DailyReflectionScreen
+import net.neoturbine.seshat.presentation.screens.FeedScreen
+import net.neoturbine.seshat.presentation.screens.MonthlyReflectionScreen
+import net.neoturbine.seshat.presentation.screens.SettingsScreen
+import net.neoturbine.seshat.presentation.settings.AccountDeletionUiState
+import net.neoturbine.seshat.presentation.settings.SettingsViewModel
+import java.time.YearMonth
+import java.util.Locale
+
+@Stable
+internal class SeshatNavigator(
+    private val navController: NavHostController,
+) {
+    fun openTopLevelTab(route: SeshatRoute) {
+        navController.navigate(route) {
+            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+
+    fun openDrillDown(route: SeshatRoute) {
+        navController.navigate(route) { launchSingleTop = true }
+    }
+
+    fun navigateBack() {
+        navController.popBackStackIfResumed()
+    }
+
+    fun popMonthlyReflection() {
+        navController.popBackStack<SeshatRoute.MonthlyReflection>(inclusive = true)
+    }
+
+    fun navigateFromLaunch(action: LaunchRoutingAction) {
+        when (action) {
+            LaunchRoutingAction.NONE -> {
+                return
+            }
+
+            LaunchRoutingAction.OPEN_FEED,
+            LaunchRoutingAction.OPEN_FEED_ALREADY_CAUGHT_UP,
+            -> {
+                navController.popBackStack<SeshatRoute.Feed>(inclusive = false)
+            }
+
+            LaunchRoutingAction.OPEN_DAILY_REFLECTION -> {
+                if (navController.currentDestination?.hasRoute<SeshatRoute.DailyReflection>() != true) {
+                    navController.popBackStack<SeshatRoute.Feed>(inclusive = false)
+                    openTopLevelTab(SeshatRoute.DailyReflection)
+                }
+            }
+
+            LaunchRoutingAction.OPEN_MONTHLY_REFLECTION -> {
+                if (navController.currentDestination?.hasRoute<SeshatRoute.MonthlyReflection>() != true) {
+                    navController.popBackStack<SeshatRoute.Feed>(inclusive = false)
+                    openDrillDown(SeshatRoute.MonthlyReflection)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun rememberSeshatNavigator(navController: NavHostController): SeshatNavigator =
+    remember(navController) {
+        SeshatNavigator(navController)
+    }
+
+internal data class JournalNavigationContent(
+    val journalUiState: JournalUiState,
+    val captureTextFlow: StateFlow<String>,
+    val onJournalIntent: (JournalIntent) -> Unit,
+    val feedListState: LazyListState,
+    val reflectionListState: LazyListState,
+    val windowLayout: SeshatWindowLayout,
+)
+
+@Composable
+internal fun SeshatNavigationGraph(
+    navController: NavHostController,
+    viewModelFactory: ViewModelProvider.Factory,
+    content: JournalNavigationContent,
+    navigator: SeshatNavigator,
+    snackbarController: SeshatSnackbarController,
+    onSignOut: () -> Unit,
+    accountDeletionState: AccountDeletionUiState = AccountDeletionUiState(),
+    onDeleteAccount: () -> Unit = {},
+    onDismissDeleteAccountError: () -> Unit = {},
+) {
+    NavHost(
+        navController = navController,
+        startDestination = SeshatRoute.Feed,
+        enterTransition = { SeshatNavTransitions.enterTransition(this) },
+        exitTransition = { SeshatNavTransitions.exitTransition(this) },
+        popEnterTransition = { SeshatNavTransitions.popEnterTransition(this) },
+        popExitTransition = { SeshatNavTransitions.popExitTransition(this) },
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        composable<SeshatRoute.Feed> {
+            FeedScreen(
+                uiState = content.journalUiState,
+                captureTextFlow = content.captureTextFlow,
+                onIntent = content.onJournalIntent,
+                onOpenRollover = { navigator.openDrillDown(SeshatRoute.MonthlyReflection) },
+                onOpenDailyReflection = { navigator.openTopLevelTab(SeshatRoute.DailyReflection) },
+                onOpenArchive = { navigator.openDrillDown(SeshatRoute.Archive) },
+                onOpenSettings = { navigator.openDrillDown(SeshatRoute.Settings) },
+                listState = content.feedListState,
+                windowLayout = content.windowLayout,
+            )
+        }
+        composable<SeshatRoute.DailyReflection> {
+            DailyReflectionScreen(
+                uiState = content.journalUiState,
+                onIntent = content.onJournalIntent,
+                onOpenArchive = { navigator.openDrillDown(SeshatRoute.Archive) },
+                onOpenSettings = { navigator.openDrillDown(SeshatRoute.Settings) },
+                listState = content.reflectionListState,
+                windowLayout = content.windowLayout,
+            )
+        }
+        composable<SeshatRoute.MonthlyReflection> { entry ->
+            MonthlyReflectionDestination(
+                entry = entry,
+                viewModelFactory = viewModelFactory,
+                navigator = navigator,
+                snackbarController = snackbarController,
+                windowLayout = content.windowLayout,
+            )
+        }
+        composable<SeshatRoute.Archive> { entry ->
+            ArchiveDestination(entry, viewModelFactory, navigator)
+        }
+        composable<SeshatRoute.Settings> { entry ->
+            SettingsDestination(
+                entry = entry,
+                viewModelFactory = viewModelFactory,
+                onSignOut = onSignOut,
+                accountDeletionState = accountDeletionState,
+                onDeleteAccount = onDeleteAccount,
+                onDismissDeleteAccountError = onDismissDeleteAccountError,
+                navigator = navigator,
+            )
+        }
+    }
+}
+
+@Composable
+private fun MonthlyReflectionDestination(
+    entry: NavBackStackEntry,
+    viewModelFactory: ViewModelProvider.Factory,
+    navigator: SeshatNavigator,
+    snackbarController: SeshatSnackbarController,
+    windowLayout: SeshatWindowLayout,
+    rolloverViewModel: MonthlyReflectionViewModel =
+        viewModel(viewModelStoreOwner = entry, factory = viewModelFactory),
+) {
+    val rolloverState by rolloverViewModel.uiState.collectAsStateWithLifecycle()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val currentResources by rememberUpdatedState(LocalResources.current)
+    val currentLocale by rememberUpdatedState(LocalLocale.current.platformLocale)
+    LaunchedEffect(rolloverViewModel, lifecycleOwner, navigator, snackbarController) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            withContext(Dispatchers.Main.immediate) {
+                rolloverViewModel.effects.collect { effect ->
+                    val message = effect.toSnackbarMessage(currentResources, currentLocale)
+                    // Pop before showing the snackbar so DismissSnackbarOnNavigationEffect clears only prior snackbars.
+                    navigator.popMonthlyReflection()
+                    snackbarController.showMessage(message)
+                }
+            }
+        }
+    }
+    MonthlyReflectionScreen(
+        uiState = rolloverState,
+        onIntent = rolloverViewModel::onIntent,
+        onNavigateBack = navigator::navigateBack,
+        windowLayout = windowLayout,
+    )
+}
+
+@Composable
+private fun ArchiveDestination(
+    entry: NavBackStackEntry,
+    viewModelFactory: ViewModelProvider.Factory,
+    navigator: SeshatNavigator,
+    archiveViewModel: ArchiveViewModel = viewModel(viewModelStoreOwner = entry, factory = viewModelFactory),
+) {
+    val archiveState by archiveViewModel.uiState.collectAsStateWithLifecycle()
+    ArchiveListDetailScreen(
+        uiState = archiveState,
+        onNavigateBack = navigator::navigateBack,
+        onRetry = { archiveViewModel.onIntent(ArchiveIntent.RetryLoad) },
+        detailPane = { yearMonth, showBack, onBack ->
+            ArchiveMonthPane(
+                entry = entry,
+                yearMonth = yearMonth,
+                viewModelFactory = viewModelFactory,
+                showBack = showBack,
+                onBack = onBack,
+                onReviewOpenTasks = { navigator.openDrillDown(SeshatRoute.MonthlyReflection) },
+            )
+        },
+    )
+}
+
+@Composable
+private fun ArchiveMonthPane(
+    entry: NavBackStackEntry,
+    yearMonth: YearMonth,
+    viewModelFactory: ViewModelProvider.Factory,
+    showBack: Boolean,
+    onBack: () -> Unit,
+    onReviewOpenTasks: () -> Unit,
+    archiveMonthViewModel: ArchiveMonthViewModel =
+        viewModel(
+            viewModelStoreOwner = entry,
+            key = "archive_month_$yearMonth",
+            factory = viewModelFactory,
+            extras =
+                MutableCreationExtras(entry.defaultViewModelCreationExtras).apply {
+                    set(ArchiveMonthViewModel.YEAR_MONTH_KEY, yearMonth)
+                },
+        ),
+) {
+    val monthState by archiveMonthViewModel.uiState.collectAsStateWithLifecycle()
+    ArchiveMonthScreen(
+        yearMonth = monthState.yearMonth,
+        detail = monthState.detail,
+        isLoading = monthState.isLoading,
+        hasLoadError = monthState.hasLoadError,
+        hasOpenTasks = monthState.hasOpenTasks,
+        onReviewOpenTasks = onReviewOpenTasks,
+        onRetry = { archiveMonthViewModel.onIntent(ArchiveMonthIntent.RetryLoad) },
+        onNavigateBack = if (showBack) onBack else null,
+    )
+}
+
+@Composable
+private fun SettingsDestination(
+    entry: NavBackStackEntry,
+    viewModelFactory: ViewModelProvider.Factory,
+    onSignOut: () -> Unit,
+    accountDeletionState: AccountDeletionUiState,
+    onDeleteAccount: () -> Unit,
+    onDismissDeleteAccountError: () -> Unit,
+    navigator: SeshatNavigator,
+    settingsViewModel: SettingsViewModel = viewModel(viewModelStoreOwner = entry, factory = viewModelFactory),
+) {
+    val settingsState by settingsViewModel.uiState.collectAsStateWithLifecycle()
+    SettingsScreen(
+        uiState = settingsState,
+        onIntent = settingsViewModel::onIntent,
+        onNavigateBack = navigator::navigateBack,
+        onSignOut = onSignOut,
+        accountDeletionState = accountDeletionState,
+        onDeleteAccount = onDeleteAccount,
+        onDismissDeleteAccountError = onDismissDeleteAccountError,
+    )
+}
+
+private fun MonthlyReflectionEffect.toSnackbarMessage(
+    resources: Resources,
+    locale: Locale,
+): String =
+    when (this) {
+        is MonthlyReflectionEffect.RolloverCompleted -> {
+            when (mode) {
+                RolloverMode.MONTHLY_ADVANCE -> {
+                    resources.getString(
+                        R.string.snackbar_rollover_completed,
+                        formatMonthHeader(targetMonth, locale),
+                    )
+                }
+
+                RolloverMode.LATE_SYNCED_RECOVERY -> {
+                    resources.getString(R.string.snackbar_late_synced_reviewed)
+                }
+            }
+        }
+
+        is MonthlyReflectionEffect.AlreadyCompletedExternally -> {
+            val messageRes =
+                when (mode) {
+                    RolloverMode.MONTHLY_ADVANCE -> {
+                        R.string.snackbar_rollover_already_completed
+                    }
+
+                    RolloverMode.LATE_SYNCED_RECOVERY -> {
+                        R.string.snackbar_late_synced_already_reviewed
+                    }
+                }
+            resources.getString(messageRes)
+        }
+    }
