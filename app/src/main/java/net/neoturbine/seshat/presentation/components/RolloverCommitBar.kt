@@ -117,22 +117,13 @@ private fun OfflineRolloverNoticeBanner(
                     stringResource(R.string.rollover_recovery_offline_notice)
                 }
             }
-        Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = colorScheme.secondaryContainer,
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .semantics { liveRegion = LiveRegionMode.Polite }
-                    .testTag("rollover_offline_notice_banner"),
-        ) {
-            Text(
-                text = noticeText,
-                style = MaterialTheme.typography.bodySmall,
-                color = colorScheme.onSecondaryContainer,
-                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-            )
-        }
+        StatusBanner(
+            text = noticeText,
+            containerColor = colorScheme.secondaryContainer,
+            contentColor = colorScheme.onSecondaryContainer,
+            testTag = "rollover_offline_notice_banner",
+            liveRegion = LiveRegionMode.Polite,
+        )
     }
 }
 
@@ -180,8 +171,8 @@ private fun StatusBanner(
     contentColor: androidx.compose.ui.graphics.Color,
     testTag: String,
     liveRegion: LiveRegionMode,
-    onDismiss: () -> Unit,
-    dismissButtonTestTag: String,
+    onDismiss: (() -> Unit)? = null,
+    dismissButtonTestTag: String? = null,
 ) {
     Surface(
         shape = RoundedCornerShape(10.dp),
@@ -192,11 +183,14 @@ private fun StatusBanner(
                 .semantics { this.liveRegion = liveRegion }
                 .testTag(testTag),
     ) {
+        val rowPadding =
+            if (onDismiss != null) {
+                PaddingValues(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp)
+            } else {
+                PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+            }
         Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+            modifier = Modifier.fillMaxWidth().padding(rowPadding),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -206,19 +200,21 @@ private fun StatusBanner(
                 color = contentColor,
                 modifier = Modifier.weight(1f),
             )
-            IconButton(
-                onClick = onDismiss,
-                modifier =
-                    Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag(dismissButtonTestTag),
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Close,
-                    contentDescription = stringResource(R.string.action_dismiss),
-                    tint = contentColor,
-                    modifier = Modifier.size(18.dp),
-                )
+            if (onDismiss != null) {
+                IconButton(
+                    onClick = onDismiss,
+                    modifier =
+                        Modifier
+                            .minimumInteractiveComponentSize()
+                            .then(dismissButtonTestTag?.let(Modifier::testTag) ?: Modifier),
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Close,
+                        contentDescription = stringResource(R.string.action_dismiss),
+                        tint = contentColor,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
         }
     }

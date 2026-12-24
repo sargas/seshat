@@ -6,15 +6,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -46,32 +48,33 @@ fun ArchiveTaskRow(
     val colorScheme = MaterialTheme.colorScheme
     val fadedColor = SeshatThemeTokens.extendedColors.resolvedInk
 
-    val textColor =
-        when (task.status) {
-            TaskStatus.OPEN -> colorScheme.onSurface
-            TaskStatus.DONE, TaskStatus.CROSSED_OUT, TaskStatus.MIGRATED -> fadedColor
-        }
-
+    val textColor = if (task.isOpen) colorScheme.onSurface else fadedColor
     val textDecoration =
-        when (task.status) {
-            TaskStatus.DONE, TaskStatus.CROSSED_OUT -> TextDecoration.LineThrough
-            TaskStatus.MIGRATED, TaskStatus.OPEN -> TextDecoration.None
+        if (task.status == TaskStatus.DONE || task.status == TaskStatus.CROSSED_OUT) {
+            TextDecoration.LineThrough
+        } else {
+            TextDecoration.None
         }
-
     val rowDescription = archiveTaskRowDescription(task)
+    val firstLineHeight =
+        with(LocalDensity.current) {
+            MaterialTheme.typography.bodyLarge.lineHeight
+                .toDp()
+        }
+    val glyphHeight = maxOf(40.dp, firstLineHeight)
+    val textTopPadding = (glyphHeight - firstLineHeight) / 2
 
     Row(
         modifier =
             modifier
                 .fillMaxWidth()
                 .testTag("archive_task_row_${task.id}")
-                .clearAndSetSemantics {
-                    contentDescription = rowDescription
-                }.padding(horizontal = 4.dp, vertical = 4.dp),
+                .clearAndSetSemantics { contentDescription = rowDescription }
+                .padding(horizontal = 4.dp, vertical = 4.dp),
         verticalAlignment = Alignment.Top,
     ) {
         Box(
-            modifier = Modifier.defaultMinSize(minWidth = 40.dp, minHeight = 40.dp),
+            modifier = Modifier.widthIn(min = 40.dp).height(glyphHeight),
             contentAlignment = Alignment.Center,
         ) {
             TaskBulletGlyph(
@@ -83,10 +86,7 @@ fun ArchiveTaskRow(
         }
 
         Column(
-            modifier =
-                Modifier
-                    .weight(1f)
-                    .padding(top = 8.dp, bottom = 8.dp, end = 8.dp),
+            modifier = Modifier.weight(1f).padding(top = textTopPadding, bottom = 8.dp, end = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Text(
@@ -100,23 +100,14 @@ fun ArchiveTaskRow(
                 modifier = Modifier.testTag("archive_task_title_${task.id}"),
             )
 
-            val hasMetadata = task.targetDate != null || task.carryoverCount >= 1
-            if (hasMetadata) {
+            if (task.targetDate != null || task.carryoverCount >= 1) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    task.targetDate?.let { targetDate ->
-                        TargetDatePill(
-                            targetDate = targetDate,
-                            isResolved = true,
-                        )
-                    }
+                    task.targetDate?.let { TargetDatePill(targetDate = it, isResolved = true) }
                     if (task.carryoverCount >= 1) {
-                        CarryoverPill(
-                            carryoverCount = task.carryoverCount,
-                            isResolved = true,
-                        )
+                        CarryoverPill(carryoverCount = task.carryoverCount, isResolved = true)
                     }
                 }
             }

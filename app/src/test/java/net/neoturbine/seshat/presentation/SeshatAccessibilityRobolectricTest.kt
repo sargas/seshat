@@ -41,6 +41,7 @@ import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.model.ThemePreference
 import net.neoturbine.seshat.domain.model.UserAccount
+import net.neoturbine.seshat.presentation.archive.ArchiveMonthUiState
 import net.neoturbine.seshat.presentation.archive.ArchiveUiState
 import net.neoturbine.seshat.presentation.components.ArchiveTaskRow
 import net.neoturbine.seshat.presentation.components.DailyReflectionBanner
@@ -528,9 +529,7 @@ class SeshatAccessibilityRobolectricTest {
         composeTestRule.setContent {
             SeshatTheme {
                 ArchiveMonthScreen(
-                    yearMonth = YearMonth.of(2026, 10),
-                    detail = null,
-                    isLoading = true,
+                    uiState = ArchiveMonthUiState(yearMonth = YearMonth.of(2026, 10), isLoading = true),
                     onNavigateBack = {},
                 )
             }
@@ -774,9 +773,7 @@ class SeshatAccessibilityRobolectricTest {
         composeTestRule.setContent {
             SeshatTheme {
                 ArchiveMonthScreen(
-                    yearMonth = oct,
-                    detail = detail,
-                    isLoading = false,
+                    uiState = ArchiveMonthUiState(yearMonth = oct, detail = detail, isLoading = false),
                     onNavigateBack = {},
                 )
             }

@@ -1,5 +1,6 @@
 package net.neoturbine.seshat.presentation.screens
 
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -44,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
@@ -56,7 +58,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import net.neoturbine.seshat.R
-import net.neoturbine.seshat.presentation.components.SeshatTriadMark
+import net.neoturbine.seshat.presentation.components.SeshatBrandBadge
 
 /**
  * Calm editorial loading screen shown briefly while silent Google auto sign-in restores
@@ -82,21 +84,12 @@ fun AuthCheckingScreen(modifier: Modifier = Modifier) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = colorScheme.surfaceContainerLow,
-                border = BorderStroke(1.dp, colorScheme.outlineVariant),
-            ) {
-                SeshatTriadMark(
-                    modifier =
-                        Modifier
-                            .padding(12.dp)
-                            .size(36.dp)
-                            .testTag("auth_checking_brand_mark"),
-                    primaryMarkColor = colorScheme.onSurface,
-                    accentMarkColor = colorScheme.tertiary,
-                )
-            }
+            SeshatBrandBadge(
+                cornerRadius = 16.dp,
+                innerPadding = 12.dp,
+                markSize = 36.dp,
+                markTestTag = "auth_checking_brand_mark",
+            )
             Text(
                 text = stringResource(R.string.app_name),
                 style = MaterialTheme.typography.displaySmall,
@@ -175,8 +168,25 @@ fun AuthScreen(
             AuthMasthead()
 
             HorizontalDivider(color = colorScheme.outlineVariant, thickness = 1.dp)
-            AuthStatusBanner(statusMessage = statusMessage, onDismiss = onDismissStatus)
-            AuthErrorBanner(errorMessage = errorMessage, onDismiss = onDismissError)
+            AuthBanner(
+                message = statusMessage,
+                containerColor = colorScheme.surfaceContainerLow,
+                contentColor = colorScheme.onSurface,
+                liveRegion = LiveRegionMode.Polite,
+                bannerTestTag = "auth_status_banner",
+                onDismiss = onDismissStatus,
+                border = BorderStroke(1.dp, colorScheme.outlineVariant),
+                dismissButtonTestTag = "auth_status_dismiss_button",
+            )
+            AuthBanner(
+                message = errorMessage,
+                containerColor = colorScheme.errorContainer,
+                contentColor = colorScheme.onErrorContainer,
+                liveRegion = LiveRegionMode.Assertive,
+                bannerTestTag = "auth_error_banner",
+                onDismiss = onDismissError,
+                leadingIconRes = R.drawable.ic_error_outline,
+            )
             GoogleSignInButton(isLoading = isLoading, onClick = onContinueWithGoogle)
             AuthPrivacyActions(privacyPolicyUrl = privacyPolicyUrl, onOpenPrivacyPolicy = onOpenPrivacyPolicy)
 
@@ -187,23 +197,12 @@ fun AuthScreen(
 
 @Composable
 private fun AuthBranding() {
-    val colorScheme = MaterialTheme.colorScheme
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = colorScheme.surfaceContainerLow,
-            border = BorderStroke(1.dp, colorScheme.outlineVariant),
-        ) {
-            SeshatTriadMark(
-                modifier = Modifier.padding(7.dp).size(22.dp).testTag("auth_brand_mark"),
-                primaryMarkColor = colorScheme.onSurface,
-                accentMarkColor = colorScheme.tertiary,
-            )
-        }
+        SeshatBrandBadge(markTestTag = "auth_brand_mark")
         Text(
             text = stringResource(R.string.auth_eyebrow),
             style = MaterialTheme.typography.labelSmall,
-            color = colorScheme.onSurfaceVariant,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
@@ -233,65 +232,31 @@ private fun AuthMasthead() {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AuthStatusBanner(
-    statusMessage: String?,
+private fun AuthBanner(
+    message: String?,
+    containerColor: Color,
+    contentColor: Color,
+    liveRegion: LiveRegionMode,
+    bannerTestTag: String,
     onDismiss: () -> Unit,
+    border: BorderStroke? = null,
+    @DrawableRes leadingIconRes: Int? = null,
+    dismissButtonTestTag: String? = null,
 ) {
     AnimatedVisibility(
-        visible = statusMessage != null,
+        visible = message != null,
         enter = expandVertically() + fadeIn(),
         exit = shrinkVertically() + fadeOut(),
     ) {
-        val colorScheme = MaterialTheme.colorScheme
         Surface(
             shape = RoundedCornerShape(12.dp),
-            color = colorScheme.surfaceContainerLow,
-            border = BorderStroke(1.dp, colorScheme.outlineVariant),
+            color = containerColor,
+            border = border,
             modifier =
-                Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }.testTag(
-                    "auth_status_banner",
-                ),
-        ) {
-            FlowRow(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                itemVerticalAlignment = Alignment.CenterVertically,
-            ) {
-                AuthErrorText(
-                    message = statusMessage.orEmpty(),
-                    contentColor = colorScheme.onSurface,
-                    modifier = Modifier.padding(end = 10.dp),
-                )
-                AuthDismissButton(
-                    onDismiss = onDismiss,
-                    contentColor = colorScheme.onSurface,
-                    modifier = Modifier.testTag("auth_status_dismiss_button"),
-                )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun AuthErrorBanner(
-    errorMessage: String?,
-    onDismiss: () -> Unit,
-) {
-    AnimatedVisibility(
-        visible = errorMessage != null,
-        enter = expandVertically() + fadeIn(),
-        exit = shrinkVertically() + fadeOut(),
-    ) {
-        val colorScheme = MaterialTheme.colorScheme
-        Surface(
-            shape = RoundedCornerShape(12.dp),
-            color = colorScheme.errorContainer,
-            modifier =
-                Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Assertive }.testTag(
-                    "auth_error_banner",
-                ),
+                Modifier
+                    .fillMaxWidth()
+                    .semantics { this.liveRegion = liveRegion }
+                    .testTag(bannerTestTag),
         ) {
             FlowRow(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
@@ -304,47 +269,31 @@ private fun AuthErrorBanner(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier.padding(end = 10.dp),
                 ) {
-                    AuthErrorIcon(colorScheme.onErrorContainer)
-                    AuthErrorText(errorMessage.orEmpty(), colorScheme.onErrorContainer)
+                    if (leadingIconRes != null) {
+                        Icon(
+                            imageVector = ImageVector.vectorResource(leadingIconRes),
+                            contentDescription = null,
+                            tint = contentColor,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    Text(
+                        text = message.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = contentColor,
+                    )
                 }
-                AuthDismissButton(onDismiss, colorScheme.onErrorContainer)
+                TextButton(
+                    onClick = onDismiss,
+                    modifier =
+                        Modifier
+                            .minimumInteractiveComponentSize()
+                            .then(dismissButtonTestTag?.let(Modifier::testTag) ?: Modifier),
+                ) {
+                    Text(text = stringResource(R.string.action_dismiss), color = contentColor)
+                }
             }
         }
-    }
-}
-
-@Composable
-private fun AuthErrorIcon(contentColor: androidx.compose.ui.graphics.Color) {
-    Icon(
-        imageVector = ImageVector.vectorResource(R.drawable.ic_error_outline),
-        contentDescription = null,
-        tint = contentColor,
-        modifier = Modifier.size(18.dp),
-    )
-}
-
-@Composable
-private fun AuthErrorText(
-    message: String,
-    contentColor: androidx.compose.ui.graphics.Color,
-    modifier: Modifier = Modifier,
-) {
-    Text(
-        text = message,
-        style = MaterialTheme.typography.bodySmall,
-        color = contentColor,
-        modifier = modifier,
-    )
-}
-
-@Composable
-private fun AuthDismissButton(
-    onDismiss: () -> Unit,
-    contentColor: androidx.compose.ui.graphics.Color,
-    modifier: Modifier = Modifier,
-) {
-    TextButton(onClick = onDismiss, modifier = modifier.minimumInteractiveComponentSize()) {
-        Text(text = stringResource(R.string.action_dismiss), color = contentColor)
     }
 }
 
@@ -405,17 +354,7 @@ private fun AuthPrivacyActions(
             color = colorScheme.onSurfaceVariant,
         )
         TextButton(
-            onClick = {
-                if (onOpenPrivacyPolicy != null) {
-                    onOpenPrivacyPolicy()
-                } else {
-                    try {
-                        uriHandler.openUri(privacyPolicyUrl)
-                    } catch (_: IllegalArgumentException) {
-                        // No browser available on device to handle the link.
-                    }
-                }
-            },
+            onClick = { openExternalUri(uriHandler, privacyPolicyUrl, onOpenPrivacyPolicy) },
             contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
             modifier = Modifier.minimumInteractiveComponentSize().testTag("auth_privacy_policy_button"),
         ) {

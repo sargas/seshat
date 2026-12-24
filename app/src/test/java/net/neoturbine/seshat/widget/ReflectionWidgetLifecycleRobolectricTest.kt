@@ -247,7 +247,7 @@ class ReflectionWidgetLifecycleRobolectricTest {
 
         val surface = AndroidReflectionWidgetSurface(context, MainActivity::class.java)
         assertTrue(surface.hasInstalledWidgets())
-        surface.render(ReflectionWidgetState.MONTHLY_PENDING)
+        assertTrue(surface.renderIfInstalled(ReflectionWidgetState.MONTHLY_PENDING))
 
         for (id in widgetIds) {
             val view = shadowManager.getViewFor(id)
@@ -335,7 +335,7 @@ class ReflectionWidgetLifecycleRobolectricTest {
             )
         val surface = AndroidReflectionWidgetSurface(context, MainActivity::class.java)
 
-        surface.render(ReflectionWidgetState.DAILY_PENDING)
+        assertTrue(surface.renderIfInstalled(ReflectionWidgetState.DAILY_PENDING))
         val dailyView = shadowManager.getViewFor(widgetIds.single())
         assertEquals(
             "Seshat. Daily reflection ready. Open Daily Reflection.",
@@ -349,7 +349,7 @@ class ReflectionWidgetLifecycleRobolectricTest {
             dailyLaunched.getStringExtra(AppLaunchTarget.EXTRA_KEY),
         )
 
-        surface.render(ReflectionWidgetState.MONTHLY_PENDING)
+        assertTrue(surface.renderIfInstalled(ReflectionWidgetState.MONTHLY_PENDING))
         val monthlyView = shadowManager.getViewFor(widgetIds.single())
         assertEquals(
             "Seshat. Monthly reflection ready to review. Open Monthly Reflection.",
@@ -363,7 +363,7 @@ class ReflectionWidgetLifecycleRobolectricTest {
             monthlyLaunched.getStringExtra(AppLaunchTarget.EXTRA_KEY),
         )
 
-        surface.render(ReflectionWidgetState.CLEAR)
+        assertTrue(surface.renderIfInstalled(ReflectionWidgetState.CLEAR))
         val clearView = shadowManager.getViewFor(widgetIds.single())
         clearView.performClick()
         val clearLaunched = shadowOf(app).nextStartedActivity
@@ -381,8 +381,10 @@ class ReflectionWidgetLifecycleRobolectricTest {
 
         override fun hasInstalledWidgets(): Boolean = installed
 
-        override fun render(state: ReflectionWidgetState) {
+        override fun renderIfInstalled(state: ReflectionWidgetState): Boolean {
+            if (!installed) return false
             renders += state
+            return true
         }
 
         override fun renderForIds(

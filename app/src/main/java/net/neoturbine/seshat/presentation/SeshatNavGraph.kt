@@ -49,7 +49,7 @@ import net.neoturbine.seshat.presentation.screens.DailyReflectionScreen
 import net.neoturbine.seshat.presentation.screens.FeedScreen
 import net.neoturbine.seshat.presentation.screens.MonthlyReflectionScreen
 import net.neoturbine.seshat.presentation.screens.SettingsScreen
-import net.neoturbine.seshat.presentation.settings.AccountDeletionUiState
+import net.neoturbine.seshat.presentation.settings.AccountManagementActions
 import net.neoturbine.seshat.presentation.settings.SettingsViewModel
 import java.time.YearMonth
 import java.util.Locale
@@ -129,10 +129,7 @@ internal fun SeshatNavigationGraph(
     content: JournalNavigationContent,
     navigator: SeshatNavigator,
     snackbarController: SeshatSnackbarController,
-    onSignOut: () -> Unit,
-    accountDeletionState: AccountDeletionUiState = AccountDeletionUiState(),
-    onDeleteAccount: () -> Unit = {},
-    onDismissDeleteAccountError: () -> Unit = {},
+    accountManagement: AccountManagementActions = AccountManagementActions(),
 ) {
     NavHost(
         navController = navController,
@@ -182,10 +179,7 @@ internal fun SeshatNavigationGraph(
             SettingsDestination(
                 entry = entry,
                 viewModelFactory = viewModelFactory,
-                onSignOut = onSignOut,
-                accountDeletionState = accountDeletionState,
-                onDeleteAccount = onDeleteAccount,
-                onDismissDeleteAccountError = onDismissDeleteAccountError,
+                accountManagement = accountManagement,
                 navigator = navigator,
             )
         }
@@ -272,11 +266,7 @@ private fun ArchiveMonthPane(
 ) {
     val monthState by archiveMonthViewModel.uiState.collectAsStateWithLifecycle()
     ArchiveMonthScreen(
-        yearMonth = monthState.yearMonth,
-        detail = monthState.detail,
-        isLoading = monthState.isLoading,
-        hasLoadError = monthState.hasLoadError,
-        hasOpenTasks = monthState.hasOpenTasks,
+        uiState = monthState,
         onReviewOpenTasks = onReviewOpenTasks,
         onRetry = { archiveMonthViewModel.onIntent(ArchiveMonthIntent.RetryLoad) },
         onNavigateBack = if (showBack) onBack else null,
@@ -287,10 +277,7 @@ private fun ArchiveMonthPane(
 private fun SettingsDestination(
     entry: NavBackStackEntry,
     viewModelFactory: ViewModelProvider.Factory,
-    onSignOut: () -> Unit,
-    accountDeletionState: AccountDeletionUiState,
-    onDeleteAccount: () -> Unit,
-    onDismissDeleteAccountError: () -> Unit,
+    accountManagement: AccountManagementActions,
     navigator: SeshatNavigator,
     settingsViewModel: SettingsViewModel = viewModel(viewModelStoreOwner = entry, factory = viewModelFactory),
 ) {
@@ -299,10 +286,7 @@ private fun SettingsDestination(
         uiState = settingsState,
         onIntent = settingsViewModel::onIntent,
         onNavigateBack = navigator::navigateBack,
-        onSignOut = onSignOut,
-        accountDeletionState = accountDeletionState,
-        onDeleteAccount = onDeleteAccount,
-        onDismissDeleteAccountError = onDismissDeleteAccountError,
+        accountManagement = accountManagement,
     )
 }
 

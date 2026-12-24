@@ -50,9 +50,8 @@ import androidx.compose.ui.unit.dp
 import net.neoturbine.seshat.R
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
+import net.neoturbine.seshat.presentation.adaptive.LARGE_FONT_SCALE_THRESHOLD
 import java.time.LocalDate
-
-private const val LARGE_FONT_SCALE_THRESHOLD = 1.5f
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable

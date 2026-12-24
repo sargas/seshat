@@ -64,7 +64,7 @@ import net.neoturbine.seshat.presentation.journal.JournalUiState
 import net.neoturbine.seshat.presentation.journal.JournalViewModel
 import net.neoturbine.seshat.presentation.navigation.SeshatRoute
 import net.neoturbine.seshat.presentation.navigation.isTopLevelTab
-import net.neoturbine.seshat.presentation.settings.AccountDeletionUiState
+import net.neoturbine.seshat.presentation.settings.AccountManagementActions
 
 @Composable
 fun SeshatApp(
@@ -76,10 +76,7 @@ fun SeshatApp(
             key = journalViewModelKey,
             factory = viewModelFactory,
         ),
-    onSignOut: () -> Unit = {},
-    accountDeletionState: AccountDeletionUiState = AccountDeletionUiState(),
-    onDeleteAccount: () -> Unit = {},
-    onDismissDeleteAccountError: () -> Unit = {},
+    accountManagement: AccountManagementActions = AccountManagementActions(),
     navController: NavHostController = rememberNavController(),
     launchRequest: AppLaunchRequest? = null,
     onConsumeLaunchRequest: (Long) -> Unit = {},
@@ -145,10 +142,7 @@ fun SeshatApp(
             content = navigationContent,
             navigator = navigator,
             snackbarController = snackbarController,
-            onSignOut = onSignOut,
-            accountDeletionState = accountDeletionState,
-            onDeleteAccount = onDeleteAccount,
-            onDismissDeleteAccountError = onDismissDeleteAccountError,
+            accountManagement = accountManagement,
         )
     }
 

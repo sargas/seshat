@@ -50,6 +50,8 @@ import net.neoturbine.seshat.presentation.components.formatMonthName
 import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionIntent
 import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionUiState
 import net.neoturbine.seshat.presentation.rollover.RolloverError
+import net.neoturbine.seshat.presentation.rollover.RolloverTriageItem
+import java.time.LocalDate
 
 @Composable
 fun MonthlyReflectionScreen(
@@ -186,35 +188,29 @@ private fun ColumnScope.MonthlyReflectionBody(
         }
 
         uiState.error == RolloverError.LOAD_FAILED -> {
-            Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                LoadErrorState(
-                    title = stringResource(R.string.rollover_error_load_title),
-                    body = stringResource(R.string.rollover_error_load_body),
-                    onRetry = { onIntent(MonthlyReflectionIntent.RetryLoad) },
-                    modifier = Modifier.testTag("rollover_load_error_state"),
-                    retryButtonTestTag = "rollover_retry_button",
-                )
-            }
+            LoadErrorState(
+                title = stringResource(R.string.rollover_error_load_title),
+                body = stringResource(R.string.rollover_error_load_body),
+                onRetry = { onIntent(MonthlyReflectionIntent.RetryLoad) },
+                modifier = Modifier.weight(1f).testTag("rollover_load_error_state"),
+                retryButtonTestTag = "rollover_retry_button",
+            )
         }
 
         !uiState.isRolloverEligible -> {
-            Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                EmptyJournalState(
-                    title = stringResource(R.string.rollover_not_needed_title),
-                    body = stringResource(R.string.rollover_not_needed_body),
-                    modifier = Modifier.testTag("rollover_not_needed_state"),
-                )
-            }
+            EmptyJournalState(
+                title = stringResource(R.string.rollover_not_needed_title),
+                body = stringResource(R.string.rollover_not_needed_body),
+                modifier = Modifier.weight(1f).testTag("rollover_not_needed_state"),
+            )
         }
 
         uiState.items.isEmpty() -> {
-            Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                EmptyJournalState(
-                    title = stringResource(R.string.rollover_all_clear_title, targetMonthHeader),
-                    body = stringResource(R.string.rollover_all_clear_body),
-                    modifier = Modifier.testTag("rollover_all_clear_state"),
-                )
-            }
+            EmptyJournalState(
+                title = stringResource(R.string.rollover_all_clear_title, targetMonthHeader),
+                body = stringResource(R.string.rollover_all_clear_body),
+                modifier = Modifier.weight(1f).testTag("rollover_all_clear_state"),
+            )
         }
 
         else -> {
@@ -256,19 +252,11 @@ private fun ColumnScope.RolloverTaskList(
                 contentType = { "rollover_card" },
             ) { item ->
                 Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.TopStart) {
-                    RolloverTriageCard(
+                    RolloverCardItem(
                         item = item,
                         today = uiState.today,
-                        onSelectChoice = { choice ->
-                            onIntent(MonthlyReflectionIntent.SelectChoice(item.task.id, choice))
-                        },
-                        onEditedTitleChange = { text ->
-                            onIntent(MonthlyReflectionIntent.UpdateEditedTitle(item.task.id, text))
-                        },
-                        onOpenDatePicker = { onOpenDatePicker(item.task.id) },
-                        onClearTargetDate = {
-                            onIntent(MonthlyReflectionIntent.UpdateEditedTargetDate(item.task.id, null))
-                        },
+                        onIntent = onIntent,
+                        onOpenDatePicker = onOpenDatePicker,
                     )
                 }
             }
@@ -287,23 +275,38 @@ private fun ColumnScope.RolloverTaskList(
                 key = { item -> "rollover_item_${item.task.id}" },
                 contentType = { "rollover_card" },
             ) { item ->
-                RolloverTriageCard(
+                RolloverCardItem(
                     item = item,
                     today = uiState.today,
-                    onSelectChoice = { choice ->
-                        onIntent(MonthlyReflectionIntent.SelectChoice(item.task.id, choice))
-                    },
-                    onEditedTitleChange = { text ->
-                        onIntent(MonthlyReflectionIntent.UpdateEditedTitle(item.task.id, text))
-                    },
-                    onOpenDatePicker = { onOpenDatePicker(item.task.id) },
-                    onClearTargetDate = {
-                        onIntent(MonthlyReflectionIntent.UpdateEditedTargetDate(item.task.id, null))
-                    },
+                    onIntent = onIntent,
+                    onOpenDatePicker = onOpenDatePicker,
                 )
             }
         }
     }
+}
+
+@Composable
+private fun RolloverCardItem(
+    item: RolloverTriageItem,
+    today: LocalDate,
+    onIntent: (MonthlyReflectionIntent) -> Unit,
+    onOpenDatePicker: (String) -> Unit,
+) {
+    RolloverTriageCard(
+        item = item,
+        today = today,
+        onSelectChoice = { choice ->
+            onIntent(MonthlyReflectionIntent.SelectChoice(item.task.id, choice))
+        },
+        onEditedTitleChange = { text ->
+            onIntent(MonthlyReflectionIntent.UpdateEditedTitle(item.task.id, text))
+        },
+        onOpenDatePicker = { onOpenDatePicker(item.task.id) },
+        onClearTargetDate = {
+            onIntent(MonthlyReflectionIntent.UpdateEditedTargetDate(item.task.id, null))
+        },
+    )
 }
 
 @Composable

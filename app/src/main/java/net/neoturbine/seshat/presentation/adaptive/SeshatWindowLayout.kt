@@ -6,6 +6,8 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.window.core.layout.WindowSizeClass
 
+internal const val LARGE_FONT_SCALE_THRESHOLD = 1.5f
+
 /**
  * Window-size layout flags derived once at the app shell from Material 3 adaptive window size classes
  * and passed down to screens so components stay previewable and decoupled from raw device dimensions.

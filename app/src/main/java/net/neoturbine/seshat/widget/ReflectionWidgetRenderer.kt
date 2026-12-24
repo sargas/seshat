@@ -20,17 +20,11 @@ import net.neoturbine.seshat.domain.model.AppLaunchTarget
 interface ReflectionWidgetSurface {
     fun hasInstalledWidgets(): Boolean
 
-    fun render(state: ReflectionWidgetState)
-
     /**
      * Renders [state] to all installed widgets in a single lookup, returning `true` if at least
      * one widget instance was present.
      */
-    fun renderIfInstalled(state: ReflectionWidgetState): Boolean {
-        if (!hasInstalledWidgets()) return false
-        render(state)
-        return true
-    }
+    fun renderIfInstalled(state: ReflectionWidgetState): Boolean
 
     fun renderForIds(
         appWidgetIds: IntArray,
@@ -175,10 +169,6 @@ class AndroidReflectionWidgetSurface(
 
     override fun hasInstalledWidgets(): Boolean =
         appWidgetManager()?.getAppWidgetIds(providerComponent)?.isNotEmpty() == true
-
-    override fun render(state: ReflectionWidgetState) {
-        renderIfInstalled(state)
-    }
 
     override fun renderIfInstalled(state: ReflectionWidgetState): Boolean {
         val manager = appWidgetManager() ?: return false

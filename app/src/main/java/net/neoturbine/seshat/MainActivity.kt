@@ -46,6 +46,7 @@ import net.neoturbine.seshat.domain.model.ThemePreference
 import net.neoturbine.seshat.presentation.SeshatApp
 import net.neoturbine.seshat.presentation.screens.AuthCheckingScreen
 import net.neoturbine.seshat.presentation.screens.AuthScreen
+import net.neoturbine.seshat.presentation.settings.AccountManagementActions
 import net.neoturbine.seshat.ui.theme.SeshatTheme
 
 class MainActivity : ComponentActivity() {
@@ -316,15 +317,18 @@ private fun SeshatSignedInRoot(
             SeshatApp(
                 viewModelFactory = userScope.viewModelFactory,
                 journalViewModelKey = userScope.userId,
-                onSignOut = authCoordinator::signOut,
-                accountDeletionState = accountDeletionState,
-                onDeleteAccount = {
-                    authCoordinator.deleteAccount(
-                        activity = activity,
-                        userId = userScope.userId,
-                    )
-                },
-                onDismissDeleteAccountError = authCoordinator::dismissAccountDeletionError,
+                accountManagement =
+                    AccountManagementActions(
+                        deletionState = accountDeletionState,
+                        onSignOut = authCoordinator::signOut,
+                        onDeleteAccount = {
+                            authCoordinator.deleteAccount(
+                                activity = activity,
+                                userId = userScope.userId,
+                            )
+                        },
+                        onDismissDeleteAccountError = authCoordinator::dismissAccountDeletionError,
+                    ),
                 launchRequest = launchRequest,
                 onConsumeLaunchRequest = onConsumeLaunchRequest,
             )

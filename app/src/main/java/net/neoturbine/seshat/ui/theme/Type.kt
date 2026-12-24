@@ -11,40 +11,27 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import net.neoturbine.seshat.R
 
+private val VariableFontWeights = listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold)
+
 @OptIn(ExperimentalTextApi::class)
-private fun variableWeightFont(
+private fun variableFontFamily(
     @FontRes resId: Int,
-    weight: FontWeight,
-): Font =
-    Font(
-        resId = resId,
-        weight = weight,
-        variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight)),
+): FontFamily =
+    FontFamily(
+        VariableFontWeights.map { weight ->
+            Font(
+                resId = resId,
+                weight = weight,
+                variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight)),
+            )
+        },
     )
 
-val NewsreaderFontFamily =
-    FontFamily(
-        variableWeightFont(R.font.newsreader, FontWeight.Normal),
-        variableWeightFont(R.font.newsreader, FontWeight.Medium),
-        variableWeightFont(R.font.newsreader, FontWeight.SemiBold),
-        variableWeightFont(R.font.newsreader, FontWeight.Bold),
-    )
+val NewsreaderFontFamily = variableFontFamily(R.font.newsreader)
 
-val PlusJakartaSansFontFamily =
-    FontFamily(
-        variableWeightFont(R.font.plus_jakarta_sans, FontWeight.Normal),
-        variableWeightFont(R.font.plus_jakarta_sans, FontWeight.Medium),
-        variableWeightFont(R.font.plus_jakarta_sans, FontWeight.SemiBold),
-        variableWeightFont(R.font.plus_jakarta_sans, FontWeight.Bold),
-    )
+val PlusJakartaSansFontFamily = variableFontFamily(R.font.plus_jakarta_sans)
 
-val JetBrainsMonoFontFamily =
-    FontFamily(
-        variableWeightFont(R.font.jetbrains_mono, FontWeight.Normal),
-        variableWeightFont(R.font.jetbrains_mono, FontWeight.Medium),
-        variableWeightFont(R.font.jetbrains_mono, FontWeight.SemiBold),
-        variableWeightFont(R.font.jetbrains_mono, FontWeight.Bold),
-    )
+val JetBrainsMonoFontFamily = variableFontFamily(R.font.jetbrains_mono)
 
 val SeshatTypography =
     Typography(

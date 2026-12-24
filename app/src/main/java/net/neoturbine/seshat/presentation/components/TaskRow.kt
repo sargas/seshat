@@ -12,7 +12,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -35,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
@@ -79,6 +82,13 @@ fun TaskRow(
     val labels = taskRowAccessibilityLabels(task)
     val isToggleable = task.status.isToggleable()
     val isCrossedOut = task.status == TaskStatus.CROSSED_OUT
+    val firstLineHeight =
+        with(LocalDensity.current) {
+            MaterialTheme.typography.bodyLarge.lineHeight
+                .toDp()
+        }
+    val controlHeight = maxOf(48.dp, firstLineHeight)
+    val textTopPadding = (controlHeight - firstLineHeight) / 2
     val rowCustomActions =
         remember(isToggleable, labels, onEditClick, onToggleCrossOut, onDelete) {
             taskRowCustomActions(isToggleable, labels, onEditClick, onToggleCrossOut, onDelete)
@@ -116,12 +126,13 @@ fun TaskRow(
             inkColor = inkColor,
             onToggleComplete = onToggleComplete,
             onShowMenu = { menuExpanded = true },
+            modifier = Modifier.height(controlHeight),
         )
         TaskDetails(
             task = task,
             today = today,
             inkColor = inkColor,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).padding(top = textTopPadding, bottom = 10.dp, end = 4.dp),
         )
         TaskActionsMenu(
             task = task,
@@ -131,6 +142,7 @@ fun TaskRow(
             onEdit = onEditClick,
             onToggleCrossOut = onToggleCrossOut,
             onDelete = onDelete,
+            modifier = Modifier.height(controlHeight),
         )
     }
 }
@@ -206,12 +218,13 @@ private fun TaskGlyphButton(
     inkColor: androidx.compose.ui.graphics.Color,
     onToggleComplete: () -> Unit,
     onShowMenu: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     TouchOnlyIconTarget(
         onClick = {
             if (task.status == TaskStatus.CROSSED_OUT) onShowMenu() else onToggleComplete()
         },
-        modifier = Modifier.testTag("task_glyph_${task.id}"),
+        modifier = modifier.testTag("task_glyph_${task.id}"),
     ) {
         TaskBulletGlyph(
             status = task.status,
@@ -236,7 +249,7 @@ private fun TouchOnlyIconTarget(
             modifier =
                 Modifier
                     .minimumInteractiveComponentSize()
-                    .size(40.dp)
+                    .defaultMinSize(minWidth = 40.dp, minHeight = 40.dp)
                     .clip(CircleShape)
                     .clickable(
                         interactionSource = interactionSource,
@@ -259,7 +272,7 @@ private fun TaskDetails(
     modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = modifier.padding(top = 12.dp, bottom = 10.dp, end = 4.dp),
+        modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text(
@@ -302,29 +315,62 @@ private fun TaskActionsMenu(
     onEdit: () -> Unit,
     onToggleCrossOut: () -> Unit,
     onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    Box {
+    val error = MaterialTheme.colorScheme.error
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
         TaskMenuButton(task = task, onClick = { onExpandedChange(true) })
         DropdownMenu(
             expanded = expanded,
             onDismissRequest = { onExpandedChange(false) },
         ) {
-            TaskEditMenuItem(task.id, onClick = {
-                onExpandedChange(false)
-                onEdit()
-            })
-            TaskCrossOutMenuItem(
-                taskId = task.id,
-                isCrossedOut = isCrossedOut,
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.action_edit)) },
+                leadingIcon = {
+                    Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                },
+                onClick = {
+                    onExpandedChange(false)
+                    onEdit()
+                },
+                modifier = Modifier.testTag("menu_edit_${task.id}"),
+            )
+            DropdownMenuItem(
+                text = {
+                    Text(stringResource(if (isCrossedOut) R.string.action_restore else R.string.action_cross_out))
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector =
+                            ImageVector.vectorResource(
+                                if (isCrossedOut) R.drawable.ic_undo else R.drawable.ic_strikethrough,
+                            ),
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
                 onClick = {
                     onExpandedChange(false)
                     onToggleCrossOut()
                 },
+                modifier = Modifier.testTag("menu_cross_out_${task.id}"),
             )
-            TaskDeleteMenuItem(taskId = task.id, onClick = {
-                onExpandedChange(false)
-                onDelete()
-            })
+            DropdownMenuItem(
+                text = { Text(text = stringResource(R.string.action_delete), color = error) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = ImageVector.vectorResource(R.drawable.ic_delete_outline),
+                        contentDescription = null,
+                        tint = error,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+                onClick = {
+                    onExpandedChange(false)
+                    onDelete()
+                },
+                modifier = Modifier.testTag("menu_delete_${task.id}"),
+            )
         }
     }
 }
@@ -333,11 +379,12 @@ private fun TaskActionsMenu(
 private fun TaskMenuButton(
     task: Task,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val extendedColors = SeshatThemeTokens.extendedColors
     TouchOnlyIconTarget(
         onClick = onClick,
-        modifier = Modifier.testTag("task_menu_${task.id}"),
+        modifier = modifier.testTag("task_menu_${task.id}"),
     ) {
         Icon(
             imageVector = Icons.Outlined.MoreVert,
@@ -346,65 +393,4 @@ private fun TaskMenuButton(
             modifier = Modifier.size(18.dp),
         )
     }
-}
-
-@Composable
-private fun TaskEditMenuItem(
-    taskId: String,
-    onClick: () -> Unit,
-) {
-    DropdownMenuItem(
-        text = { Text(stringResource(R.string.action_edit)) },
-        leadingIcon = {
-            Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
-        },
-        onClick = onClick,
-        modifier = Modifier.testTag("menu_edit_$taskId"),
-    )
-}
-
-@Composable
-private fun TaskCrossOutMenuItem(
-    taskId: String,
-    isCrossedOut: Boolean,
-    onClick: () -> Unit,
-) {
-    DropdownMenuItem(
-        text = {
-            Text(stringResource(if (isCrossedOut) R.string.action_restore else R.string.action_cross_out))
-        },
-        leadingIcon = {
-            Icon(
-                imageVector =
-                    ImageVector.vectorResource(
-                        if (isCrossedOut) R.drawable.ic_undo else R.drawable.ic_strikethrough,
-                    ),
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-            )
-        },
-        onClick = onClick,
-        modifier = Modifier.testTag("menu_cross_out_$taskId"),
-    )
-}
-
-@Composable
-private fun TaskDeleteMenuItem(
-    taskId: String,
-    onClick: () -> Unit,
-) {
-    val error = MaterialTheme.colorScheme.error
-    DropdownMenuItem(
-        text = { Text(text = stringResource(R.string.action_delete), color = error) },
-        leadingIcon = {
-            Icon(
-                imageVector = ImageVector.vectorResource(R.drawable.ic_delete_outline),
-                contentDescription = null,
-                tint = error,
-                modifier = Modifier.size(18.dp),
-            )
-        },
-        onClick = onClick,
-        modifier = Modifier.testTag("menu_delete_$taskId"),
-    )
 }

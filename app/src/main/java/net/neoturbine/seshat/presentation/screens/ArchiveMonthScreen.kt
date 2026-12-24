@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import net.neoturbine.seshat.R
 import net.neoturbine.seshat.domain.model.ArchivedMonthDetail
+import net.neoturbine.seshat.presentation.archive.ArchiveMonthUiState
 import net.neoturbine.seshat.presentation.components.ArchiveOpenTasksBanner
 import net.neoturbine.seshat.presentation.components.ArchiveTaskRow
 import net.neoturbine.seshat.presentation.components.DailyLogDateHeader
@@ -39,23 +40,18 @@ import net.neoturbine.seshat.presentation.components.LoadErrorState
 import net.neoturbine.seshat.presentation.components.MonthlySpreadHeader
 import net.neoturbine.seshat.presentation.components.formatMonthHeader
 import java.time.LocalDate
-import java.time.YearMonth
 
 @Composable
 fun ArchiveMonthScreen(
-    yearMonth: YearMonth,
-    detail: ArchivedMonthDetail?,
-    isLoading: Boolean,
+    uiState: ArchiveMonthUiState,
     onNavigateBack: (() -> Unit)?,
     modifier: Modifier = Modifier,
-    hasLoadError: Boolean = false,
-    hasOpenTasks: Boolean = false,
     onReviewOpenTasks: () -> Unit = {},
     onRetry: () -> Unit = {},
 ) {
     val locale = LocalLocale.current.platformLocale
-    val monthTitle = remember(yearMonth, locale) { formatMonthHeader(yearMonth, locale) }
-    val matchingDetail = detail?.takeIf { it.yearMonth == yearMonth }
+    val monthTitle = remember(uiState.yearMonth, locale) { formatMonthHeader(uiState.yearMonth, locale) }
+    val matchingDetail = uiState.detail?.takeIf { it.yearMonth == uiState.yearMonth }
     Column(
         modifier =
             modifier
@@ -65,7 +61,7 @@ fun ArchiveMonthScreen(
     ) {
         ArchiveMonthTopBar(monthTitle = monthTitle, onNavigateBack = onNavigateBack)
         AnimatedVisibility(
-            visible = !isLoading && !hasLoadError && hasOpenTasks,
+            visible = !uiState.isLoading && !uiState.hasLoadError && uiState.hasOpenTasks,
             enter = expandVertically() + fadeIn(),
             exit = shrinkVertically() + fadeOut(),
         ) {
@@ -75,10 +71,9 @@ fun ArchiveMonthScreen(
             )
         }
         ArchiveMonthBody(
+            uiState = uiState,
             monthTitle = monthTitle,
             detail = matchingDetail,
-            isLoading = isLoading,
-            hasLoadError = hasLoadError,
             onRetry = onRetry,
         )
     }
@@ -111,14 +106,13 @@ private fun ArchiveMonthTopBar(
 
 @Composable
 private fun ArchiveMonthBody(
+    uiState: ArchiveMonthUiState,
     monthTitle: String,
     detail: ArchivedMonthDetail?,
-    isLoading: Boolean,
-    hasLoadError: Boolean,
     onRetry: () -> Unit,
 ) {
     when {
-        hasLoadError -> {
+        uiState.hasLoadError -> {
             LoadErrorState(
                 title = stringResource(R.string.archive_month_error_load_title, monthTitle),
                 body = stringResource(R.string.archive_month_error_load_body),
@@ -128,7 +122,7 @@ private fun ArchiveMonthBody(
             )
         }
 
-        isLoading || detail == null -> {
+        uiState.isLoading || detail == null -> {
             ArchiveMonthLoading(monthTitle)
         }
 

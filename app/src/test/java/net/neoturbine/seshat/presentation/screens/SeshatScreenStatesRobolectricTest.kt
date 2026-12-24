@@ -27,6 +27,7 @@ import net.neoturbine.seshat.presentation.rollover.RolloverError
 import net.neoturbine.seshat.presentation.rollover.RolloverTriageItem
 import net.neoturbine.seshat.presentation.settings.AccountDeletionError
 import net.neoturbine.seshat.presentation.settings.AccountDeletionUiState
+import net.neoturbine.seshat.presentation.settings.AccountManagementActions
 import net.neoturbine.seshat.presentation.settings.SettingsUiState
 import net.neoturbine.seshat.ui.theme.SeshatTheme
 import org.junit.Assert.assertEquals
@@ -68,13 +69,16 @@ class SeshatScreenStatesRobolectricTest {
                     uiState = SettingsUiState(userAccount = sampleAccount, isOffline = false),
                     onIntent = {},
                     onNavigateBack = {},
-                    onSignOut = { signOutCount++ },
-                    accountDeletionState = AccountDeletionUiState(error = deletionError),
-                    onDeleteAccount = { deleteCount++ },
-                    onDismissDeleteAccountError = {
-                        dismissErrorCount++
-                        deletionError = null
-                    },
+                    accountManagement =
+                        AccountManagementActions(
+                            deletionState = AccountDeletionUiState(error = deletionError),
+                            onSignOut = { signOutCount++ },
+                            onDeleteAccount = { deleteCount++ },
+                            onDismissDeleteAccountError = {
+                                dismissErrorCount++
+                                deletionError = null
+                            },
+                        ),
                 )
             }
         }

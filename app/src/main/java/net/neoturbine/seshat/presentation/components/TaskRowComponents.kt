@@ -32,7 +32,9 @@ import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import net.neoturbine.seshat.R
@@ -54,19 +56,24 @@ internal fun TaskBulletGlyph(
             TaskStatus.MIGRATED -> if (showMigratedChevron) ">" else "•"
             TaskStatus.OPEN, TaskStatus.CROSSED_OUT -> "•"
         }
-    val useMonoGlyph = status == TaskStatus.DONE || (showMigratedChevron && status == TaskStatus.MIGRATED)
+    val isBullet = glyphChar == "•"
+    val glyphFontSize = if (isBullet) 22.sp else 16.sp
 
     Text(
         text = glyphChar,
         color = color,
-        fontFamily =
-            if (useMonoGlyph) {
-                JetBrainsMonoFontFamily
-            } else {
-                MaterialTheme.typography.bodyLarge.fontFamily
-            },
-        fontSize = if (useMonoGlyph) 16.sp else 20.sp,
-        fontWeight = if (useMonoGlyph) FontWeight.Medium else FontWeight.SemiBold,
+        style =
+            TextStyle(
+                fontFamily = JetBrainsMonoFontFamily,
+                fontSize = glyphFontSize,
+                lineHeight = glyphFontSize,
+                fontWeight = if (isBullet) FontWeight.SemiBold else FontWeight.Medium,
+                lineHeightStyle =
+                    LineHeightStyle(
+                        alignment = LineHeightStyle.Alignment.Center,
+                        trim = LineHeightStyle.Trim.Both,
+                    ),
+            ),
         modifier = modifier,
     )
 }

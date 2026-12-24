@@ -1,7 +1,12 @@
 package net.neoturbine.seshat.presentation.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -11,10 +16,40 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+
+@Composable
+internal fun SeshatBrandBadge(
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = 10.dp,
+    innerPadding: Dp = 7.dp,
+    markSize: Dp = 22.dp,
+    markTestTag: String? = null,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Surface(
+        shape = RoundedCornerShape(cornerRadius),
+        color = colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, colorScheme.outlineVariant),
+        modifier = modifier,
+    ) {
+        SeshatTriadMark(
+            modifier =
+                Modifier
+                    .padding(innerPadding)
+                    .size(markSize)
+                    .then(if (markTestTag != null) Modifier.testTag(markTestTag) else Modifier),
+            primaryMarkColor = colorScheme.onSurface,
+            accentMarkColor = colorScheme.tertiary,
+        )
+    }
+}
 
 /**
  * Stateless brand emblem rendering Seshat's three journal marks arranged

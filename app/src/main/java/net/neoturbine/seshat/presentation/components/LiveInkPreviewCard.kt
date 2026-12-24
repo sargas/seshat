@@ -9,9 +9,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -19,11 +21,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalLocale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -32,9 +33,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import net.neoturbine.seshat.R
-import net.neoturbine.seshat.ui.theme.JetBrainsMonoFontFamily
+import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.ui.theme.SeshatThemeTokens
 import java.time.LocalDate
 import java.time.Month
@@ -77,8 +77,6 @@ fun LiveInkPreviewCard(
         }
 
     val previewSummary = stringResource(R.string.settings_preview_summary_cd, paletteLabel)
-    val locale = LocalLocale.current.platformLocale
-    val sampleTargetDate = remember(locale) { formatShortMonthDay(previewSampleTargetDate, locale) }
 
     Surface(
         shape = RoundedCornerShape(14.dp),
@@ -100,36 +98,28 @@ fun LiveInkPreviewCard(
             HorizontalDivider(color = colorScheme.outlineVariant, thickness = 1.dp)
 
             PreviewTaskLine(
-                glyph = "•",
-                useMonoGlyph = false,
+                status = TaskStatus.OPEN,
                 title = stringResource(R.string.settings_preview_open_with_date),
                 inkColor = openInk,
-                isOpen = true,
-                targetDateLabel = stringResource(R.string.target_date_pill, sampleTargetDate),
+                targetDate = previewSampleTargetDate,
             )
 
             PreviewTaskLine(
-                glyph = "•",
-                useMonoGlyph = false,
+                status = TaskStatus.OPEN,
                 title = stringResource(R.string.settings_preview_open_plain),
                 inkColor = openInk,
-                isOpen = true,
             )
 
             PreviewTaskLine(
-                glyph = "x",
-                useMonoGlyph = true,
+                status = TaskStatus.DONE,
                 title = stringResource(R.string.settings_preview_done),
                 inkColor = resolvedInk,
-                isOpen = false,
             )
 
             PreviewTaskLine(
-                glyph = "•",
-                useMonoGlyph = false,
+                status = TaskStatus.CROSSED_OUT,
                 title = stringResource(R.string.settings_preview_crossed_out),
                 inkColor = resolvedInk,
-                isOpen = false,
             )
         }
     }
@@ -164,35 +154,27 @@ private fun PreviewPaletteHeader(
 
 @Composable
 private fun PreviewTaskLine(
-    glyph: String,
-    useMonoGlyph: Boolean,
+    status: TaskStatus,
     title: String,
     inkColor: Color,
-    isOpen: Boolean,
-    targetDateLabel: String? = null,
+    targetDate: LocalDate? = null,
 ) {
-    val colorScheme = MaterialTheme.colorScheme
+    val isOpen = status == TaskStatus.OPEN
+    val titleStyle = MaterialTheme.typography.bodyMedium
+    val firstLineHeight = with(LocalDensity.current) { titleStyle.lineHeight.toDp() }
     Row(
         modifier = Modifier.fillMaxWidth().clearAndSetSemantics {},
         verticalAlignment = Alignment.Top,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Box(
-            modifier = Modifier.defaultMinSize(minWidth = 20.dp, minHeight = 24.dp),
+            modifier = Modifier.widthIn(min = 20.dp).height(firstLineHeight),
             contentAlignment = Alignment.Center,
         ) {
-            Text(
-                text = glyph,
+            TaskBulletGlyph(
+                status = status,
                 color = inkColor,
-                fontFamily =
-                    if (useMonoGlyph) {
-                        JetBrainsMonoFontFamily
-                    } else {
-                        MaterialTheme.typography.bodyLarge.fontFamily
-                    },
-                fontSize = if (useMonoGlyph) 15.sp else 19.sp,
-                fontWeight = if (useMonoGlyph) FontWeight.Medium else FontWeight.SemiBold,
-                modifier = Modifier.clearAndSetSemantics {},
+                modifier = Modifier.wrapContentHeight(unbounded = true).clearAndSetSemantics {},
             )
         }
 
@@ -203,24 +185,17 @@ private fun PreviewTaskLine(
             Text(
                 text = title,
                 style =
-                    MaterialTheme.typography.bodyMedium.copy(
+                    titleStyle.copy(
                         fontWeight = if (isOpen) FontWeight.Medium else FontWeight.Normal,
                         textDecoration = if (isOpen) TextDecoration.None else TextDecoration.LineThrough,
                     ),
                 color = inkColor,
             )
-            if (targetDateLabel != null) {
-                Surface(
-                    shape = RoundedCornerShape(6.dp),
-                    color = colorScheme.tertiaryContainer,
-                ) {
-                    Text(
-                        text = targetDateLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colorScheme.onTertiaryContainer,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                    )
-                }
+            if (targetDate != null) {
+                TargetDatePill(
+                    targetDate = targetDate,
+                    today = targetDate,
+                )
             }
         }
     }

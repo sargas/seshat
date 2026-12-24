@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -31,20 +32,65 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import net.neoturbine.seshat.R
 import net.neoturbine.seshat.domain.model.DailyLogSection
 import net.neoturbine.seshat.domain.model.Task
+import net.neoturbine.seshat.presentation.journal.JournalIntent
+import net.neoturbine.seshat.presentation.journal.JournalTaskActions
 import java.time.LocalDate
+
+@Composable
+internal fun rememberJournalTaskActions(onIntent: (JournalIntent) -> Unit): JournalTaskActions =
+    remember(onIntent) {
+        JournalTaskActions(
+            onToggleComplete = { taskId -> onIntent(JournalIntent.ToggleTaskDone(taskId)) },
+            onEditClick = { taskId -> onIntent(JournalIntent.OpenTaskEditor(taskId)) },
+            onToggleCrossOut = { taskId -> onIntent(JournalIntent.ToggleTaskCrossedOut(taskId)) },
+            onDelete = { taskId -> onIntent(JournalIntent.DeleteTask(taskId)) },
+        )
+    }
+
+@Composable
+internal fun JournalTabHeader(
+    monthTitle: String,
+    titleTestTag: String,
+    onOpenArchive: () -> Unit,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = monthTitle,
+                style = MaterialTheme.typography.headlineMedium,
+                color = colorScheme.onSurface,
+                modifier = Modifier.semantics { heading() }.testTag(titleTestTag),
+            )
+            if (subtitle != null) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        JournalHeaderOverflowMenu(onOpenArchive = onOpenArchive, onOpenSettings = onOpenSettings)
+    }
+}
 
 internal fun LazyListScope.dailyLogSections(
     sections: List<DailyLogSection>,
     today: LocalDate,
     keyPrefix: String,
-    onToggleComplete: (String) -> Unit,
-    onEditClick: (String) -> Unit,
-    onToggleCrossOut: (String) -> Unit,
-    onDelete: (String) -> Unit,
+    actions: JournalTaskActions,
 ) {
     sections.forEach { section ->
         item(
@@ -68,10 +114,7 @@ internal fun LazyListScope.dailyLogSections(
             JournalTaskRowItem(
                 task = task,
                 today = today,
-                onToggleComplete = onToggleComplete,
-                onEditClick = onEditClick,
-                onToggleCrossOut = onToggleCrossOut,
-                onDelete = onDelete,
+                actions = actions,
                 modifier = Modifier.animateItem(),
             )
         }
@@ -82,10 +125,7 @@ internal fun LazyListScope.monthlySpreadSection(
     tasks: List<Task>,
     today: LocalDate,
     keyPrefix: String,
-    onToggleComplete: (String) -> Unit,
-    onEditClick: (String) -> Unit,
-    onToggleCrossOut: (String) -> Unit,
-    onDelete: (String) -> Unit,
+    actions: JournalTaskActions,
 ) {
     if (tasks.isEmpty()) return
 
@@ -109,10 +149,7 @@ internal fun LazyListScope.monthlySpreadSection(
         JournalTaskRowItem(
             task = task,
             today = today,
-            onToggleComplete = onToggleComplete,
-            onEditClick = onEditClick,
-            onToggleCrossOut = onToggleCrossOut,
-            onDelete = onDelete,
+            actions = actions,
             modifier = Modifier.animateItem(),
         )
     }
@@ -122,17 +159,14 @@ internal fun LazyListScope.monthlySpreadSection(
 private fun JournalTaskRowItem(
     task: Task,
     today: LocalDate,
-    onToggleComplete: (String) -> Unit,
-    onEditClick: (String) -> Unit,
-    onToggleCrossOut: (String) -> Unit,
-    onDelete: (String) -> Unit,
+    actions: JournalTaskActions,
     modifier: Modifier = Modifier,
 ) {
     val taskId = task.id
-    val handleToggleComplete = remember(taskId, onToggleComplete) { { onToggleComplete(taskId) } }
-    val handleEditClick = remember(taskId, onEditClick) { { onEditClick(taskId) } }
-    val handleToggleCrossOut = remember(taskId, onToggleCrossOut) { { onToggleCrossOut(taskId) } }
-    val handleDelete = remember(taskId, onDelete) { { onDelete(taskId) } }
+    val handleToggleComplete = remember(taskId, actions) { { actions.onToggleComplete(taskId) } }
+    val handleEditClick = remember(taskId, actions) { { actions.onEditClick(taskId) } }
+    val handleToggleCrossOut = remember(taskId, actions) { { actions.onToggleCrossOut(taskId) } }
+    val handleDelete = remember(taskId, actions) { { actions.onDelete(taskId) } }
     TaskRow(
         task = task,
         today = today,
@@ -234,15 +268,69 @@ fun EmptyJournalState(
     modifier: Modifier = Modifier,
     scrollable: Boolean = true,
 ) {
+    EditorialPlaceholder(
+        title = title,
+        body = body,
+        verticalPadding = 56.dp,
+        scrollable = scrollable,
+        modifier = modifier,
+    )
+}
+
+@Composable
+fun LoadErrorState(
+    title: String,
+    body: String,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+    retryButtonTestTag: String = "load_error_retry_button",
+    scrollable: Boolean = true,
+) {
+    EditorialPlaceholder(
+        title = title,
+        body = body,
+        verticalPadding = 36.dp,
+        scrollable = scrollable,
+        isLiveRegion = true,
+        modifier = modifier,
+        action = {
+            Spacer(modifier = Modifier.height(4.dp))
+            Button(
+                onClick = onRetry,
+                shape = RoundedCornerShape(12.dp),
+                modifier =
+                    Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag(retryButtonTestTag),
+            ) {
+                Text(stringResource(R.string.action_retry))
+            }
+        },
+    )
+}
+
+@Composable
+private fun EditorialPlaceholder(
+    title: String,
+    body: String,
+    verticalPadding: Dp,
+    scrollable: Boolean,
+    modifier: Modifier = Modifier,
+    isLiveRegion: Boolean = false,
+    action: (@Composable () -> Unit)? = null,
+) {
     val colorScheme = MaterialTheme.colorScheme
+    val liveRegionModifier =
+        if (isLiveRegion) Modifier.semantics { liveRegion = LiveRegionMode.Polite } else Modifier
     val scrollModifier = if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier
 
     Column(
         modifier =
             modifier
                 .fillMaxWidth()
+                .then(liveRegionModifier)
                 .then(scrollModifier)
-                .padding(horizontal = 32.dp, vertical = 56.dp),
+                .padding(horizontal = 32.dp, vertical = verticalPadding),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -269,65 +357,7 @@ fun EmptyJournalState(
             color = colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
-    }
-}
 
-@Composable
-fun LoadErrorState(
-    title: String,
-    body: String,
-    onRetry: () -> Unit,
-    modifier: Modifier = Modifier,
-    retryButtonTestTag: String = "load_error_retry_button",
-    scrollable: Boolean = true,
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    val scrollModifier = if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier
-
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .semantics { liveRegion = LiveRegionMode.Polite }
-                .then(scrollModifier)
-                .padding(horizontal = 32.dp, vertical = 36.dp),
-    ) {
-        SeshatTriadMark(
-            modifier =
-                Modifier
-                    .size(44.dp)
-                    .testTag("empty_state_brand_mark"),
-            primaryMarkColor = colorScheme.primary.copy(alpha = 0.65f),
-            accentMarkColor = colorScheme.tertiary.copy(alpha = 0.78f),
-        )
-
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleLarge,
-            color = colorScheme.onSurface,
-            textAlign = TextAlign.Center,
-        )
-
-        Text(
-            text = body,
-            style = MaterialTheme.typography.bodyMedium,
-            color = colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
-
-        Spacer(modifier = Modifier.height(4.dp))
-
-        Button(
-            onClick = onRetry,
-            shape = RoundedCornerShape(12.dp),
-            modifier =
-                Modifier
-                    .minimumInteractiveComponentSize()
-                    .testTag(retryButtonTestTag),
-        ) {
-            Text(stringResource(R.string.action_retry))
-        }
+        action?.invoke()
     }
 }

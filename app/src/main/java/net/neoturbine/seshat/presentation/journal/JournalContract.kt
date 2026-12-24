@@ -131,3 +131,11 @@ sealed interface JournalEffect {
 
     data object ShowStorageError : JournalEffect
 }
+
+@Immutable
+internal data class JournalTaskActions(
+    val onToggleComplete: (String) -> Unit,
+    val onEditClick: (String) -> Unit,
+    val onToggleCrossOut: (String) -> Unit,
+    val onDelete: (String) -> Unit,
+)

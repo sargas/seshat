@@ -30,6 +30,7 @@ import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.model.ThemePreference
 import net.neoturbine.seshat.domain.model.UserAccount
+import net.neoturbine.seshat.presentation.archive.ArchiveMonthUiState
 import net.neoturbine.seshat.presentation.journal.JournalUiState
 import net.neoturbine.seshat.presentation.navigation.SeshatRoute
 import net.neoturbine.seshat.presentation.screens.ArchiveMonthScreen
@@ -40,6 +41,7 @@ import net.neoturbine.seshat.presentation.screens.FeedScreen
 import net.neoturbine.seshat.presentation.screens.SettingsScreen
 import net.neoturbine.seshat.presentation.settings.AccountDeletionError
 import net.neoturbine.seshat.presentation.settings.AccountDeletionUiState
+import net.neoturbine.seshat.presentation.settings.AccountManagementActions
 import net.neoturbine.seshat.presentation.settings.SettingsUiState
 import net.neoturbine.seshat.testutil.SeshatUiTestHarness
 import net.neoturbine.seshat.ui.theme.SeshatTheme
@@ -336,7 +338,7 @@ class SeshatUiRobolectricTest {
                 SeshatApp(
                     viewModelFactory = harness.viewModelFactory,
                     viewModel = harness.journalViewModel,
-                    onSignOut = { signedOutTriggered = true },
+                    accountManagement = AccountManagementActions(onSignOut = { signedOutTriggered = true }),
                 )
             }
         }
@@ -1140,9 +1142,12 @@ class SeshatUiRobolectricTest {
                     uiState = SettingsUiState(userAccount = sampleAccount, isOffline = isOffline),
                     onIntent = {},
                     onNavigateBack = {},
-                    accountDeletionState = deletionState,
-                    onDeleteAccount = { deleteConfirmed = true },
-                    onDismissDeleteAccountError = { errorDismissed = true },
+                    accountManagement =
+                        AccountManagementActions(
+                            deletionState = deletionState,
+                            onDeleteAccount = { deleteConfirmed = true },
+                            onDismissDeleteAccountError = { errorDismissed = true },
+                        ),
                 )
             }
         }
@@ -1354,9 +1359,12 @@ class SeshatUiRobolectricTest {
         composeTestRule.setContent {
             SeshatTheme {
                 ArchiveMonthScreen(
-                    yearMonth = november,
-                    detail = staleOctoberDetail,
-                    isLoading = false,
+                    uiState =
+                        ArchiveMonthUiState(
+                            yearMonth = november,
+                            detail = staleOctoberDetail,
+                            isLoading = false,
+                        ),
                     onNavigateBack = {},
                 )
             }

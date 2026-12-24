@@ -28,6 +28,7 @@ import net.neoturbine.seshat.presentation.journal.JournalIntent
 import net.neoturbine.seshat.presentation.journal.JournalViewModel
 import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionViewModel
 import net.neoturbine.seshat.presentation.screens.AuthScreen
+import net.neoturbine.seshat.presentation.settings.AccountManagementActions
 import net.neoturbine.seshat.presentation.settings.SettingsViewModel
 import net.neoturbine.seshat.ui.theme.SeshatTheme
 import java.time.LocalDate
@@ -241,11 +242,14 @@ class SeshatUiTestHarness(
                 SeshatApp(
                     viewModelFactory = viewModelFactory,
                     viewModel = journalViewModel,
-                    onSignOut = {
-                        rolloverDraftRepository.draftFlow.value = RolloverDraft.EMPTY
-                        authErrorMessage.value = null
-                        signedInAccount.value = null
-                    },
+                    accountManagement =
+                        AccountManagementActions(
+                            onSignOut = {
+                                rolloverDraftRepository.draftFlow.value = RolloverDraft.EMPTY
+                                authErrorMessage.value = null
+                                signedInAccount.value = null
+                            },
+                        ),
                 )
             }
         }

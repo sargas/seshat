@@ -584,12 +584,13 @@ class ReflectionWidgetCoordinatorTest {
             object : ReflectionWidgetSurface {
                 override fun hasInstalledWidgets(): Boolean = true
 
-                override fun render(state: ReflectionWidgetState) {
+                override fun renderIfInstalled(state: ReflectionWidgetState): Boolean {
                     renders += state
                     if (state == ReflectionWidgetState.DAILY_PENDING) {
                         renderEntered.countDown()
                         assertTrue(allowRenderFinish.await(5, TimeUnit.SECONDS))
                     }
+                    return true
                 }
 
                 override fun renderForIds(
@@ -750,8 +751,10 @@ class ReflectionWidgetCoordinatorTest {
 
         override fun hasInstalledWidgets(): Boolean = installed
 
-        override fun render(state: ReflectionWidgetState) {
+        override fun renderIfInstalled(state: ReflectionWidgetState): Boolean {
+            if (!installed) return false
             renders += state
+            return true
         }
 
         override fun renderForIds(

@@ -13,3 +13,11 @@ data class AccountDeletionUiState(
     val isDeleting: Boolean = false,
     val error: AccountDeletionError? = null,
 )
+
+@Immutable
+data class AccountManagementActions(
+    val deletionState: AccountDeletionUiState = AccountDeletionUiState(),
+    val onSignOut: () -> Unit = {},
+    val onDeleteAccount: () -> Unit = {},
+    val onDismissDeleteAccountError: () -> Unit = {},
+)
