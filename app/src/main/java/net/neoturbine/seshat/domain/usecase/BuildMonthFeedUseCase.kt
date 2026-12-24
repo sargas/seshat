@@ -66,13 +66,10 @@ class BuildMonthFeedUseCase {
                 )
             }
 
-        val openCount = visibleTasks.count { it.isOpen }
-
         return MonthFeed(
             activeMonth = activeMonth,
             dailyLogs = dailyLogs,
             monthlySpread = monthlySpread,
-            openTaskCount = openCount,
         )
     }
 }

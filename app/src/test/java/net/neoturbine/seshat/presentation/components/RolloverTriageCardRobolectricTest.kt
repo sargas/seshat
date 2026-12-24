@@ -13,9 +13,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
-import net.neoturbine.seshat.domain.model.RolloverDraftChoice
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
+import net.neoturbine.seshat.presentation.rollover.RolloverDraftChoice
 import net.neoturbine.seshat.presentation.rollover.RolloverTriageItem
 import net.neoturbine.seshat.ui.theme.SeshatTheme
 import org.junit.Assert.assertEquals

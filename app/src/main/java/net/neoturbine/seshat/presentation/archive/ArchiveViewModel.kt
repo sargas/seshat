@@ -38,7 +38,7 @@ class ArchiveViewModel(
                                 ArchiveUiState(
                                     activeYearMonth = activeMonth,
                                     closedMonths =
-                                        buildArchiveUseCase.buildClosedMonthSummaries(
+                                        buildArchiveUseCase.buildClosedMonths(
                                             activeMonth = activeMonth,
                                             closedTasks = closedTasks,
                                         ),

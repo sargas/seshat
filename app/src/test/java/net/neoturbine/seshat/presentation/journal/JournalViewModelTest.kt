@@ -16,9 +16,8 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import net.neoturbine.seshat.domain.model.ReflectionStatus
+import net.neoturbine.seshat.domain.model.RolloverDecision
 import net.neoturbine.seshat.domain.model.RolloverDraft
-import net.neoturbine.seshat.domain.model.RolloverDraftChoice
-import net.neoturbine.seshat.domain.model.RolloverDraftEntry
 import net.neoturbine.seshat.domain.model.RolloverMode
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
@@ -124,7 +123,6 @@ class JournalViewModelTest {
 
             val state = viewModel.uiState.value
             assertEquals("", viewModel.captureText.value)
-            assertEquals(1, state.feed.openTaskCount)
             val created =
                 state.feed.dailyLogs
                     .single()
@@ -158,7 +156,13 @@ class JournalViewModelTest {
             assertNotNull(created)
             assertEquals(LocalDate.of(2026, 11, 27), created?.loggedDate)
             assertEquals(YearMonth.of(2026, 12), created?.activeMonth)
-            assertEquals(1, aheadVm.uiState.value.feed.openTaskCount)
+            assertEquals(
+                listOf("westward-1"),
+                aheadVm.uiState.value.feed.dailyLogs
+                    .single()
+                    .tasks
+                    .map { it.id },
+            )
         }
 
     @Test
@@ -235,7 +239,6 @@ class JournalViewModelTest {
                     .single()
             assertEquals(TaskStatus.DONE, doneTask.status)
             assertNotNull(doneTask.resolvedAt)
-            assertEquals(0, viewModel.uiState.value.feed.openTaskCount)
 
             val undoEffect = effects.last() as JournalEffect.ShowUndoSnackbar
             assertEquals(SnackbarKind.TASK_DONE, undoEffect.kind)
@@ -250,7 +253,6 @@ class JournalViewModelTest {
                     .single()
             assertEquals(TaskStatus.OPEN, restored.status)
             assertNull(restored.resolvedAt)
-            assertEquals(1, viewModel.uiState.value.feed.openTaskCount)
         }
 
     @Test
@@ -436,7 +438,14 @@ class JournalViewModelTest {
             // Completing today's task still keeps daily reflection hidden on the same day
             viewModel.onIntent(JournalIntent.ToggleTaskDone("task-1"))
             advanceUntilIdle()
-            assertEquals(0, viewModel.uiState.value.feed.openTaskCount)
+            assertEquals(
+                TaskStatus.DONE,
+                viewModel.uiState.value.feed.dailyLogs
+                    .single()
+                    .tasks
+                    .single()
+                    .status,
+            )
             assertFalse(viewModel.uiState.value.isDailyReflectionPending)
 
             // Advancing to the next day makes daily reflection pending even when all prior-day entries are completed
@@ -695,11 +704,7 @@ class JournalViewModelTest {
             val feedBeforeDraft = vm.uiState.value.feed
 
             // Saving a local draft flips hasRolloverDraftInProgress true without re-sorting feed
-            draftRepo.saveDraft(
-                RolloverDraft(
-                    mapOf("draft-task-1" to RolloverDraftEntry(choice = RolloverDraftChoice.CARRY_OVER)),
-                ),
-            )
+            draftRepo.saveDraft(RolloverDraft(mapOf("draft-task-1" to RolloverDecision.CarryOver)))
             advanceUntilIdle()
 
             assertTrue(vm.uiState.value.hasRolloverDraftInProgress)
@@ -751,7 +756,7 @@ class JournalViewModelTest {
 
             assertEquals("Call the plumber", viewModel.captureText.value)
             assertEquals(listOf(JournalEffect.ShowStorageError), effects)
-            assertEquals(0, viewModel.uiState.value.feed.openTaskCount)
+            assertTrue(viewModel.uiState.value.feed.isEmpty)
         }
 
     @Test
@@ -803,7 +808,13 @@ class JournalViewModelTest {
 
             assertFalse(vm.uiState.value.hasLoadError)
             assertFalse(vm.uiState.value.isLoading)
-            assertEquals(1, vm.uiState.value.feed.openTaskCount)
+            assertEquals(
+                listOf("nov-1"),
+                vm.uiState.value.feed.dailyLogs
+                    .single()
+                    .tasks
+                    .map { it.id },
+            )
         }
 
     @Test
@@ -837,7 +848,13 @@ class JournalViewModelTest {
             advanceUntilIdle()
 
             assertFalse(vm.uiState.value.hasLoadError)
-            assertEquals(1, vm.uiState.value.feed.openTaskCount)
+            assertEquals(
+                listOf("nov-1"),
+                vm.uiState.value.feed.dailyLogs
+                    .single()
+                    .tasks
+                    .map { it.id },
+            )
         }
 
     @Test
@@ -1357,11 +1374,7 @@ class JournalViewModelTest {
             assertFalse(vm.uiState.value.hasRolloverDraftInProgress)
 
             // Saving a catch-up draft flips hasRolloverDraftInProgress to true
-            draftRepo.saveDraft(
-                RolloverDraft(
-                    mapOf("oct-late" to RolloverDraftEntry(RolloverDraftChoice.CARRY_OVER)),
-                ),
-            )
+            draftRepo.saveDraft(RolloverDraft(mapOf("oct-late" to RolloverDecision.CarryOver)))
             advanceUntilIdle()
 
             assertTrue(vm.uiState.value.hasRolloverDraftInProgress)

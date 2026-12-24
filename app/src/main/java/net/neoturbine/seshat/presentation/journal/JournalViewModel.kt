@@ -108,7 +108,6 @@ class JournalViewModel(
                 activeMonth = initialMonth,
                 dailyLogs = emptyList(),
                 monthlySpread = emptyList(),
-                openTaskCount = 0,
             )
         return JournalUiState(
             activeYearMonth = initialMonth,

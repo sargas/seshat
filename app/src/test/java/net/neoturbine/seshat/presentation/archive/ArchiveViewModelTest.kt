@@ -85,11 +85,7 @@ class ArchiveViewModelTest {
             backgroundScope.launch { viewModel.uiState.collect {} }
             advanceUntilIdle()
 
-            assertEquals(
-                listOf(nov, oct),
-                viewModel.uiState.value.closedMonths
-                    .map { it.yearMonth },
-            )
+            assertEquals(listOf(nov, oct), viewModel.uiState.value.closedMonths)
             assertFalse(viewModel.uiState.value.isLoadingList)
             assertFalse(viewModel.uiState.value.hasListLoadError)
         }
@@ -133,11 +129,7 @@ class ArchiveViewModelTest {
             advanceUntilIdle()
 
             assertFalse(viewModel.uiState.value.hasListLoadError)
-            assertEquals(
-                listOf(nov),
-                viewModel.uiState.value.closedMonths
-                    .map { it.yearMonth },
-            )
+            assertEquals(listOf(nov), viewModel.uiState.value.closedMonths)
         }
 
     @Test
@@ -179,10 +171,6 @@ class ArchiveViewModelTest {
             advanceUntilIdle()
 
             assertFalse(viewModel.uiState.value.hasListLoadError)
-            assertEquals(
-                listOf(nov),
-                viewModel.uiState.value.closedMonths
-                    .map { it.yearMonth },
-            )
+            assertEquals(listOf(nov), viewModel.uiState.value.closedMonths)
         }
 }

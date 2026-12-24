@@ -2,11 +2,20 @@ package net.neoturbine.seshat.presentation.rollover
 
 import androidx.compose.runtime.Immutable
 import net.neoturbine.seshat.domain.model.RolloverDecision
-import net.neoturbine.seshat.domain.model.RolloverDraftChoice
 import net.neoturbine.seshat.domain.model.RolloverMode
 import net.neoturbine.seshat.domain.model.Task
 import java.time.LocalDate
 import java.time.YearMonth
+
+/**
+ * UI selection for a single prior-month task during Monthly Reflection.
+ */
+enum class RolloverDraftChoice {
+    CARRY_OVER,
+    EDIT_AND_CARRY,
+    MARK_DONE,
+    CROSS_OUT,
+}
 
 enum class RolloverError {
     LOAD_FAILED,
@@ -52,7 +61,7 @@ data class RolloverTriageItem(
 
             RolloverDraftChoice.EDIT_AND_CARRY -> {
                 RolloverDecision.EditAndCarryOver(
-                    newTitle = editedTitle.trim().take(Task.MAX_TITLE_LENGTH),
+                    newTitle = editedTitle.take(Task.MAX_TITLE_LENGTH),
                     targetDate = editedTargetDate,
                 )
             }

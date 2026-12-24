@@ -11,9 +11,8 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.runTest
+import net.neoturbine.seshat.domain.model.RolloverDecision
 import net.neoturbine.seshat.domain.model.RolloverDraft
-import net.neoturbine.seshat.domain.model.RolloverDraftChoice
-import net.neoturbine.seshat.domain.model.RolloverDraftEntry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -45,21 +44,19 @@ class DataStoreRolloverDraftRepositoryTest {
                 RolloverDraft(
                     entries =
                         mapOf(
-                            "t-carry" to RolloverDraftEntry(choice = RolloverDraftChoice.CARRY_OVER),
+                            "t-carry" to RolloverDecision.CarryOver,
                             "t-edit-date" to
-                                RolloverDraftEntry(
-                                    choice = RolloverDraftChoice.EDIT_AND_CARRY,
-                                    editedTitle = "Break into smaller step",
-                                    editedTargetDate = LocalDate.of(2026, 12, 20),
+                                RolloverDecision.EditAndCarryOver(
+                                    newTitle = "Break into smaller step",
+                                    targetDate = LocalDate.of(2026, 12, 20),
                                 ),
                             "t-edit-blank-cleared" to
-                                RolloverDraftEntry(
-                                    choice = RolloverDraftChoice.EDIT_AND_CARRY,
-                                    editedTitle = "",
-                                    editedTargetDate = null,
+                                RolloverDecision.EditAndCarryOver(
+                                    newTitle = "",
+                                    targetDate = null,
                                 ),
-                            "t-done" to RolloverDraftEntry(choice = RolloverDraftChoice.MARK_DONE),
-                            "t-cross" to RolloverDraftEntry(choice = RolloverDraftChoice.CROSS_OUT),
+                            "t-done" to RolloverDecision.MarkDone,
+                            "t-cross" to RolloverDecision.CrossOut,
                         ),
                 )
 
@@ -67,8 +64,10 @@ class DataStoreRolloverDraftRepositoryTest {
 
             val loaded = repo.getDraft()
             assertEquals(draft, loaded)
-            assertEquals("", loaded.entries.getValue("t-edit-blank-cleared").editedTitle)
-            assertNull(loaded.entries.getValue("t-edit-blank-cleared").editedTargetDate)
+            val blankCleared =
+                loaded.entries.getValue("t-edit-blank-cleared") as RolloverDecision.EditAndCarryOver
+            assertEquals("", blankCleared.newTitle)
+            assertNull(blankCleared.targetDate)
 
             repo.clearDraft()
             assertTrue(repo.getDraft().isEmpty)
@@ -92,14 +91,8 @@ class DataStoreRolloverDraftRepositoryTest {
             val aliceRepo = DataStoreRolloverDraftRepository(dataStore = dataStore, userId = "alice_uid_123")
             val bobRepo = DataStoreRolloverDraftRepository(dataStore = dataStore, userId = "bob_uid_456")
 
-            val aliceDraft =
-                RolloverDraft(
-                    mapOf("a-1" to RolloverDraftEntry(choice = RolloverDraftChoice.CARRY_OVER)),
-                )
-            val bobDraft =
-                RolloverDraft(
-                    mapOf("b-1" to RolloverDraftEntry(choice = RolloverDraftChoice.MARK_DONE)),
-                )
+            val aliceDraft = RolloverDraft(mapOf("a-1" to RolloverDecision.CarryOver))
+            val bobDraft = RolloverDraft(mapOf("b-1" to RolloverDecision.MarkDone))
 
             aliceRepo.saveDraft(aliceDraft)
             bobRepo.saveDraft(bobDraft)
@@ -134,14 +127,13 @@ class DataStoreRolloverDraftRepositoryTest {
                     """
                     {
                       "t-valid": { "choice": "MARK_DONE" },
-                      "t-unknown": { "choice": "FUTURE_CHOICE" }
+                      "t-unknown": { "choice": "FUTURE_CHOICE" },
+                      "t-edit-missing-title": { "choice": "EDIT_AND_CARRY" }
                     }
                     """.trimIndent()
             }
             assertEquals(
-                RolloverDraft(
-                    mapOf("t-valid" to RolloverDraftEntry(choice = RolloverDraftChoice.MARK_DONE)),
-                ),
+                RolloverDraft(mapOf("t-valid" to RolloverDecision.MarkDone)),
                 repo.getDraft(),
             )
         }

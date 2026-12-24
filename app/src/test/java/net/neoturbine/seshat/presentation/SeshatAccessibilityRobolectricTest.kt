@@ -33,12 +33,10 @@ import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.flow.MutableStateFlow
 import net.neoturbine.seshat.domain.model.ArchivedMonthDetail
-import net.neoturbine.seshat.domain.model.ArchivedMonthSummary
 import net.neoturbine.seshat.domain.model.DailyLogSection
 import net.neoturbine.seshat.domain.model.DisplayPreferences
 import net.neoturbine.seshat.domain.model.MonthFeed
 import net.neoturbine.seshat.domain.model.ReflectionStatus
-import net.neoturbine.seshat.domain.model.RolloverDraftChoice
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.model.ThemePreference
@@ -55,6 +53,7 @@ import net.neoturbine.seshat.presentation.components.TaskEditorBottomSheet
 import net.neoturbine.seshat.presentation.components.TaskRow
 import net.neoturbine.seshat.presentation.journal.JournalUiState
 import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionUiState
+import net.neoturbine.seshat.presentation.rollover.RolloverDraftChoice
 import net.neoturbine.seshat.presentation.rollover.RolloverError
 import net.neoturbine.seshat.presentation.rollover.RolloverSyncNotice
 import net.neoturbine.seshat.presentation.rollover.RolloverTriageItem
@@ -602,7 +601,6 @@ class SeshatAccessibilityRobolectricTest {
                     listOf(
                         DailyLogSection(sampleToday, listOf(sampleTask("narrow-2", "Water plants"))),
                     ),
-                openTaskCount = 2,
             )
         val feedUiState =
             JournalUiState(
@@ -894,16 +892,7 @@ class SeshatAccessibilityRobolectricTest {
                         ArchiveUiState(
                             activeYearMonth = sampleMonth,
                             isLoadingList = false,
-                            closedMonths =
-                                listOf(
-                                    ArchivedMonthSummary(
-                                        yearMonth = YearMonth.of(2026, 10),
-                                        doneCount = 3,
-                                        migratedCount = 1,
-                                        crossedOutCount = 1,
-                                        totalCount = 5,
-                                    ),
-                                ),
+                            closedMonths = listOf(YearMonth.of(2026, 10)),
                         ),
                     onSelectMonth = {},
                     onNavigateBack = {},
@@ -924,7 +913,6 @@ class SeshatAccessibilityRobolectricTest {
                 activeMonth = sampleMonth,
                 dailyLogs = listOf(DailyLogSection(priorDay, listOf(task))),
                 monthlySpread = emptyList(),
-                openTaskCount = 1,
             )
         composeTestRule.enableAccessibilityChecks()
         composeTestRule.setContent {

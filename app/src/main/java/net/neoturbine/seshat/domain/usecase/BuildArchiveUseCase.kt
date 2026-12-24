@@ -1,10 +1,8 @@
 package net.neoturbine.seshat.domain.usecase
 
 import net.neoturbine.seshat.domain.model.ArchivedMonthDetail
-import net.neoturbine.seshat.domain.model.ArchivedMonthSummary
 import net.neoturbine.seshat.domain.model.DailyLogSection
 import net.neoturbine.seshat.domain.model.Task
-import net.neoturbine.seshat.domain.model.TaskStatus
 import java.time.YearMonth
 
 /**
@@ -13,24 +11,17 @@ import java.time.YearMonth
  * Includes DONE, CROSSED_OUT, and MIGRATED records to preserve full paper-journal fidelity.
  */
 class BuildArchiveUseCase {
-    fun buildClosedMonthSummaries(
+    fun buildClosedMonths(
         activeMonth: YearMonth,
         closedTasks: List<Task>,
-    ): List<ArchivedMonthSummary> =
+    ): List<YearMonth> =
         closedTasks
-            .filter { it.activeMonth.isBefore(activeMonth) }
-            .groupBy { it.activeMonth }
-            .entries
-            .sortedByDescending { it.key }
-            .map { (month, tasks) ->
-                ArchivedMonthSummary(
-                    yearMonth = month,
-                    doneCount = tasks.count { it.status == TaskStatus.DONE },
-                    migratedCount = tasks.count { it.status == TaskStatus.MIGRATED },
-                    crossedOutCount = tasks.count { it.status == TaskStatus.CROSSED_OUT },
-                    totalCount = tasks.size,
-                )
-            }
+            .asSequence()
+            .map { it.activeMonth }
+            .filter { it.isBefore(activeMonth) }
+            .distinct()
+            .sortedDescending()
+            .toList()
 
     fun buildArchivedMonthDetail(
         yearMonth: YearMonth,

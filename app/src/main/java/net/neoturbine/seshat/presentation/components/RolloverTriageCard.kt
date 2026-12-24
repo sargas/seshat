@@ -41,8 +41,8 @@ import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import net.neoturbine.seshat.R
-import net.neoturbine.seshat.domain.model.RolloverDraftChoice
 import net.neoturbine.seshat.domain.model.Task
+import net.neoturbine.seshat.presentation.rollover.RolloverDraftChoice
 import net.neoturbine.seshat.presentation.rollover.RolloverTriageItem
 import java.time.LocalDate
 

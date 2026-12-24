@@ -34,7 +34,6 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import net.neoturbine.seshat.R
-import net.neoturbine.seshat.domain.model.ArchivedMonthSummary
 import net.neoturbine.seshat.presentation.archive.ArchiveUiState
 import net.neoturbine.seshat.presentation.components.EditorialTopBar
 import net.neoturbine.seshat.presentation.components.EmptyJournalState
@@ -118,13 +117,13 @@ fun ArchiveListScreen(
                 ) {
                     items(
                         items = uiState.closedMonths,
-                        key = { summary -> "archive_summary_${summary.yearMonth}" },
+                        key = { yearMonth -> "archive_summary_$yearMonth" },
                         contentType = { "archive_summary" },
-                    ) { summary ->
+                    ) { yearMonth ->
                         ArchivedMonthCard(
-                            summary = summary,
-                            isSelected = summary.yearMonth == selectedMonth,
-                            onClick = { onSelectMonth(summary.yearMonth) },
+                            yearMonth = yearMonth,
+                            isSelected = yearMonth == selectedMonth,
+                            onClick = { onSelectMonth(yearMonth) },
                         )
                     }
                 }
@@ -135,7 +134,7 @@ fun ArchiveListScreen(
 
 @Composable
 private fun ArchivedMonthCard(
-    summary: ArchivedMonthSummary,
+    yearMonth: YearMonth,
     isSelected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -143,8 +142,8 @@ private fun ArchivedMonthCard(
     val colorScheme = MaterialTheme.colorScheme
     val locale = LocalLocale.current.platformLocale
     val monthTitle =
-        remember(summary.yearMonth, locale) {
-            formatMonthHeader(summary.yearMonth, locale)
+        remember(yearMonth, locale) {
+            formatMonthHeader(yearMonth, locale)
         }
     val containerColor = if (isSelected) colorScheme.secondaryContainer else colorScheme.surfaceContainerLow
     val contentColor = if (isSelected) colorScheme.onSecondaryContainer else colorScheme.onSurface
@@ -166,7 +165,7 @@ private fun ArchivedMonthCard(
                 .fillMaxWidth()
                 .minimumInteractiveComponentSize()
                 .semantics { selected = isSelected }
-                .testTag("archive_month_card_${summary.yearMonth}"),
+                .testTag("archive_month_card_$yearMonth"),
     ) {
         Row(
             modifier =

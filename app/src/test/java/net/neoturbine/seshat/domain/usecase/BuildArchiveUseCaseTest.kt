@@ -12,13 +12,13 @@ class BuildArchiveUseCaseTest {
     private val useCase = BuildArchiveUseCase()
 
     @Test
-    fun `builds reverse-chronological summaries strictly earlier than active month`() {
+    fun `builds reverse-chronological closed months strictly earlier than active month`() {
         val activeMonth = YearMonth.of(2027, 1)
         val oct = YearMonth.of(2026, 10)
         val dec = YearMonth.of(2026, 12)
 
-        val summaries =
-            useCase.buildClosedMonthSummaries(
+        val closedMonths =
+            useCase.buildClosedMonths(
                 activeMonth = activeMonth,
                 closedTasks =
                     listOf(
@@ -31,19 +31,7 @@ class BuildArchiveUseCaseTest {
                     ),
             )
 
-        assertEquals(listOf(dec, oct), summaries.map { it.yearMonth })
-
-        val decSummary = summaries[0]
-        assertEquals(2, decSummary.doneCount)
-        assertEquals(1, decSummary.migratedCount)
-        assertEquals(0, decSummary.crossedOutCount)
-        assertEquals(3, decSummary.totalCount)
-
-        val octSummary = summaries[1]
-        assertEquals(1, octSummary.doneCount)
-        assertEquals(0, octSummary.migratedCount)
-        assertEquals(1, octSummary.crossedOutCount)
-        assertEquals(2, octSummary.totalCount)
+        assertEquals(listOf(dec, oct), closedMonths)
     }
 
     @Test

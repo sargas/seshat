@@ -11,9 +11,8 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
+import net.neoturbine.seshat.domain.model.RolloverDecision
 import net.neoturbine.seshat.domain.model.RolloverDraft
-import net.neoturbine.seshat.domain.model.RolloverDraftChoice
-import net.neoturbine.seshat.domain.model.RolloverDraftEntry
 import net.neoturbine.seshat.domain.model.RolloverMode
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
@@ -481,15 +480,8 @@ class MonthlyReflectionViewModelTest {
 
             assertEquals(1, draftRepo.currentDraft.entries.size)
             assertEquals(
-                "Book AWS exam",
-                draftRepo.currentDraft.entries
-                    .getValue("t-1")
-                    .editedTitle,
-            )
-            assertNull(
-                draftRepo.currentDraft.entries
-                    .getValue("t-1")
-                    .editedTargetDate,
+                RolloverDecision.EditAndCarryOver(newTitle = "Book AWS exam", targetDate = null),
+                draftRepo.currentDraft.entries.getValue("t-1"),
             )
 
             // Reopen fresh ViewModel -> restores choice, edited title, and explicitly cleared null target date
@@ -568,8 +560,8 @@ class MonthlyReflectionViewModelTest {
                     initialDraft =
                         RolloverDraft(
                             mapOf(
-                                "mar-open" to RolloverDraftEntry(choice = RolloverDraftChoice.CARRY_OVER),
-                                "mar-done" to RolloverDraftEntry(choice = RolloverDraftChoice.CROSS_OUT),
+                                "mar-open" to RolloverDecision.CarryOver,
+                                "mar-done" to RolloverDecision.CrossOut,
                             ),
                         ),
                 )

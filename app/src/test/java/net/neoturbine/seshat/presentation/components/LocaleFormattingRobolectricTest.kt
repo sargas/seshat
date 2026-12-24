@@ -15,11 +15,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.text.intl.LocaleList
 import net.neoturbine.seshat.R
-import net.neoturbine.seshat.domain.model.ArchivedMonthSummary
-import net.neoturbine.seshat.domain.model.RolloverDraftChoice
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.presentation.archive.ArchiveUiState
+import net.neoturbine.seshat.presentation.rollover.RolloverDraftChoice
 import net.neoturbine.seshat.presentation.rollover.RolloverTriageItem
 import net.neoturbine.seshat.presentation.screens.ArchiveListScreen
 import net.neoturbine.seshat.ui.theme.SeshatTheme
@@ -234,16 +233,7 @@ class LocaleFormattingRobolectricTest {
                 ArchiveUiState(
                     activeYearMonth = YearMonth.of(2026, Month.DECEMBER),
                     isLoadingList = false,
-                    closedMonths =
-                        listOf(
-                            ArchivedMonthSummary(
-                                yearMonth = YearMonth.of(2026, Month.NOVEMBER),
-                                totalCount = 3,
-                                doneCount = 2,
-                                crossedOutCount = 0,
-                                migratedCount = 1,
-                            ),
-                        ),
+                    closedMonths = listOf(YearMonth.of(2026, Month.NOVEMBER)),
                 )
 
             composeTestRule.setContent {

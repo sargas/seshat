@@ -114,13 +114,10 @@ class ExecuteMonthlyReflectionUseCaseTest {
                             "t-cross" to RolloverDecision.CrossOut,
                         ),
                 )
-            val outcome = (result as RolloverExecutionResult.Completed).outcome
+            val completed = result as RolloverExecutionResult.Completed
 
-            assertEquals(nov, outcome.closingMonth)
-            assertEquals(dec, outcome.targetMonth)
-            assertEquals(2, outcome.carriedOverCount)
-            assertEquals(1, outcome.markedDoneCount)
-            assertEquals(1, outcome.crossedOutCount)
+            assertEquals(dec, completed.targetMonth)
+            assertEquals(RolloverMode.MONTHLY_ADVANCE, completed.mode)
             assertEquals(dec, repo.currentMonth)
             assertEquals(LocalDate.of(2026, 12, 1), repo.lastDailyReflectionDateValue)
             assertEquals(1, repo.rolloverCalls)
@@ -228,11 +225,12 @@ class ExecuteMonthlyReflectionUseCaseTest {
                             "nov-1" to RolloverDecision.CarryOver,
                         ),
                 )
-            val outcome = (result as RolloverExecutionResult.Completed).outcome
+            val completed = result as RolloverExecutionResult.Completed
 
+            assertEquals(dec, completed.targetMonth)
             assertEquals(dec, repo.currentMonth)
-            assertEquals(1, outcome.carriedOverCount)
-            assertEquals(1, outcome.markedDoneCount)
+            assertEquals(TaskStatus.DONE, repo.getTaskById("oct-1")!!.status)
+            assertEquals(TaskStatus.MIGRATED, repo.getTaskById("nov-1")!!.status)
 
             // Dec 1 capture stays untouched in Daily Logs (carryoverCount == 0, still OPEN, original id)
             val preservedDec = repo.getTaskById("dec-pre")!!
@@ -329,10 +327,10 @@ class ExecuteMonthlyReflectionUseCaseTest {
                     targetMonth = nov,
                     decisions = mapOf("aug-1" to RolloverDecision.CarryOver),
                 )
-            val outcome = (result as RolloverExecutionResult.Completed).outcome
+            val completed = result as RolloverExecutionResult.Completed
 
+            assertEquals(nov, completed.targetMonth)
             assertEquals(nov, repo.currentMonth)
-            assertEquals(1, outcome.carriedOverCount)
 
             // No tasks created for September or October
             assertTrue(repo.allTasksFor(YearMonth.of(2026, 9)).isEmpty())
@@ -377,10 +375,9 @@ class ExecuteMonthlyReflectionUseCaseTest {
                     targetMonth = jan2027,
                     decisions = mapOf("dec-1" to RolloverDecision.CarryOver),
                 )
-            val outcome = (result as RolloverExecutionResult.Completed).outcome
+            val completed = result as RolloverExecutionResult.Completed
 
-            assertEquals(dec2026, outcome.closingMonth)
-            assertEquals(jan2027, outcome.targetMonth)
+            assertEquals(jan2027, completed.targetMonth)
             assertEquals(jan2027, repo.currentMonth)
 
             val carried = repo.allTasksFor(jan2027).single()
@@ -421,13 +418,12 @@ class ExecuteMonthlyReflectionUseCaseTest {
                     targetMonth = dec,
                     decisions = emptyMap(),
                 )
-            val outcome = (result as RolloverExecutionResult.Completed).outcome
+            val completed = result as RolloverExecutionResult.Completed
 
+            assertEquals(dec, completed.targetMonth)
             assertEquals(dec, repo.currentMonth)
             assertEquals(1, repo.rolloverCalls)
-            assertEquals(0, outcome.carriedOverCount)
-            assertEquals(0, outcome.markedDoneCount)
-            assertEquals(0, outcome.crossedOutCount)
+            assertTrue(repo.allTasksFor(dec).isEmpty())
         }
 
     @Test(expected = IllegalArgumentException::class)
@@ -691,9 +687,9 @@ class ExecuteMonthlyReflectionUseCaseTest {
                     mode = RolloverMode.LATE_SYNCED_RECOVERY,
                 )
 
-            val outcome = (result as RolloverExecutionResult.Completed).outcome
-            assertEquals(RolloverMode.LATE_SYNCED_RECOVERY, outcome.mode)
-            assertEquals(1, outcome.carriedOverCount)
+            val completed = result as RolloverExecutionResult.Completed
+            assertEquals(dec, completed.targetMonth)
+            assertEquals(RolloverMode.LATE_SYNCED_RECOVERY, completed.mode)
             assertEquals(dec, repo.currentMonth)
             // Daily reflection date from Dec 1 stays untouched (not bumped to Dec 5).
             assertEquals(LocalDate.of(2026, 12, 1), repo.lastDailyReflectionDateValue)

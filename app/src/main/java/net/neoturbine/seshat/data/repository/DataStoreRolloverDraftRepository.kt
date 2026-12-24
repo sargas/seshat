@@ -12,9 +12,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import net.neoturbine.seshat.domain.model.RolloverDecision
 import net.neoturbine.seshat.domain.model.RolloverDraft
-import net.neoturbine.seshat.domain.model.RolloverDraftChoice
-import net.neoturbine.seshat.domain.model.RolloverDraftEntry
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.port.RolloverDraftRepository
 import java.time.LocalDate
@@ -97,32 +96,63 @@ private val draftJson =
         encodeDefaults = false
     }
 
-private fun RolloverDraftEntryDto.toDomainOrNull(): RolloverDraftEntry? {
-    val parsedChoice = runCatching { RolloverDraftChoice.valueOf(choice) }.getOrNull() ?: return null
-    return if (parsedChoice == RolloverDraftChoice.EDIT_AND_CARRY) {
-        val parsedDate =
-            editedTargetDate
-                ?.takeIf { it.isNotBlank() }
-                ?.let { rawDate -> runCatching { LocalDate.parse(rawDate) }.getOrNull() }
-        RolloverDraftEntry(
-            choice = parsedChoice,
-            editedTitle = editedTitle?.take(Task.MAX_TITLE_LENGTH),
-            editedTargetDate = parsedDate,
-        )
-    } else {
-        RolloverDraftEntry(choice = parsedChoice)
-    }
-}
+private const val CHOICE_CARRY_OVER = "CARRY_OVER"
+private const val CHOICE_EDIT_AND_CARRY = "EDIT_AND_CARRY"
+private const val CHOICE_MARK_DONE = "MARK_DONE"
+private const val CHOICE_CROSS_OUT = "CROSS_OUT"
 
-private fun RolloverDraftEntry.toDto(): RolloverDraftEntryDto =
-    if (choice == RolloverDraftChoice.EDIT_AND_CARRY) {
-        RolloverDraftEntryDto(
-            choice = choice.name,
-            editedTitle = editedTitle?.take(Task.MAX_TITLE_LENGTH),
-            editedTargetDate = editedTargetDate?.toString(),
-        )
-    } else {
-        RolloverDraftEntryDto(choice = choice.name)
+private fun RolloverDraftEntryDto.toDomainOrNull(): RolloverDecision? =
+    when (choice) {
+        CHOICE_CARRY_OVER -> {
+            RolloverDecision.CarryOver
+        }
+
+        CHOICE_MARK_DONE -> {
+            RolloverDecision.MarkDone
+        }
+
+        CHOICE_CROSS_OUT -> {
+            RolloverDecision.CrossOut
+        }
+
+        CHOICE_EDIT_AND_CARRY -> {
+            val title = editedTitle ?: return null
+            val parsedDate =
+                editedTargetDate
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { rawDate -> runCatching { LocalDate.parse(rawDate) }.getOrNull() }
+            RolloverDecision.EditAndCarryOver(
+                newTitle = title.take(Task.MAX_TITLE_LENGTH),
+                targetDate = parsedDate,
+            )
+        }
+
+        else -> {
+            null
+        }
+    }
+
+private fun RolloverDecision.toDto(): RolloverDraftEntryDto =
+    when (this) {
+        RolloverDecision.CarryOver -> {
+            RolloverDraftEntryDto(choice = CHOICE_CARRY_OVER)
+        }
+
+        RolloverDecision.MarkDone -> {
+            RolloverDraftEntryDto(choice = CHOICE_MARK_DONE)
+        }
+
+        RolloverDecision.CrossOut -> {
+            RolloverDraftEntryDto(choice = CHOICE_CROSS_OUT)
+        }
+
+        is RolloverDecision.EditAndCarryOver -> {
+            RolloverDraftEntryDto(
+                choice = CHOICE_EDIT_AND_CARRY,
+                editedTitle = newTitle.take(Task.MAX_TITLE_LENGTH),
+                editedTargetDate = targetDate?.toString(),
+            )
+        }
     }
 
 private fun Map<String, RolloverDraftEntryDto>.toDomainDraft(): RolloverDraft {

@@ -5,7 +5,6 @@ import net.neoturbine.seshat.domain.model.RolloverCommitResult
 import net.neoturbine.seshat.domain.model.RolloverDecision
 import net.neoturbine.seshat.domain.model.RolloverExecutionResult
 import net.neoturbine.seshat.domain.model.RolloverMode
-import net.neoturbine.seshat.domain.model.RolloverOutcome
 import net.neoturbine.seshat.domain.model.RolloverPlan
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
@@ -79,10 +78,8 @@ class ExecuteMonthlyReflectionUseCase(
 
         return mapCommitResult(
             commitResult = commitResult,
-            currentActiveMonth = currentActiveMonth,
             targetMonth = targetMonth,
             mode = mode,
-            plan = plan,
         )
     }
 
@@ -142,56 +139,34 @@ class ExecuteMonthlyReflectionUseCase(
         val now = clockProvider.now()
         val updatedClosing = mutableListOf<Task>()
         val insertedTarget = mutableListOf<Task>()
-        var carriedCount = 0
-        var doneCount = 0
-        var crossedOutCount = 0
 
         openQueue.forEach { task ->
-            val decision = decisions.getValue(task.id)
-            when (
-                applyDecision(
-                    task = task,
-                    decision = decision,
-                    targetMonth = targetMonth,
-                    today = today,
-                    now = now,
-                    updatedClosing = updatedClosing,
-                    insertedTarget = insertedTarget,
-                )
-            ) {
-                TaskStatus.MIGRATED -> carriedCount++
-                TaskStatus.DONE -> doneCount++
-                TaskStatus.CROSSED_OUT -> crossedOutCount++
-                TaskStatus.OPEN -> Unit
-            }
+            applyDecision(
+                task = task,
+                decision = decisions.getValue(task.id),
+                targetMonth = targetMonth,
+                today = today,
+                now = now,
+                updatedClosing = updatedClosing,
+                insertedTarget = insertedTarget,
+            )
         }
         return RolloverPlan(
             updatedClosing = updatedClosing,
             insertedTarget = insertedTarget,
-            carriedCount = carriedCount,
-            doneCount = doneCount,
-            crossedOutCount = crossedOutCount,
         )
     }
 
     private suspend fun mapCommitResult(
         commitResult: RolloverCommitResult,
-        currentActiveMonth: YearMonth,
         targetMonth: YearMonth,
         mode: RolloverMode,
-        plan: RolloverPlan,
     ): RolloverExecutionResult =
         when (commitResult) {
             RolloverCommitResult.Committed -> {
                 RolloverExecutionResult.Completed(
-                    RolloverOutcome(
-                        closingMonth = currentActiveMonth,
-                        targetMonth = targetMonth,
-                        carriedOverCount = plan.carriedCount,
-                        markedDoneCount = plan.doneCount,
-                        crossedOutCount = plan.crossedOutCount,
-                        mode = mode,
-                    ),
+                    targetMonth = targetMonth,
+                    mode = mode,
                 )
             }
 
@@ -236,7 +211,7 @@ class ExecuteMonthlyReflectionUseCase(
         now: Instant,
         updatedClosing: MutableList<Task>,
         insertedTarget: MutableList<Task>,
-    ): TaskStatus =
+    ) {
         when (decision) {
             RolloverDecision.CarryOver -> {
                 // Deliberately drop past target dates during monthly reflection so slipped dates do not shame the user.
@@ -250,7 +225,6 @@ class ExecuteMonthlyReflectionUseCase(
                         targetDate = carriedTargetDate,
                         now = now,
                     )
-                TaskStatus.MIGRATED
             }
 
             is RolloverDecision.EditAndCarryOver -> {
@@ -271,19 +245,17 @@ class ExecuteMonthlyReflectionUseCase(
                         targetDate = decision.targetDate,
                         now = now,
                     )
-                TaskStatus.MIGRATED
             }
 
             RolloverDecision.MarkDone -> {
                 updatedClosing += task.copy(status = TaskStatus.DONE, resolvedAt = now)
-                TaskStatus.DONE
             }
 
             RolloverDecision.CrossOut -> {
                 updatedClosing += task.copy(status = TaskStatus.CROSSED_OUT, resolvedAt = now)
-                TaskStatus.CROSSED_OUT
             }
         }
+    }
 
     private fun buildCarriedTask(
         parent: Task,

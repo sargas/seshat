@@ -10,9 +10,8 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.runTest
+import net.neoturbine.seshat.domain.model.RolloverDecision
 import net.neoturbine.seshat.domain.model.RolloverDraft
-import net.neoturbine.seshat.domain.model.RolloverDraftChoice
-import net.neoturbine.seshat.domain.model.RolloverDraftEntry
 import net.neoturbine.seshat.domain.model.Task
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
@@ -97,10 +96,7 @@ class DataStoreQuickCaptureDraftRepositoryTest {
             val bobCapture = DataStoreQuickCaptureDraftRepository(dataStore = dataStore, userId = "bob_uid_456")
             val aliceRollover = DataStoreRolloverDraftRepository(dataStore = dataStore, userId = "alice_uid_123")
 
-            val rolloverDraft =
-                RolloverDraft(
-                    mapOf("t-1" to RolloverDraftEntry(choice = RolloverDraftChoice.CARRY_OVER)),
-                )
+            val rolloverDraft = RolloverDraft(mapOf("t-1" to RolloverDecision.CarryOver))
 
             aliceCapture.saveDraft("Alice unfinished note")
             bobCapture.saveDraft("Bob unfinished note")

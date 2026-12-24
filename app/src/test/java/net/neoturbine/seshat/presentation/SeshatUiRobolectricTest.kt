@@ -1250,8 +1250,8 @@ class SeshatUiRobolectricTest {
                 activeYearMonth = month,
                 today = LocalDate.of(2026, 11, 20),
                 pendingRolloverTarget = null,
-                feed = MonthFeed(month, emptyList(), emptyList(), openTaskCount = 0),
-                reflectionFeed = MonthFeed(month, emptyList(), emptyList(), openTaskCount = 0),
+                feed = MonthFeed(month, emptyList(), emptyList()),
+                reflectionFeed = MonthFeed(month, emptyList(), emptyList()),
                 isLoading = true,
             )
 

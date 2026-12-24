@@ -23,9 +23,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import net.neoturbine.seshat.domain.model.RolloverDecision
 import net.neoturbine.seshat.domain.model.RolloverDraft
-import net.neoturbine.seshat.domain.model.RolloverDraftChoice
-import net.neoturbine.seshat.domain.model.RolloverDraftEntry
 import net.neoturbine.seshat.domain.model.RolloverExecutionResult
 import net.neoturbine.seshat.domain.model.RolloverMode
 import net.neoturbine.seshat.domain.model.Task
@@ -449,7 +448,7 @@ class MonthlyReflectionViewModel(
                 clearDraftSafely(markCompleted = true)
                 _uiState.update { state ->
                     state.copy(
-                        closingYearMonth = result.outcome.targetMonth,
+                        closingYearMonth = result.targetMonth,
                         items = emptyList(),
                         isCommitting = false,
                         error = null,
@@ -458,8 +457,8 @@ class MonthlyReflectionViewModel(
                 }
                 _effects.send(
                     MonthlyReflectionEffect.RolloverCompleted(
-                        targetMonth = result.outcome.targetMonth,
-                        mode = result.outcome.mode,
+                        targetMonth = result.targetMonth,
+                        mode = result.mode,
                     ),
                 )
             }
@@ -614,29 +613,46 @@ class MonthlyReflectionViewModel(
         queue.map { task ->
             // Deliberately drop past target dates during monthly reflection so slipped dates do not shame the user.
             val defaultTargetDate = task.targetDate?.takeUnless { it.isBefore(today) }
-            val savedEntry = draft.entries[task.id]
-            if (savedEntry == null) {
-                RolloverTriageItem(
-                    task = task,
-                    editedTargetDate = defaultTargetDate,
-                )
-            } else {
-                RolloverTriageItem(
-                    task = task,
-                    selectedChoice = savedEntry.choice,
-                    editedTitle =
-                        if (savedEntry.choice == RolloverDraftChoice.EDIT_AND_CARRY) {
-                            (savedEntry.editedTitle ?: task.title).take(Task.MAX_TITLE_LENGTH)
-                        } else {
-                            task.title
-                        },
-                    editedTargetDate =
-                        if (savedEntry.choice == RolloverDraftChoice.EDIT_AND_CARRY) {
-                            savedEntry.editedTargetDate
-                        } else {
-                            defaultTargetDate
-                        },
-                )
+            when (val savedDecision = draft.entries[task.id]) {
+                null -> {
+                    RolloverTriageItem(
+                        task = task,
+                        editedTargetDate = defaultTargetDate,
+                    )
+                }
+
+                RolloverDecision.CarryOver -> {
+                    RolloverTriageItem(
+                        task = task,
+                        selectedChoice = RolloverDraftChoice.CARRY_OVER,
+                        editedTargetDate = defaultTargetDate,
+                    )
+                }
+
+                RolloverDecision.MarkDone -> {
+                    RolloverTriageItem(
+                        task = task,
+                        selectedChoice = RolloverDraftChoice.MARK_DONE,
+                        editedTargetDate = defaultTargetDate,
+                    )
+                }
+
+                RolloverDecision.CrossOut -> {
+                    RolloverTriageItem(
+                        task = task,
+                        selectedChoice = RolloverDraftChoice.CROSS_OUT,
+                        editedTargetDate = defaultTargetDate,
+                    )
+                }
+
+                is RolloverDecision.EditAndCarryOver -> {
+                    RolloverTriageItem(
+                        task = task,
+                        selectedChoice = RolloverDraftChoice.EDIT_AND_CARRY,
+                        editedTitle = savedDecision.newTitle.take(Task.MAX_TITLE_LENGTH),
+                        editedTargetDate = savedDecision.targetDate,
+                    )
+                }
             }
         }
 
@@ -644,18 +660,7 @@ class MonthlyReflectionViewModel(
         val entries =
             buildMap {
                 items.forEach { item ->
-                    val choice = item.selectedChoice ?: return@forEach
-                    val entry =
-                        if (choice == RolloverDraftChoice.EDIT_AND_CARRY) {
-                            RolloverDraftEntry(
-                                choice = choice,
-                                editedTitle = item.editedTitle.take(Task.MAX_TITLE_LENGTH),
-                                editedTargetDate = item.editedTargetDate,
-                            )
-                        } else {
-                            RolloverDraftEntry(choice = choice)
-                        }
-                    put(item.task.id, entry)
+                    item.toDomainDecision()?.let { decision -> put(item.task.id, decision) }
                 }
             }
         return if (entries.isEmpty()) RolloverDraft.EMPTY else RolloverDraft(entries = entries)
