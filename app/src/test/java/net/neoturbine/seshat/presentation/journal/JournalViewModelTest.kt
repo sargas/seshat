@@ -2,19 +2,13 @@ package net.neoturbine.seshat.presentation.journal
 
 import androidx.lifecycle.SavedStateHandle
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import net.neoturbine.seshat.domain.model.ReflectionStatus
 import net.neoturbine.seshat.domain.model.RolloverDecision
 import net.neoturbine.seshat.domain.model.RolloverDraft
@@ -28,16 +22,20 @@ import net.neoturbine.seshat.domain.port.TaskRepository
 import net.neoturbine.seshat.domain.usecase.BuildMonthFeedUseCase
 import net.neoturbine.seshat.domain.usecase.EvaluateReflectionStatusUseCase
 import net.neoturbine.seshat.testutil.FakeClockProvider
+import net.neoturbine.seshat.testutil.FakeConnectivityRepository
 import net.neoturbine.seshat.testutil.FakeQuickCaptureDraftRepository
 import net.neoturbine.seshat.testutil.FakeRolloverDraftRepository
 import net.neoturbine.seshat.testutil.FakeTaskRepository
-import org.junit.After
+import net.neoturbine.seshat.testutil.MainDispatcherRule
+import net.neoturbine.seshat.testutil.testTask
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import java.io.IOException
 import java.time.Instant
@@ -46,7 +44,10 @@ import java.time.YearMonth
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class JournalViewModelTest {
-    private val testDispatcher = StandardTestDispatcher()
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
+    private val testDispatcher get() = mainDispatcherRule.testDispatcher
     private val fakeClock =
         FakeClockProvider(
             today = LocalDate.of(2026, 11, 27),
@@ -57,7 +58,6 @@ class JournalViewModelTest {
 
     @Before
     fun setUp() {
-        Dispatchers.setMain(testDispatcher)
         fakeTaskRepo = FakeTaskRepository(YearMonth.of(2026, 11))
         var nextId = 1
         viewModel =
@@ -89,15 +89,24 @@ class JournalViewModelTest {
             savedStateHandle = savedStateHandle,
         )
 
-    @After
-    fun tearDown() {
-        Dispatchers.resetMain()
-    }
+    private fun TestScope.collectUiState(vm: JournalViewModel = viewModel) =
+        backgroundScope.launch { vm.uiState.collect {} }
 
-    private fun TestScope.collectUiState() =
-        backgroundScope.launch {
-            viewModel.uiState.collect {}
+    private fun TestScope.collectEffects(vm: JournalViewModel = viewModel): MutableList<JournalEffect> =
+        mutableListOf<JournalEffect>().also { effects ->
+            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                vm.effects.collect { effects += it }
+            }
         }
+
+    private fun TestScope.capture(
+        title: String,
+        vm: JournalViewModel = viewModel,
+    ) {
+        vm.onIntent(JournalIntent.CaptureTextChanged(title))
+        vm.onIntent(JournalIntent.SubmitCapture)
+        advanceUntilIdle()
+    }
 
     @Test
     fun `capturing plain text creates open task and isolates captureText from feed uiState`() =
@@ -138,18 +147,12 @@ class JournalViewModelTest {
     fun `quick capture clamps activeMonth to activeYearMonth when device clock is behind active month`() =
         runTest {
             val aheadRepo = FakeTaskRepository(YearMonth.of(2026, 12))
-            val aheadVm =
-                createViewModel(
-                    taskRepository = aheadRepo,
-                    idGenerator = { "westward-1" },
-                )
-            backgroundScope.launch { aheadVm.uiState.collect {} }
+            val aheadVm = createViewModel(taskRepository = aheadRepo, idGenerator = { "westward-1" })
+            collectUiState(aheadVm)
             advanceUntilIdle()
 
             // Device clock is still Nov 27 while activeYearMonth has already rolled over to Dec 2026
-            aheadVm.onIntent(JournalIntent.CaptureTextChanged("Book airport shuttle"))
-            aheadVm.onIntent(JournalIntent.SubmitCapture)
-            advanceUntilIdle()
+            capture("Book airport shuttle", aheadVm)
 
             val created = aheadRepo.getTaskById("westward-1")
             assertNotNull(created)
@@ -179,9 +182,7 @@ class JournalViewModelTest {
             assertEquals(YearMonth.of(2026, 11), viewModel.uiState.value.activeYearMonth)
             assertNull(viewModel.uiState.value.pendingRolloverTarget)
 
-            viewModel.onIntent(JournalIntent.CaptureTextChanged("Book holiday train"))
-            viewModel.onIntent(JournalIntent.SubmitCapture)
-            advanceUntilIdle()
+            capture("Book holiday train")
 
             // A task captured today (Dec 1) still does not trigger the rollover or daily banner
             assertNull(viewModel.uiState.value.pendingRolloverTarget)
@@ -220,13 +221,10 @@ class JournalViewModelTest {
     fun `toggling done emits undo effect and undo restores original open snapshot`() =
         runTest {
             collectUiState()
-            val effects = mutableListOf<JournalEffect>()
-            backgroundScope.launch { viewModel.effects.collect { effects += it } }
+            val effects = collectEffects()
             advanceUntilIdle()
 
-            viewModel.onIntent(JournalIntent.CaptureTextChanged("Schedule emissions test"))
-            viewModel.onIntent(JournalIntent.SubmitCapture)
-            advanceUntilIdle()
+            capture("Schedule emissions test")
 
             viewModel.onIntent(JournalIntent.ToggleTaskDone("task-1"))
             advanceUntilIdle()
@@ -258,15 +256,10 @@ class JournalViewModelTest {
     fun `ignores stale cross-month undo after rollover advances activeYearMonth`() =
         runTest {
             collectUiState()
-            val effects = mutableListOf<JournalEffect>()
-            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                viewModel.effects.collect { effects += it }
-            }
+            val effects = collectEffects()
             advanceUntilIdle()
 
-            viewModel.onIntent(JournalIntent.CaptureTextChanged("Old November entry"))
-            viewModel.onIntent(JournalIntent.SubmitCapture)
-            advanceUntilIdle()
+            capture("Old November entry")
 
             viewModel.onIntent(JournalIntent.ToggleTaskDone("task-1"))
             advanceUntilIdle()
@@ -284,33 +277,13 @@ class JournalViewModelTest {
         }
 
     @Test
-    fun `emits ShowStorageError effect when storage mutation throws`() =
-        runTest {
-            collectUiState()
-            val effects = mutableListOf<JournalEffect>()
-            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                viewModel.effects.collect { effects += it }
-            }
-            advanceUntilIdle()
-
-            fakeTaskRepo.failNextWrite = true
-            viewModel.onIntent(JournalIntent.CaptureTextChanged("Failing save"))
-            viewModel.onIntent(JournalIntent.SubmitCapture)
-            advanceUntilIdle()
-
-            assertTrue(effects.any { it is JournalEffect.ShowStorageError })
-        }
-
-    @Test
     fun `editing title and target date persists cleanly`() =
         runTest {
             collectUiState()
             backgroundScope.launch { viewModel.editingTask.collect {} }
             advanceUntilIdle()
 
-            viewModel.onIntent(JournalIntent.CaptureTextChanged("Renew registration"))
-            viewModel.onIntent(JournalIntent.SubmitCapture)
-            advanceUntilIdle()
+            capture("Renew registration")
 
             viewModel.onIntent(JournalIntent.OpenTaskEditor("task-1"))
             advanceUntilIdle()
@@ -340,13 +313,10 @@ class JournalViewModelTest {
     fun `crossing out and deleting support undo restoration`() =
         runTest {
             collectUiState()
-            val effects = mutableListOf<JournalEffect>()
-            backgroundScope.launch { viewModel.effects.collect { effects += it } }
+            val effects = collectEffects()
             advanceUntilIdle()
 
-            viewModel.onIntent(JournalIntent.CaptureTextChanged("Call plumber"))
-            viewModel.onIntent(JournalIntent.SubmitCapture)
-            advanceUntilIdle()
+            capture("Call plumber")
 
             viewModel.onIntent(JournalIntent.ToggleTaskCrossedOut("task-1"))
             advanceUntilIdle()
@@ -394,9 +364,7 @@ class JournalViewModelTest {
             assertFalse(viewModel.uiState.value.hasPendingRollover)
 
             // Capturing a task on Dec 2 (same day) still suppresses the rollover banner
-            viewModel.onIntent(JournalIntent.CaptureTextChanged("Same-day December task"))
-            viewModel.onIntent(JournalIntent.SubmitCapture)
-            advanceUntilIdle()
+            capture("Same-day December task")
             assertNull(viewModel.uiState.value.pendingRolloverTarget)
             assertFalse(viewModel.uiState.value.hasPendingRollover)
 
@@ -413,19 +381,14 @@ class JournalViewModelTest {
     fun `daily reflection stays hidden on empty journal and same-day tasks and appears on another day`() =
         runTest {
             collectUiState()
-            val effects = mutableListOf<JournalEffect>()
-            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                viewModel.effects.collect { effects += it }
-            }
+            val effects = collectEffects()
             advanceUntilIdle()
 
             // Empty journal skips daily reflection prompt
             assertFalse(viewModel.uiState.value.isDailyReflectionPending)
 
             // Adding a task today does not show the daily reflection prompt on the same day
-            viewModel.onIntent(JournalIntent.CaptureTextChanged("Check tire pressure"))
-            viewModel.onIntent(JournalIntent.SubmitCapture)
-            advanceUntilIdle()
+            capture("Check tire pressure")
             assertFalse(viewModel.uiState.value.isDailyReflectionPending)
 
             // Completing DailyReflection programmatically with only same-day entries is a no-op
@@ -458,15 +421,10 @@ class JournalViewModelTest {
     fun `completing daily reflection marks today read emits undo effect and undo restores pending state`() =
         runTest {
             collectUiState()
-            val effects = mutableListOf<JournalEffect>()
-            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                viewModel.effects.collect { effects += it }
-            }
+            val effects = collectEffects()
             advanceUntilIdle()
 
-            viewModel.onIntent(JournalIntent.CaptureTextChanged("Plan weekend hike"))
-            viewModel.onIntent(JournalIntent.SubmitCapture)
-            advanceUntilIdle()
+            capture("Plan weekend hike")
             assertFalse(viewModel.uiState.value.isDailyReflectionPending)
 
             // Advance to Nov 28 so the Nov 27 task is from a prior day
@@ -497,15 +455,10 @@ class JournalViewModelTest {
     fun `daily reflection returns next day and stale undo from a prior day is safely ignored`() =
         runTest {
             collectUiState()
-            val effects = mutableListOf<JournalEffect>()
-            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                viewModel.effects.collect { effects += it }
-            }
+            val effects = collectEffects()
             advanceUntilIdle()
 
-            viewModel.onIntent(JournalIntent.CaptureTextChanged("Review reading list"))
-            viewModel.onIntent(JournalIntent.SubmitCapture)
-            advanceUntilIdle()
+            capture("Review reading list")
 
             // Advance to Nov 28 and complete daily reflection
             fakeClock.today = LocalDate.of(2026, 11, 28)
@@ -533,15 +486,10 @@ class JournalViewModelTest {
     fun `pending monthly rollover suppresses daily reflection prompt and ignores complete intent`() =
         runTest {
             collectUiState()
-            val effects = mutableListOf<JournalEffect>()
-            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                viewModel.effects.collect { effects += it }
-            }
+            val effects = collectEffects()
             advanceUntilIdle()
 
-            viewModel.onIntent(JournalIntent.CaptureTextChanged("November entry"))
-            viewModel.onIntent(JournalIntent.SubmitCapture)
-            advanceUntilIdle()
+            capture("November entry")
 
             // Next day within November -> Daily Reflection is pending
             fakeClock.today = LocalDate.of(2026, 11, 28)
@@ -568,17 +516,12 @@ class JournalViewModelTest {
     fun `reuses a single metadata subscription and routes capture edit and undo to dedicated writes`() =
         runTest {
             collectUiState()
-            val effects = mutableListOf<JournalEffect>()
-            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                viewModel.effects.collect { effects += it }
-            }
+            val effects = collectEffects()
             advanceUntilIdle()
             assertEquals(1, fakeTaskRepo.metaSubscriptionCount)
 
             // Capture uses createTask (0 upserts)
-            viewModel.onIntent(JournalIntent.CaptureTextChanged("Draft Q4 roadmap"))
-            viewModel.onIntent(JournalIntent.SubmitCapture)
-            advanceUntilIdle()
+            capture("Draft Q4 roadmap")
             assertEquals(1, fakeTaskRepo.createTaskCalls)
             assertEquals(0, fakeTaskRepo.updateTaskCalls)
             assertEquals(0, fakeTaskRepo.upsertTaskCalls)
@@ -630,8 +573,7 @@ class JournalViewModelTest {
     @Test
     fun `opening editor toggling offline state and clock refresh do not re-sort feeds`() =
         runTest {
-            val offlineState = MutableStateFlow(false)
-            val connectivityRepo = FakeConnectivityRepository(offlineState)
+            val connectivityRepo = FakeConnectivityRepository()
             val vm =
                 createViewModel(
                     idGenerator = { "task-upstream-1" },
@@ -646,9 +588,7 @@ class JournalViewModelTest {
             }
             advanceUntilIdle()
 
-            vm.onIntent(JournalIntent.CaptureTextChanged("Check upstream feed caching"))
-            vm.onIntent(JournalIntent.SubmitCapture)
-            advanceUntilIdle()
+            capture("Check upstream feed caching", vm)
 
             val initialFeed = vm.uiState.value.feed
             val initialReflectionFeed = vm.uiState.value.reflectionFeed
@@ -667,7 +607,7 @@ class JournalViewModelTest {
             assertNull(vm.editingTask.value)
             assertEquals(stateEmissionsAfterCapture, stateEmissions.size)
 
-            offlineState.value = true
+            connectivityRepo.setOffline(true)
             vm.onIntent(JournalIntent.RefreshClock)
             advanceUntilIdle()
 
@@ -685,13 +625,11 @@ class JournalViewModelTest {
                     idGenerator = { "draft-task-1" },
                     rolloverDraftRepository = draftRepo,
                 )
-            backgroundScope.launch { vm.uiState.collect {} }
+            collectUiState(vm)
             advanceUntilIdle()
 
             // Log a November open task and advance clock into December
-            vm.onIntent(JournalIntent.CaptureTextChanged("November open item"))
-            vm.onIntent(JournalIntent.SubmitCapture)
-            advanceUntilIdle()
+            capture("November open item", vm)
 
             fakeClock.today = LocalDate.of(2026, 12, 2)
             vm.onIntent(JournalIntent.RefreshClock)
@@ -723,16 +661,11 @@ class JournalViewModelTest {
             advanceUntilIdle()
 
             // Emit an effect while no UI collector is subscribed (e.g., during backgrounding/rotation)
-            viewModel.onIntent(JournalIntent.CaptureTextChanged("Buffered undo task"))
-            viewModel.onIntent(JournalIntent.SubmitCapture)
-            advanceUntilIdle()
+            capture("Buffered undo task")
             viewModel.onIntent(JournalIntent.ToggleTaskDone("task-1"))
             advanceUntilIdle()
 
-            val collected = mutableListOf<JournalEffect>()
-            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                viewModel.effects.collect { collected += it }
-            }
+            val collected = collectEffects()
             advanceUntilIdle()
 
             assertEquals(1, collected.size)
@@ -741,23 +674,21 @@ class JournalViewModelTest {
         }
 
     @Test
-    fun `quick capture write failure restores draft text and emits storage error`() =
-        runTest {
-            val effects = mutableListOf<JournalEffect>()
-            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                viewModel.effects.collect { effects += it }
-            }
-            collectUiState()
+    fun `quick capture write failure restores and persists draft text and emits storage error`() =
+        runTest(testDispatcher) {
+            val draftRepo = FakeQuickCaptureDraftRepository()
+            val vm = createViewModel(quickCaptureDraftRepository = draftRepo)
+            val effects = collectEffects(vm)
+            collectUiState(vm)
             advanceUntilIdle()
 
             fakeTaskRepo.failNextWrite = true
-            viewModel.onIntent(JournalIntent.CaptureTextChanged("  Call the plumber  "))
-            viewModel.onIntent(JournalIntent.SubmitCapture)
-            advanceUntilIdle()
+            capture("  Call the plumber  ", vm)
 
-            assertEquals("Call the plumber", viewModel.captureText.value)
+            assertEquals("Call the plumber", vm.captureText.value)
+            assertEquals("Call the plumber", draftRepo.currentDraft)
             assertEquals(listOf(JournalEffect.ShowStorageError), effects)
-            assertTrue(viewModel.uiState.value.feed.isEmpty)
+            assertTrue(vm.uiState.value.feed.isEmpty)
         }
 
     @Test
@@ -784,20 +715,13 @@ class JournalViewModelTest {
                     initialMonth = YearMonth.of(2026, 11),
                     initialTasks =
                         listOf(
-                            Task(
-                                id = "nov-1",
-                                title = "Recovered task",
-                                status = TaskStatus.OPEN,
-                                loggedDate = LocalDate.of(2026, 11, 27),
-                                activeMonth = YearMonth.of(2026, 11),
-                                createdAt = Instant.ofEpochMilli(100L),
-                            ),
+                            testTask(id = "nov-1", title = "Recovered task", loggedDate = LocalDate.of(2026, 11, 27)),
                         ),
                 ).apply {
                     failNextMetaStream = true
                 }
             val vm = createViewModel(taskRepository = repo)
-            backgroundScope.launch { vm.uiState.collect {} }
+            collectUiState(vm)
             advanceUntilIdle()
 
             assertTrue(vm.uiState.value.hasLoadError)
@@ -826,20 +750,13 @@ class JournalViewModelTest {
                     initialMonth = YearMonth.of(2026, 11),
                     initialTasks =
                         listOf(
-                            Task(
-                                id = "nov-1",
-                                title = "Recovered task",
-                                status = TaskStatus.OPEN,
-                                loggedDate = LocalDate.of(2026, 11, 27),
-                                activeMonth = YearMonth.of(2026, 11),
-                                createdAt = Instant.ofEpochMilli(100L),
-                            ),
+                            testTask(id = "nov-1", title = "Recovered task", loggedDate = LocalDate.of(2026, 11, 27)),
                         ),
                 ).apply {
                     failNextActiveMonthStream = true
                 }
             val vm = createViewModel(taskRepository = repo)
-            backgroundScope.launch { vm.uiState.collect {} }
+            collectUiState(vm)
             advanceUntilIdle()
 
             assertTrue(vm.uiState.value.hasLoadError)
@@ -862,18 +779,12 @@ class JournalViewModelTest {
     fun `editingTaskId persists in SavedStateHandle and restores across ViewModel recreation`() =
         runTest {
             val savedStateHandle = SavedStateHandle()
-            val vm1 =
-                createViewModel(
-                    idGenerator = { "task-1" },
-                    savedStateHandle = savedStateHandle,
-                )
-            val collectJob1 = backgroundScope.launch { vm1.uiState.collect {} }
+            val vm1 = createViewModel(idGenerator = { "task-1" }, savedStateHandle = savedStateHandle)
+            val collectJob1 = collectUiState(vm1)
             val editJob1 = backgroundScope.launch { vm1.editingTask.collect {} }
             advanceUntilIdle()
 
-            vm1.onIntent(JournalIntent.CaptureTextChanged("Check passport expiry"))
-            vm1.onIntent(JournalIntent.SubmitCapture)
-            advanceUntilIdle()
+            capture("Check passport expiry", vm1)
 
             vm1.onIntent(JournalIntent.OpenTaskEditor("task-1"))
             advanceUntilIdle()
@@ -892,7 +803,7 @@ class JournalViewModelTest {
                     ),
                 )
             val vm2 = createViewModel(savedStateHandle = restoredHandle)
-            backgroundScope.launch { vm2.uiState.collect {} }
+            collectUiState(vm2)
             backgroundScope.launch { vm2.editingTask.collect {} }
             advanceUntilIdle()
 
@@ -912,18 +823,11 @@ class JournalViewModelTest {
                     initialMonth = YearMonth.of(2026, 11),
                     initialTasks =
                         listOf(
-                            Task(
-                                id = "nov-1",
-                                title = "Editable task",
-                                status = TaskStatus.OPEN,
-                                loggedDate = LocalDate.of(2026, 11, 27),
-                                activeMonth = YearMonth.of(2026, 11),
-                                createdAt = Instant.ofEpochMilli(100L),
-                            ),
+                            testTask(id = "nov-1", title = "Editable task", loggedDate = LocalDate.of(2026, 11, 27)),
                         ),
                 )
             val vm = createViewModel(taskRepository = repo)
-            backgroundScope.launch { vm.uiState.collect {} }
+            collectUiState(vm)
             backgroundScope.launch { vm.editingTask.collect {} }
             advanceUntilIdle()
 
@@ -946,64 +850,13 @@ class JournalViewModelTest {
         }
 
     @Test
-    fun `partial undo of status toggle preserves subsequent title and target date edits`() =
+    fun `partial undo of status toggle preserves edits uses updateTask and ignores migrated tasks`() =
         runTest {
             collectUiState()
-            val effects = mutableListOf<JournalEffect>()
-            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                viewModel.effects.collect { effects += it }
-            }
+            val effects = collectEffects()
             advanceUntilIdle()
 
-            viewModel.onIntent(JournalIntent.CaptureTextChanged("Buy milk"))
-            viewModel.onIntent(JournalIntent.SubmitCapture)
-            advanceUntilIdle()
-
-            // Toggle done -> emits partial RevertTaskStatus undo action
-            viewModel.onIntent(JournalIntent.ToggleTaskDone("task-1"))
-            advanceUntilIdle()
-            val undoAction = (effects.last() as JournalEffect.ShowUndoSnackbar).undoAction
-            assertTrue(undoAction is UndoAction.RevertTaskStatus)
-
-            // User edits title & target date while the Undo snackbar is still visible
-            val newTarget = LocalDate.of(2026, 12, 10)
-            viewModel.onIntent(
-                JournalIntent.SaveTaskEdits(
-                    taskId = "task-1",
-                    newTitle = "Buy oat milk",
-                    targetDate = newTarget,
-                ),
-            )
-            advanceUntilIdle()
-
-            // Tapping Undo reverts status/resolvedAt without clobbering the new title or target date
-            val updateCallsBeforeUndo = fakeTaskRepo.updateTaskCalls
-            val upsertCallsBeforeUndo = fakeTaskRepo.upsertTaskCalls
-            viewModel.onIntent(JournalIntent.PerformUndo(undoAction))
-            advanceUntilIdle()
-
-            val reverted = fakeTaskRepo.getTaskById("task-1")!!
-            assertEquals(TaskStatus.OPEN, reverted.status)
-            assertNull(reverted.resolvedAt)
-            assertEquals("Buy oat milk", reverted.title)
-            assertEquals(newTarget, reverted.targetDate)
-            assertEquals(updateCallsBeforeUndo + 1, fakeTaskRepo.updateTaskCalls)
-            assertEquals(upsertCallsBeforeUndo, fakeTaskRepo.upsertTaskCalls)
-        }
-
-    @Test
-    fun `partial undo of cross out preserves edits and ignores migrated tasks`() =
-        runTest {
-            collectUiState()
-            val effects = mutableListOf<JournalEffect>()
-            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                viewModel.effects.collect { effects += it }
-            }
-            advanceUntilIdle()
-
-            viewModel.onIntent(JournalIntent.CaptureTextChanged("Check tire pressure"))
-            viewModel.onIntent(JournalIntent.SubmitCapture)
-            advanceUntilIdle()
+            capture("Check tire pressure")
 
             viewModel.onIntent(JournalIntent.ToggleTaskCrossedOut("task-1"))
             advanceUntilIdle()
@@ -1020,6 +873,8 @@ class JournalViewModelTest {
             )
             advanceUntilIdle()
 
+            val updateCallsBeforeUndo = fakeTaskRepo.updateTaskCalls
+            val upsertCallsBeforeUndo = fakeTaskRepo.upsertTaskCalls
             viewModel.onIntent(JournalIntent.PerformUndo(crossOutUndo))
             advanceUntilIdle()
 
@@ -1028,6 +883,8 @@ class JournalViewModelTest {
             assertNull(restored.resolvedAt)
             assertEquals("Check winter tire pressure", restored.title)
             assertEquals(editedTarget, restored.targetDate)
+            assertEquals(updateCallsBeforeUndo + 1, fakeTaskRepo.updateTaskCalls)
+            assertEquals(upsertCallsBeforeUndo, fakeTaskRepo.upsertTaskCalls)
 
             // Guard: if the task was later migrated, RevertTaskStatus must be a no-op
             fakeTaskRepo.store.value =
@@ -1064,21 +921,12 @@ class JournalViewModelTest {
                     }
                 }
 
-            val serializedVm =
-                createViewModel(
-                    taskRepository = gatedRepo,
-                    idGenerator = { "task-1" },
-                )
-            val effects = mutableListOf<JournalEffect>()
-            backgroundScope.launch { serializedVm.uiState.collect {} }
-            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                serializedVm.effects.collect { effects += it }
-            }
+            val serializedVm = createViewModel(taskRepository = gatedRepo, idGenerator = { "task-1" })
+            collectUiState(serializedVm)
+            val effects = collectEffects(serializedVm)
             advanceUntilIdle()
 
-            serializedVm.onIntent(JournalIntent.CaptureTextChanged("Rapid toggle item"))
-            serializedVm.onIntent(JournalIntent.SubmitCapture)
-            advanceUntilIdle()
+            capture("Rapid toggle item", serializedVm)
 
             // Dispatch rapid double toggleDone + toggleCrossedOut while the first write is still in-flight
             serializedVm.onIntent(JournalIntent.ToggleTaskDone("task-1"))
@@ -1150,7 +998,7 @@ class JournalViewModelTest {
                     idGenerator = { "draft-task-2" },
                     quickCaptureDraftRepository = draftRepo,
                 )
-            backgroundScope.launch { restartedVm.uiState.collect {} }
+            collectUiState(restartedVm)
             advanceUntilIdle()
             assertEquals("Pick up dry cleaning on Friday", restartedVm.captureText.value)
 
@@ -1201,17 +1049,15 @@ class JournalViewModelTest {
         }
 
     @Test
-    fun `submit preserves new in-flight draft and persists text if createTask fails`() =
+    fun `submit preserves new in-flight draft typed while createTask is suspending`() =
         runTest(testDispatcher) {
             val createStarted = CompletableDeferred<Unit>()
             val releaseCreate = CompletableDeferred<Unit>()
-            var failCreate = false
             val gatedTaskRepo =
                 object : TaskRepository by fakeTaskRepo {
                     override suspend fun createTask(task: Task) {
                         createStarted.complete(Unit)
                         releaseCreate.await()
-                        if (failCreate) throw IOException("Simulated create failure")
                         fakeTaskRepo.createTask(task)
                     }
                 }
@@ -1222,7 +1068,7 @@ class JournalViewModelTest {
                     idGenerator = { "in-flight-1" },
                     quickCaptureDraftRepository = draftRepo,
                 )
-            backgroundScope.launch { draftVm.uiState.collect {} }
+            collectUiState(draftVm)
             advanceUntilIdle()
 
             // Submit first task; while createTask is suspending, user immediately starts typing next task
@@ -1238,32 +1084,6 @@ class JournalViewModelTest {
             assertEquals("First task", fakeTaskRepo.getTaskById("in-flight-1")?.title)
             assertEquals("Second task in progress", draftVm.captureText.value)
             assertEquals("Second task in progress", draftRepo.currentDraft)
-
-            // Now fail a submission before debounce has persisted the text -> restored AND saved to disk
-            val failingTaskRepo =
-                object : TaskRepository by fakeTaskRepo {
-                    override suspend fun createTask(task: Task): Unit = throw IOException("Simulated failure")
-                }
-            val failDraftRepo = FakeQuickCaptureDraftRepository()
-            val failVm =
-                createViewModel(
-                    taskRepository = failingTaskRepo,
-                    quickCaptureDraftRepository = failDraftRepo,
-                )
-            val effects = mutableListOf<JournalEffect>()
-            backgroundScope.launch { failVm.uiState.collect {} }
-            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                failVm.effects.collect { effects += it }
-            }
-            advanceUntilIdle()
-
-            failVm.onIntent(JournalIntent.CaptureTextChanged("Must not be lost"))
-            failVm.onIntent(JournalIntent.SubmitCapture)
-            advanceUntilIdle()
-
-            assertEquals("Must not be lost", failVm.captureText.value)
-            assertEquals("Must not be lost", failDraftRepo.currentDraft)
-            assertTrue(JournalEffect.ShowStorageError in effects)
         }
 
     @Test
@@ -1271,13 +1091,10 @@ class JournalViewModelTest {
         runTest(testDispatcher) {
             val draftRepo = FakeQuickCaptureDraftRepository(initialDraft = "Initial saved draft")
             draftRepo.failNextRead = true
-            val effects = mutableListOf<JournalEffect>()
 
             val resilientVm = createViewModel(quickCaptureDraftRepository = draftRepo)
-            backgroundScope.launch { resilientVm.uiState.collect {} }
-            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                resilientVm.effects.collect { effects += it }
-            }
+            collectUiState(resilientVm)
+            val effects = collectEffects(resilientVm)
             advanceUntilIdle()
 
             // Failed read stays quiet (no storage error snackbar)
@@ -1311,14 +1128,12 @@ class JournalViewModelTest {
         val crashingVm = createViewModel(taskRepository = crashingTaskRepo)
 
         val thrown =
-            org.junit.Assert.assertThrows(IllegalStateException::class.java) {
+            assertThrows(IllegalStateException::class.java) {
                 runTest(testDispatcher) {
-                    backgroundScope.launch { crashingVm.uiState.collect {} }
+                    collectUiState(crashingVm)
                     advanceUntilIdle()
 
-                    crashingVm.onIntent(JournalIntent.CaptureTextChanged("Trigger bug"))
-                    crashingVm.onIntent(JournalIntent.SubmitCapture)
-                    advanceUntilIdle()
+                    capture("Trigger bug", crashingVm)
                 }
             }
         assertEquals("Unexpected invariant violation", thrown.message)
@@ -1327,30 +1142,15 @@ class JournalViewModelTest {
     @Test
     fun `late-synced prior-month open task surfaces recovery flag and suppresses daily reflection`() =
         runTest {
-            val oct = YearMonth.of(2026, 10)
             val nov = YearMonth.of(2026, 11)
             val repo =
                 FakeTaskRepository(
                     initialMonth = nov,
-                    initialTasks =
-                        listOf(
-                            Task(
-                                id = "nov-yesterday",
-                                title = "November yesterday task",
-                                status = TaskStatus.OPEN,
-                                loggedDate = LocalDate.of(2026, 11, 20),
-                                activeMonth = nov,
-                                createdAt = Instant.ofEpochMilli(100L),
-                            ),
-                        ),
+                    initialTasks = listOf(testTask(id = "nov-yesterday", title = "November yesterday task")),
                 )
             val draftRepo = FakeRolloverDraftRepository()
-            val vm =
-                createViewModel(
-                    taskRepository = repo,
-                    rolloverDraftRepository = draftRepo,
-                )
-            backgroundScope.launch { vm.uiState.collect {} }
+            val vm = createViewModel(taskRepository = repo, rolloverDraftRepository = draftRepo)
+            collectUiState(vm)
             advanceUntilIdle()
 
             assertFalse(vm.uiState.value.hasLateSyncedPriorOpenTasks)
@@ -1358,12 +1158,10 @@ class JournalViewModelTest {
 
             // Offline device reconnects and syncs an October OPEN task after November rollover finished
             repo.createTask(
-                Task(
+                testTask(
                     id = "oct-late",
                     title = "Late synced October task",
-                    status = TaskStatus.OPEN,
                     loggedDate = LocalDate.of(2026, 10, 28),
-                    activeMonth = oct,
                     createdAt = Instant.ofEpochMilli(200L),
                 ),
             )
@@ -1384,21 +1182,10 @@ class JournalViewModelTest {
     @Test
     fun `reflectionStatusObserver receives distinct status transitions across completion and clock changes`() =
         runTest {
-            val nov = YearMonth.of(2026, 11)
             val repo =
                 FakeTaskRepository(
-                    initialMonth = nov,
-                    initialTasks =
-                        listOf(
-                            Task(
-                                id = "nov-prior",
-                                title = "Prior day task",
-                                status = TaskStatus.OPEN,
-                                loggedDate = LocalDate.of(2026, 11, 20),
-                                activeMonth = nov,
-                                createdAt = Instant.ofEpochMilli(100L),
-                            ),
-                        ),
+                    initialMonth = YearMonth.of(2026, 11),
+                    initialTasks = listOf(testTask(id = "nov-prior", title = "Prior day task")),
                 )
             val observedStatuses = mutableListOf<ReflectionStatus>()
             val vm =
@@ -1406,35 +1193,26 @@ class JournalViewModelTest {
                     taskRepository = repo,
                     reflectionStatusObserver = { status -> observedStatuses += status },
                 )
-            backgroundScope.launch { vm.uiState.collect {} }
+            collectUiState(vm)
             advanceUntilIdle()
 
             assertEquals(listOf(ReflectionStatus.DAILY_PENDING), observedStatuses)
 
             // Capturing a task today does not change status, so observer is not notified again
-            vm.onIntent(JournalIntent.CaptureTextChanged("Today task"))
-            vm.onIntent(JournalIntent.SubmitCapture)
-            advanceUntilIdle()
+            capture("Today task", vm)
             assertEquals(listOf(ReflectionStatus.DAILY_PENDING), observedStatuses)
 
             // Completing daily reflection transitions to CLEAR
             vm.onIntent(JournalIntent.CompleteDailyReflection)
             advanceUntilIdle()
-            assertEquals(
-                listOf(ReflectionStatus.DAILY_PENDING, ReflectionStatus.CLEAR),
-                observedStatuses,
-            )
+            assertEquals(listOf(ReflectionStatus.DAILY_PENDING, ReflectionStatus.CLEAR), observedStatuses)
 
             // Advancing clock to next day in the same month transitions back to DAILY_PENDING
             fakeClock.today = LocalDate.of(2026, 11, 28)
             vm.onIntent(JournalIntent.RefreshClock)
             advanceUntilIdle()
             assertEquals(
-                listOf(
-                    ReflectionStatus.DAILY_PENDING,
-                    ReflectionStatus.CLEAR,
-                    ReflectionStatus.DAILY_PENDING,
-                ),
+                listOf(ReflectionStatus.DAILY_PENDING, ReflectionStatus.CLEAR, ReflectionStatus.DAILY_PENDING),
                 observedStatuses,
             )
 
@@ -1462,20 +1240,13 @@ class JournalViewModelTest {
                     initialMonth = oct,
                     initialTasks =
                         listOf(
-                            Task(
-                                id = "oct-1",
-                                title = "October task",
-                                status = TaskStatus.OPEN,
-                                loggedDate = LocalDate.of(2026, 10, 20),
-                                activeMonth = oct,
-                                createdAt = Instant.ofEpochMilli(100L),
-                            ),
+                            testTask(id = "oct-1", title = "October task", loggedDate = LocalDate.of(2026, 10, 20)),
                         ),
                 )
             repo.lastDailyReflectionDate.value = LocalDate.of(2026, 10, 31)
             fakeClock.today = LocalDate.of(2026, 10, 31)
             val vm = createViewModel(taskRepository = repo)
-            backgroundScope.launch { vm.uiState.collect {} }
+            collectUiState(vm)
             advanceUntilIdle()
             assertEquals(ReflectionStatus.CLEAR, vm.uiState.value.reflectionStatus)
 
@@ -1496,37 +1267,26 @@ class JournalViewModelTest {
     @Test
     fun `CompleteDailyReflection is ignored when late-synced prior open tasks exist`() =
         runTest {
-            val oct = YearMonth.of(2026, 10)
-            val nov = YearMonth.of(2026, 11)
             val repo =
                 FakeTaskRepository(
-                    initialMonth = nov,
+                    initialMonth = YearMonth.of(2026, 11),
                     initialTasks =
                         listOf(
-                            Task(
+                            testTask(
                                 id = "late-oct-1",
                                 title = "Late synced prior task",
-                                status = TaskStatus.OPEN,
                                 loggedDate = LocalDate.of(2026, 10, 29),
-                                activeMonth = oct,
-                                createdAt = Instant.ofEpochMilli(100L),
                             ),
-                            Task(
+                            testTask(
                                 id = "nov-1",
                                 title = "Prior day November task",
-                                status = TaskStatus.OPEN,
-                                loggedDate = LocalDate.of(2026, 11, 20),
-                                activeMonth = nov,
                                 createdAt = Instant.ofEpochMilli(200L),
                             ),
                         ),
                 )
             val vm = createViewModel(taskRepository = repo)
-            val effects = mutableListOf<JournalEffect>()
-            backgroundScope.launch { vm.uiState.collect {} }
-            backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                vm.effects.collect { effects += it }
-            }
+            collectUiState(vm)
+            val effects = collectEffects(vm)
             advanceUntilIdle()
 
             assertEquals(ReflectionStatus.MONTHLY_PENDING, vm.uiState.value.reflectionStatus)
@@ -1536,12 +1296,4 @@ class JournalViewModelTest {
             assertNull(repo.lastDailyReflectionDateValue)
             assertTrue(effects.none { it is JournalEffect.DailyReflectionCompleted })
         }
-
-    private class FakeConnectivityRepository(
-        private val offlineFlow: MutableStateFlow<Boolean> = MutableStateFlow(false),
-    ) : ConnectivityRepository {
-        override fun observeIsOffline(): Flow<Boolean> = offlineFlow
-
-        override fun isCurrentlyOffline(): Boolean = offlineFlow.value
-    }
 }

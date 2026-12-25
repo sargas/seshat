@@ -2,14 +2,13 @@ package net.neoturbine.seshat.domain.usecase
 
 import net.neoturbine.seshat.domain.model.JournalMeta
 import net.neoturbine.seshat.domain.model.ReflectionStatus
-import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
+import net.neoturbine.seshat.testutil.testTask
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -17,24 +16,6 @@ class EvaluateReflectionStatusUseCaseTest {
     private val useCase = EvaluateReflectionStatusUseCase()
     private val november = YearMonth.of(2026, 11)
     private val december = YearMonth.of(2026, 12)
-
-    private fun task(
-        id: String = "t1",
-        loggedDate: LocalDate = LocalDate.of(2026, 11, 20),
-        activeMonth: YearMonth = november,
-        status: TaskStatus = TaskStatus.OPEN,
-        carryoverCount: Int = 0,
-    ): Task =
-        Task(
-            id = id,
-            title = "Sample task $id",
-            status = status,
-            loggedDate = loggedDate,
-            activeMonth = activeMonth,
-            carryoverCount = carryoverCount,
-            originTaskId = if (carryoverCount > 0) "origin-$id" else null,
-            createdAt = Instant.ofEpochMilli(1_000L),
-        )
 
     @Test
     fun `empty journal is clear in both current and next month`() {
@@ -68,7 +49,7 @@ class EvaluateReflectionStatusUseCaseTest {
             useCase(
                 today = today,
                 meta = JournalMeta(activeYearMonth = november),
-                activeTasks = listOf(task(loggedDate = today, activeMonth = november)),
+                activeTasks = listOf(testTask(loggedDate = today, activeMonth = november)),
                 priorOpenTasks = emptyList(),
             )
         assertEquals(ReflectionStatus.CLEAR, sameMonthStatus)
@@ -78,7 +59,7 @@ class EvaluateReflectionStatusUseCaseTest {
             useCase(
                 today = decFirst,
                 meta = JournalMeta(activeYearMonth = november),
-                activeTasks = listOf(task(loggedDate = decFirst, activeMonth = december)),
+                activeTasks = listOf(testTask(loggedDate = decFirst, activeMonth = december)),
                 priorOpenTasks = emptyList(),
             )
         assertEquals(ReflectionStatus.CLEAR, nextMonthTodayOnly)
@@ -87,7 +68,7 @@ class EvaluateReflectionStatusUseCaseTest {
     @Test
     fun `prior-day entries trigger daily reflection until marked reflected today`() {
         val today = LocalDate.of(2026, 11, 27)
-        val yesterdayTask = task(loggedDate = LocalDate.of(2026, 11, 26), activeMonth = november)
+        val yesterdayTask = testTask(loggedDate = LocalDate.of(2026, 11, 26), activeMonth = november)
 
         assertEquals(
             ReflectionStatus.DAILY_PENDING,
@@ -136,13 +117,13 @@ class EvaluateReflectionStatusUseCaseTest {
         val today = LocalDate.of(2026, 11, 27)
         val ignoredTasks =
             listOf(
-                task(
+                testTask(
                     id = "migrated",
                     loggedDate = LocalDate.of(2026, 11, 10),
                     activeMonth = november,
                     status = TaskStatus.MIGRATED,
                 ),
-                task(
+                testTask(
                     id = "prior-in-active-list",
                     loggedDate = LocalDate.of(2026, 10, 15),
                     activeMonth = YearMonth.of(2026, 10),
@@ -164,7 +145,7 @@ class EvaluateReflectionStatusUseCaseTest {
     @Test
     fun `month rollover triggers monthly pending and takes precedence over daily reflection`() {
         val decFirst = LocalDate.of(2026, 12, 1)
-        val novTask = task(loggedDate = LocalDate.of(2026, 11, 28), activeMonth = november)
+        val novTask = testTask(loggedDate = LocalDate.of(2026, 11, 28), activeMonth = november)
 
         val result =
             useCase.evaluateDetailed(
@@ -194,8 +175,8 @@ class EvaluateReflectionStatusUseCaseTest {
     fun `late-synced prior-month open task triggers monthly pending and suppresses daily reflection`() {
         val today = LocalDate.of(2026, 11, 27)
         val oct = YearMonth.of(2026, 10)
-        val novYesterday = task(id = "nov-1", loggedDate = LocalDate.of(2026, 11, 20), activeMonth = november)
-        val octLate = task(id = "oct-late", loggedDate = LocalDate.of(2026, 10, 29), activeMonth = oct)
+        val novYesterday = testTask(id = "nov-1", loggedDate = LocalDate.of(2026, 11, 20), activeMonth = november)
+        val octLate = testTask(id = "oct-late", loggedDate = LocalDate.of(2026, 10, 29), activeMonth = oct)
 
         val result =
             useCase.evaluateDetailed(
@@ -216,25 +197,25 @@ class EvaluateReflectionStatusUseCaseTest {
         val oct = YearMonth.of(2026, 10)
         val ineligiblePriorTasks =
             listOf(
-                task(
+                testTask(
                     id = "oct-done",
                     loggedDate = LocalDate.of(2026, 10, 20),
                     activeMonth = oct,
                     status = TaskStatus.DONE,
                 ),
-                task(
+                testTask(
                     id = "oct-crossed",
                     loggedDate = LocalDate.of(2026, 10, 21),
                     activeMonth = oct,
                     status = TaskStatus.CROSSED_OUT,
                 ),
-                task(
+                testTask(
                     id = "oct-migrated",
                     loggedDate = LocalDate.of(2026, 10, 22),
                     activeMonth = oct,
                     status = TaskStatus.MIGRATED,
                 ),
-                task(
+                testTask(
                     id = "nov-open",
                     loggedDate = LocalDate.of(2026, 11, 20),
                     activeMonth = november,
@@ -258,7 +239,7 @@ class EvaluateReflectionStatusUseCaseTest {
     fun `clock crossing midnight and month boundary updates reflection status`() {
         val nov30 = LocalDate.of(2026, 11, 30)
         val dec1 = LocalDate.of(2026, 12, 1)
-        val nov29Task = task(loggedDate = LocalDate.of(2026, 11, 29), activeMonth = november)
+        val nov29Task = testTask(loggedDate = LocalDate.of(2026, 11, 29), activeMonth = november)
         val reflectedNov29Meta =
             JournalMeta(activeYearMonth = november, lastDailyReflectionDate = LocalDate.of(2026, 11, 29))
 

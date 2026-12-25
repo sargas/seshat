@@ -7,21 +7,20 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import net.neoturbine.seshat.domain.model.ReflectionStatus
 import net.neoturbine.seshat.domain.model.UserAccount
-import net.neoturbine.seshat.domain.port.AuthSessionRepository
-import net.neoturbine.seshat.domain.port.ConnectivityRepository
 import net.neoturbine.seshat.domain.port.ReflectionStatusObserver
 import net.neoturbine.seshat.domain.port.TaskRepository
+import net.neoturbine.seshat.testutil.FakeAuthSessionRepository
+import net.neoturbine.seshat.testutil.FakeConnectivityRepository
 import net.neoturbine.seshat.testutil.FakeQuickCaptureDraftRepository
 import net.neoturbine.seshat.testutil.FakeRolloverDraftRepository
 import net.neoturbine.seshat.testutil.FakeTaskRepository
+import net.neoturbine.seshat.testutil.MainDispatcherRule
+import net.neoturbine.seshat.widget.ReflectionWidgetSurface
+import net.neoturbine.seshat.widget.ReflectionWidgetWorkScheduler
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -29,16 +28,16 @@ import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
-import org.junit.runner.RunWith
 import org.mockito.Mockito.mock
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
+import org.mockito.Mockito.`when`
 import java.time.YearMonth
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
 class SeshatContainerTest {
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
+
     private class SpyViewModel : ViewModel() {
         var cleared: Boolean = false
             private set
@@ -48,28 +47,17 @@ class SeshatContainerTest {
         }
     }
 
+    private fun mockContext(): Context =
+        mock(Context::class.java).also { ctx ->
+            `when`(ctx.applicationContext).thenReturn(ctx)
+        }
+
     private fun createSpyViewModel(owner: ViewModelStoreOwner): SpyViewModel =
         ViewModelProvider(owner, viewModelFactory { initializer { SpyViewModel() } })[SpyViewModel::class.java]
 
-    private fun stubAuthSession(account: UserAccount? = null): AuthSessionRepository {
-        val flow = MutableStateFlow(account)
-        return object : AuthSessionRepository {
-            override fun observeSignedInAccount(): Flow<UserAccount?> = flow
-
-            override fun currentAccount(): UserAccount? = flow.value
-        }
-    }
-
-    private fun onlineConnectivity(): ConnectivityRepository =
-        object : ConnectivityRepository {
-            override fun observeIsOffline(): Flow<Boolean> = flowOf(false)
-
-            override fun isCurrentlyOffline(): Boolean = false
-        }
-
     @Test
     fun `container reuses same user session and clears stores on switch and sign out`() {
-        val container = SeshatContainer(ApplicationProvider.getApplicationContext<Context>())
+        val container = SeshatContainer(mockContext())
         val aliceSession = container.activeSession("alice_uid_123")
         val aliceViewModel = createSpyViewModel(aliceSession)
 
@@ -95,11 +83,11 @@ class SeshatContainerTest {
         val deleteGate = CompletableDeferred<AccountDeletionOutcome>()
         val container =
             SeshatContainer(
-                context = ApplicationProvider.getApplicationContext<Context>(),
+                context = mockContext(),
                 overrides =
                     SeshatContainerOverrides(
-                        authSessionRepository = stubAuthSession(alice),
-                        connectivityRepository = onlineConnectivity(),
+                        authSessionRepository = FakeAuthSessionRepository(alice),
+                        connectivityRepository = FakeConnectivityRepository(),
                         taskRepositoryFactory = { FakeTaskRepository(YearMonth.of(2026, 11)) },
                         authController =
                             object : GoogleCredentialAuthController() {
@@ -140,13 +128,15 @@ class SeshatContainerTest {
             var firestoreCleared = false
             val container =
                 SeshatContainer(
-                    context = ApplicationProvider.getApplicationContext<Context>(),
+                    context = mockContext(),
                     overrides =
                         SeshatContainerOverrides(
-                            authSessionRepository = stubAuthSession(),
+                            authSessionRepository = FakeAuthSessionRepository(),
                             taskRepositoryFactory = { aliceRepo },
                             rolloverDraftRepositoryFactory = { FakeRolloverDraftRepository() },
                             quickCaptureDraftRepositoryFactory = { FakeQuickCaptureDraftRepository() },
+                            widgetSurface = mock(ReflectionWidgetSurface::class.java),
+                            widgetWorkScheduler = mock(ReflectionWidgetWorkScheduler::class.java),
                             firestoreManager =
                                 object : FirestoreInstanceManager({ error("Unexpected Firestore creation") }) {
                                     override suspend fun clearPersistence() {
@@ -171,16 +161,18 @@ class SeshatContainerTest {
     fun `reflectionStatusObserverForUser fans out only when additional observers are configured`() {
         val observed = mutableListOf<ReflectionStatus>()
         val extraObserver = ReflectionStatusObserver { observed += it }
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val baseContainer =
-            SeshatContainer(context, SeshatContainerOverrides(authSessionRepository = stubAuthSession()))
+        val context = mockContext()
+        val baseOverrides =
+            SeshatContainerOverrides(
+                authSessionRepository = FakeAuthSessionRepository(),
+                widgetSurface = mock(ReflectionWidgetSurface::class.java),
+                widgetWorkScheduler = mock(ReflectionWidgetWorkScheduler::class.java),
+            )
+        val baseContainer = SeshatContainer(context, baseOverrides)
         val fanOutContainer =
             SeshatContainer(
                 context,
-                SeshatContainerOverrides(
-                    authSessionRepository = stubAuthSession(),
-                    additionalReflectionStatusObservers = listOf(extraObserver),
-                ),
+                baseOverrides.copy(additionalReflectionStatusObservers = listOf(extraObserver)),
             )
 
         val directObserver = baseContainer.reflectionStatusObserverForUser("alice_uid_123")
@@ -196,7 +188,7 @@ class SeshatContainerTest {
         val customController = object : GoogleCredentialAuthController() {}
         val container =
             SeshatContainer(
-                context = ApplicationProvider.getApplicationContext<Context>(),
+                context = mockContext(),
                 overrides = SeshatContainerOverrides(authController = customController),
             )
         assertSame(customController, container.authController)

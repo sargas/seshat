@@ -15,12 +15,12 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.text.intl.LocaleList
 import net.neoturbine.seshat.R
-import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.presentation.archive.ArchiveUiState
 import net.neoturbine.seshat.presentation.rollover.RolloverDraftChoice
 import net.neoturbine.seshat.presentation.rollover.RolloverTriageItem
 import net.neoturbine.seshat.presentation.screens.ArchiveListScreen
+import net.neoturbine.seshat.testutil.testTask
 import net.neoturbine.seshat.ui.theme.SeshatTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -29,7 +29,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import java.time.Instant
 import java.time.LocalDate
 import java.time.Month
@@ -37,7 +36,6 @@ import java.time.YearMonth
 import java.util.Locale
 
 @RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [36], qualifiers = "w411dp-h915dp-xxhdpi")
 class LocaleFormattingRobolectricTest {
     @get:Rule
@@ -45,46 +43,43 @@ class LocaleFormattingRobolectricTest {
 
     private val today = LocalDate.of(2026, Month.DECEMBER, 3)
 
-    private fun sampleTask(
-        id: String,
-        title: String,
-        status: TaskStatus = TaskStatus.OPEN,
-        loggedDate: LocalDate = LocalDate.of(2026, Month.NOVEMBER, 5),
-        targetDate: LocalDate? = LocalDate.of(2026, Month.DECEMBER, 15),
-        carryoverCount: Int = 1,
-    ) = Task(
-        id = id,
-        title = title,
-        status = status,
-        loggedDate = loggedDate,
-        activeMonth = YearMonth.from(loggedDate),
-        targetDate = targetDate,
-        carryoverCount = carryoverCount,
-        originTaskId = if (carryoverCount > 0) "origin-$id" else null,
-        resolvedAt = if (status != TaskStatus.OPEN) Instant.parse("2026-11-30T14:00:00Z") else null,
-        createdAt = Instant.parse("2026-11-05T09:00:00Z"),
-    )
-
     @Test
-    fun `task rows and headers react to LocalLocale and render carryover plurals`() {
+    fun `task rows headers and rollover card react to LocalLocale and render carryover plurals`() {
         val originalDefault = Locale.getDefault()
         try {
             Locale.setDefault(Locale.US)
             var activeLocales by mutableStateOf(LocaleList("en-GB"))
             val openTask =
-                sampleTask(
+                testTask(
                     id = "uk-open",
                     title = "Renew library pass",
+                    loggedDate = LocalDate.of(2026, Month.NOVEMBER, 5),
                     targetDate = LocalDate.of(2026, Month.NOVEMBER, 22),
                     carryoverCount = 1,
                 )
             val archivedTask =
-                sampleTask(
+                testTask(
                     id = "uk-arch",
                     title = "Submit annual form",
                     status = TaskStatus.MIGRATED,
+                    loggedDate = LocalDate.of(2026, Month.NOVEMBER, 5),
                     targetDate = LocalDate.of(2026, Month.NOVEMBER, 24),
                     carryoverCount = 3,
+                    resolvedAt = Instant.parse("2026-11-30T14:00:00Z"),
+                )
+            val rolloverItem =
+                RolloverTriageItem(
+                    task =
+                        testTask(
+                            id = "uk-roll",
+                            title = "Review annual policy",
+                            loggedDate = LocalDate.of(2026, Month.NOVEMBER, 5),
+                            targetDate = LocalDate.of(2026, Month.DECEMBER, 15),
+                            carryoverCount = 2,
+                        ),
+                    selectedChoice = RolloverDraftChoice.EDIT_AND_CARRY,
+                    editedTitle = "Review annual policy",
+                    editedTargetDate = LocalDate.of(2026, Month.DECEMBER, 15),
                 )
 
             composeTestRule.setContent {
@@ -101,6 +96,14 @@ class LocaleFormattingRobolectricTest {
                                 onDelete = {},
                             )
                             ArchiveTaskRow(task = archivedTask)
+                            RolloverTriageCard(
+                                item = rolloverItem,
+                                today = today,
+                                onSelectChoice = {},
+                                onEditedTitleChange = {},
+                                onOpenDatePicker = {},
+                                onClearTargetDate = {},
+                            )
                         }
                     }
                 }
@@ -111,6 +114,9 @@ class LocaleFormattingRobolectricTest {
             composeTestRule.onNodeWithText("Today — Thu 3 Dec").assertIsDisplayed()
             composeTestRule.onNodeWithText("by 22 Nov", useUnmergedTree = true).assertIsDisplayed()
             composeTestRule.onNodeWithText("by 24 Nov", useUnmergedTree = true).assertIsDisplayed()
+            composeTestRule.onNodeWithText("Logged 5 Nov").assertIsDisplayed()
+            composeTestRule.onNodeWithText("by 15 Dec").assertIsDisplayed()
+            composeTestRule.onNodeWithText("by 15 Dec 2026").assertIsDisplayed()
 
             val archiveDesc =
                 composeTestRule
@@ -122,11 +128,15 @@ class LocaleFormattingRobolectricTest {
 
             // Carryover pluralization: TalkBack semantics + <plurals name="carryover_badge"> resource
             composeTestRule
-                .onNodeWithContentDescription("Carried over 1 month", useUnmergedTree = true)
-                .assertIsDisplayed()
+                .onNodeWithContentDescription(
+                    "Carried over 1 month",
+                    useUnmergedTree = true,
+                ).assertIsDisplayed()
             composeTestRule
-                .onNodeWithContentDescription("Carried over 3 months", useUnmergedTree = true)
-                .assertIsDisplayed()
+                .onNodeWithContentDescription(
+                    "Carried over 3 months",
+                    useUnmergedTree = true,
+                ).assertIsDisplayed()
             val resources = composeTestRule.activity.resources
             assertEquals("1 mo", resources.getQuantityString(R.plurals.carryover_badge, 1, 1))
             assertEquals("3 mo", resources.getQuantityString(R.plurals.carryover_badge, 3, 3))
@@ -138,90 +148,12 @@ class LocaleFormattingRobolectricTest {
             composeTestRule.onNodeWithText("Today — Thu, Dec 3").assertIsDisplayed()
             composeTestRule.onNodeWithText("by Nov 22", useUnmergedTree = true).assertIsDisplayed()
             composeTestRule.onNodeWithText("by Nov 24", useUnmergedTree = true).assertIsDisplayed()
-        } finally {
-            Locale.setDefault(originalDefault)
-        }
-    }
-
-    @Test
-    fun `rollover card formats dates using LocalLocale`() {
-        val originalDefault = Locale.getDefault()
-        try {
-            Locale.setDefault(Locale.US)
-            var activeLocales by mutableStateOf(LocaleList("en-GB"))
-            val rolloverItem =
-                RolloverTriageItem(
-                    task =
-                        sampleTask(
-                            id = "uk-roll",
-                            title = "Review annual policy",
-                            loggedDate = LocalDate.of(2026, Month.NOVEMBER, 5),
-                            targetDate = LocalDate.of(2026, Month.DECEMBER, 15),
-                            carryoverCount = 2,
-                        ),
-                    selectedChoice = RolloverDraftChoice.EDIT_AND_CARRY,
-                    editedTitle = "Review annual policy",
-                    editedTargetDate = LocalDate.of(2026, Month.DECEMBER, 15),
-                )
-
-            composeTestRule.setContent {
-                CompositionLocalProvider(LocalProvidableLocaleList provides activeLocales) {
-                    SeshatTheme {
-                        RolloverTriageCard(
-                            item = rolloverItem,
-                            today = today,
-                            onSelectChoice = {},
-                            onEditedTitleChange = {},
-                            onOpenDatePicker = {},
-                            onClearTargetDate = {},
-                        )
-                    }
-                }
-            }
-            composeTestRule.waitForIdle()
-
-            composeTestRule.onNodeWithText("Logged 5 Nov").assertIsDisplayed()
-            composeTestRule.onNodeWithText("by 15 Dec").assertIsDisplayed()
-            composeTestRule.onNodeWithText("by 15 Dec 2026").assertIsDisplayed()
-
-            activeLocales = LocaleList("en-US")
-            composeTestRule.waitForIdle()
-
             composeTestRule.onNodeWithText("Logged Nov 5").assertIsDisplayed()
             composeTestRule.onNodeWithText("by Dec 15").assertIsDisplayed()
             composeTestRule.onNodeWithText("by Dec 15, 2026").assertIsDisplayed()
         } finally {
             Locale.setDefault(originalDefault)
         }
-    }
-
-    @Test
-    @Config(sdk = [36], qualifiers = "en-rGB-w411dp-h915dp-xxhdpi")
-    fun `task editor bottom sheet formats logged and target dates using LocalLocale`() {
-        val task =
-            sampleTask(
-                id = "uk-edit",
-                title = "Prepare quarterly notes",
-                loggedDate = LocalDate.of(2026, Month.DECEMBER, 3),
-                targetDate = LocalDate.of(2026, Month.DECEMBER, 18),
-                carryoverCount = 0,
-            )
-
-        composeTestRule.setContent {
-            SeshatTheme {
-                TaskEditorBottomSheet(
-                    task = task,
-                    onDismiss = {},
-                    onSave = { _, _ -> },
-                    onToggleCrossOut = {},
-                    onDelete = {},
-                )
-            }
-        }
-        composeTestRule.waitForIdle()
-
-        composeTestRule.onNodeWithText("Logged Thu, 3 Dec 2026").assertIsDisplayed()
-        composeTestRule.onNodeWithText("by 18 Dec 2026").assertIsDisplayed()
     }
 
     @Test
@@ -258,27 +190,46 @@ class LocaleFormattingRobolectricTest {
 
     @Test
     @Config(sdk = [36], qualifiers = "en-rGB-w411dp-h915dp-xxhdpi")
-    fun `uses Android configuration locale qualifier end to end`() {
-        val task =
-            sampleTask(
+    fun `uses Android configuration locale qualifier end to end across journal and task editor`() {
+        val rowTask =
+            testTask(
                 id = "cfg-gb",
                 title = "Book dentist appointment",
+                loggedDate = LocalDate.of(2026, Month.NOVEMBER, 5),
                 targetDate = LocalDate.of(2026, Month.NOVEMBER, 22),
                 carryoverCount = 1,
             )
+        val editorTask =
+            testTask(
+                id = "uk-edit",
+                title = "Prepare quarterly notes",
+                loggedDate = LocalDate.of(2026, Month.DECEMBER, 3),
+                targetDate = LocalDate.of(2026, Month.DECEMBER, 18),
+            )
+        var showEditor by mutableStateOf(false)
 
         composeTestRule.setContent {
             SeshatTheme {
-                Column {
-                    DailyLogDateHeader(date = today, today = today)
-                    TaskRow(
-                        task = task,
-                        today = today,
-                        onToggleComplete = {},
-                        onEditClick = {},
+                if (showEditor) {
+                    TaskEditorBottomSheet(
+                        task = editorTask,
+                        onDismiss = {},
+                        onSave = { _, _ -> },
                         onToggleCrossOut = {},
                         onDelete = {},
                     )
+                } else {
+                    Column {
+                        DailyLogDateHeader(date = today, today = today)
+                        TaskRow(
+                            task = rowTask,
+                            today = today,
+                            onToggleComplete = {},
+                            onEditClick = {},
+                            onToggleCrossOut = {},
+                            onDelete = {},
+                        )
+                    }
                 }
             }
         }
@@ -286,8 +237,12 @@ class LocaleFormattingRobolectricTest {
 
         composeTestRule.onNodeWithText("Today — Thu 3 Dec").assertIsDisplayed()
         composeTestRule.onNodeWithText("by 22 Nov", useUnmergedTree = true).assertIsDisplayed()
-        composeTestRule
-            .onNodeWithContentDescription("Carried over 1 month", useUnmergedTree = true)
-            .assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Carried over 1 month", useUnmergedTree = true).assertIsDisplayed()
+
+        composeTestRule.runOnUiThread { showEditor = true }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Logged Thu, 3 Dec 2026").assertIsDisplayed()
+        composeTestRule.onNodeWithText("by 18 Dec 2026").assertIsDisplayed()
     }
 }

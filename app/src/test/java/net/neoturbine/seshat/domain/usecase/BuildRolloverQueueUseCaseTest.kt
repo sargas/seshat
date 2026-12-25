@@ -1,7 +1,7 @@
 package net.neoturbine.seshat.domain.usecase
 
-import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
+import net.neoturbine.seshat.testutil.testTask
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -17,79 +17,60 @@ class BuildRolloverQueueUseCaseTest {
     @Test
     fun `orders prior-month open tasks by carryover desc then loggedDate asc and excludes target month captures`() {
         val spreadTwoMonths =
-            task(
+            testTask(
                 id = "spread-2",
+                activeMonth = nov2026,
                 loggedDate = LocalDate.of(2026, 9, 10),
                 carryoverCount = 2,
-                createdEpoch = 200L,
+                createdAt = Instant.ofEpochMilli(200L),
             )
         val spreadOneMonthOlder =
-            task(
+            testTask(
                 id = "spread-1-old",
+                activeMonth = nov2026,
                 loggedDate = LocalDate.of(2026, 10, 2),
                 carryoverCount = 1,
-                createdEpoch = 300L,
+                createdAt = Instant.ofEpochMilli(300L),
             )
         val spreadOneMonthNewer =
-            task(
+            testTask(
                 id = "spread-1-new",
+                activeMonth = nov2026,
                 loggedDate = LocalDate.of(2026, 10, 15),
                 carryoverCount = 1,
-                createdEpoch = 100L,
+                createdAt = Instant.ofEpochMilli(100L),
             )
         val earlierPriorMonthDaily =
-            task(
+            testTask(
                 id = "oct-open",
                 activeMonth = YearMonth.of(2026, 10),
                 loggedDate = LocalDate.of(2026, 10, 20),
-                carryoverCount = 0,
-                createdEpoch = 350L,
+                createdAt = Instant.ofEpochMilli(350L),
             )
         val dailyEarly =
-            task(
+            testTask(
                 id = "daily-early",
                 loggedDate = LocalDate.of(2026, 11, 3),
-                carryoverCount = 0,
-                createdEpoch = 400L,
+                createdAt = Instant.ofEpochMilli(400L),
             )
         val dailyLateFirst =
-            task(
+            testTask(
                 id = "daily-late-1",
                 loggedDate = LocalDate.of(2026, 11, 27),
-                carryoverCount = 0,
-                createdEpoch = 500L,
+                createdAt = Instant.ofEpochMilli(500L),
             )
         val dailyLateSecond =
-            task(
+            testTask(
                 id = "daily-late-2",
                 loggedDate = LocalDate.of(2026, 11, 27),
-                carryoverCount = 0,
-                createdEpoch = 600L,
+                createdAt = Instant.ofEpochMilli(600L),
             )
-        val doneTask =
-            task(
-                id = "done",
-                status = TaskStatus.DONE,
-                loggedDate = LocalDate.of(2026, 11, 1),
-            )
+        val doneTask = testTask(id = "done", status = TaskStatus.DONE, loggedDate = LocalDate.of(2026, 11, 1))
         val crossedTask =
-            task(
-                id = "crossed",
-                status = TaskStatus.CROSSED_OUT,
-                loggedDate = LocalDate.of(2026, 11, 2),
-            )
+            testTask(id = "crossed", status = TaskStatus.CROSSED_OUT, loggedDate = LocalDate.of(2026, 11, 2))
         val migratedTask =
-            task(
-                id = "migrated",
-                status = TaskStatus.MIGRATED,
-                loggedDate = LocalDate.of(2026, 11, 4),
-            )
-        val decPreRolloverCapture =
-            task(
-                id = "dec-capture",
-                activeMonth = dec2026,
-                loggedDate = LocalDate.of(2026, 12, 1),
-            )
+            testTask(id = "migrated", status = TaskStatus.MIGRATED, loggedDate = LocalDate.of(2026, 11, 4))
+        val decPreRolloverCapture = testTask(id = "dec-capture", loggedDate = LocalDate.of(2026, 12, 1))
 
         val queue =
             useCase(
@@ -131,30 +112,16 @@ class BuildRolloverQueueUseCaseTest {
                 targetMonth = dec2026,
                 tasks =
                     listOf(
-                        task(id = "done", status = TaskStatus.DONE),
-                        task(id = "crossed", status = TaskStatus.CROSSED_OUT),
-                        task(id = "dec-new", activeMonth = dec2026, loggedDate = LocalDate.of(2026, 12, 1)),
+                        testTask(id = "done", status = TaskStatus.DONE, loggedDate = LocalDate.of(2026, 11, 10)),
+                        testTask(
+                            id = "crossed",
+                            status = TaskStatus.CROSSED_OUT,
+                            loggedDate = LocalDate.of(2026, 11, 10),
+                        ),
+                        testTask(id = "dec-new", loggedDate = LocalDate.of(2026, 12, 1)),
                     ),
             )
 
         assertTrue(queue.isEmpty())
     }
-
-    private fun task(
-        id: String,
-        status: TaskStatus = TaskStatus.OPEN,
-        activeMonth: YearMonth = nov2026,
-        loggedDate: LocalDate = LocalDate.of(2026, 11, 10),
-        carryoverCount: Int = 0,
-        createdEpoch: Long = 1_000L,
-    ) = Task(
-        id = id,
-        title = "Task $id",
-        status = status,
-        loggedDate = loggedDate,
-        activeMonth = activeMonth,
-        carryoverCount = carryoverCount,
-        originTaskId = if (carryoverCount > 0) "origin-$id" else null,
-        createdAt = Instant.ofEpochMilli(createdEpoch),
-    )
 }

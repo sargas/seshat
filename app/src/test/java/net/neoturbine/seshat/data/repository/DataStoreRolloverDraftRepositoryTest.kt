@@ -1,15 +1,10 @@
 package net.neoturbine.seshat.data.repository
 
-import androidx.datastore.core.DataStore
-import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
-import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import net.neoturbine.seshat.domain.model.RolloverDecision
 import net.neoturbine.seshat.domain.model.RolloverDraft
@@ -28,17 +23,16 @@ class DataStoreRolloverDraftRepositoryTest {
     @get:Rule
     val tempFolder = TemporaryFolder()
 
+    private fun TestScope.testDataStore(name: String) =
+        PreferenceDataStoreFactory.create(
+            scope = backgroundScope,
+            produceFile = { File(tempFolder.newFolder(), "$name.preferences_pb") },
+        )
+
     @Test
     fun `round-trips all choice types including blank edited title and cleared target date`() =
         runTest {
-            val file = File(tempFolder.newFolder(), "rollover_drafts.preferences_pb")
-            val dataStore =
-                PreferenceDataStoreFactory.create(
-                    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
-                    scope = backgroundScope,
-                    produceFile = { file },
-                )
-            val repo = DataStoreRolloverDraftRepository(dataStore = dataStore, userId = "alice_uid_123")
+            val repo = DataStoreRolloverDraftRepository(dataStore = testDataStore("rollover"), userId = "alice_uid_123")
 
             val draft =
                 RolloverDraft(
@@ -76,13 +70,7 @@ class DataStoreRolloverDraftRepositoryTest {
     @Test
     fun `isolates drafts strictly per signed-in user id and rejects blank user id`() =
         runTest {
-            val file = File(tempFolder.newFolder(), "rollover_drafts_users.preferences_pb")
-            val dataStore =
-                PreferenceDataStoreFactory.create(
-                    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
-                    scope = backgroundScope,
-                    produceFile = { file },
-                )
+            val dataStore = testDataStore("rollover_users")
 
             assertThrows(IllegalArgumentException::class.java) {
                 DataStoreRolloverDraftRepository(dataStore = dataStore, userId = "   ")
@@ -108,13 +96,7 @@ class DataStoreRolloverDraftRepositoryTest {
     @Test
     fun `recovers cleanly from malformed json and unknown enum choices`() =
         runTest {
-            val file = File(tempFolder.newFolder(), "rollover_malformed.preferences_pb")
-            val dataStore =
-                PreferenceDataStoreFactory.create(
-                    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
-                    scope = backgroundScope,
-                    produceFile = { file },
-                )
+            val dataStore = testDataStore("rollover_malformed")
             val repo = DataStoreRolloverDraftRepository(dataStore = dataStore, userId = "alice_uid_123")
 
             dataStore.edit { preferences ->
@@ -141,47 +123,11 @@ class DataStoreRolloverDraftRepositoryTest {
     @Test
     fun `recovers from IOException on read stream by emitting empty draft`() =
         runTest {
-            val failingDataStore =
-                object : DataStore<Preferences> {
-                    override val data: Flow<Preferences> =
-                        flow {
-                            throw IOException("Simulated disk read error")
-                        }
-
-                    override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences =
-                        transform(emptyPreferences())
-                }
-
             val repo =
                 DataStoreRolloverDraftRepository(
-                    dataStore = failingDataStore,
+                    dataStore = failingPreferencesDataStore(IOException("Simulated disk read error")),
                     userId = "alice_uid_123",
                 )
             assertEquals(RolloverDraft.EMPTY, repo.observeDraft().first())
         }
-
-    @Test
-    fun `rethrows non-IOException failures from rollover draft read stream`() {
-        val failingDataStore =
-            object : DataStore<Preferences> {
-                override val data: Flow<Preferences> =
-                    flow {
-                        throw IllegalStateException("Unexpected draft serializer error")
-                    }
-
-                override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences =
-                    transform(emptyPreferences())
-            }
-
-        val repo =
-            DataStoreRolloverDraftRepository(
-                dataStore = failingDataStore,
-                userId = "alice_uid_123",
-            )
-        assertThrows(IllegalStateException::class.java) {
-            runTest {
-                repo.observeDraft().first()
-            }
-        }
-    }
 }

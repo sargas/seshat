@@ -16,8 +16,6 @@ import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.TestListenableWorkerBuilder
 import androidx.work.testing.WorkManagerTestInitHelper
 import androidx.work.workDataOf
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import net.neoturbine.seshat.MainActivity
 import net.neoturbine.seshat.R
@@ -26,13 +24,12 @@ import net.neoturbine.seshat.app.SeshatContainer
 import net.neoturbine.seshat.app.SeshatContainerOverrides
 import net.neoturbine.seshat.app.SeshatWorkerFactory
 import net.neoturbine.seshat.domain.model.AppLaunchTarget
-import net.neoturbine.seshat.domain.model.Task
-import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.model.UserAccount
-import net.neoturbine.seshat.domain.port.AuthSessionRepository
-import net.neoturbine.seshat.domain.port.ConnectivityRepository
+import net.neoturbine.seshat.testutil.FakeAuthSessionRepository
 import net.neoturbine.seshat.testutil.FakeClockProvider
+import net.neoturbine.seshat.testutil.FakeConnectivityRepository
 import net.neoturbine.seshat.testutil.FakeTaskRepository
+import net.neoturbine.seshat.testutil.testTask
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
@@ -43,7 +40,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -52,37 +48,21 @@ import java.time.YearMonth
 class ReflectionWidgetLifecycleRobolectricTest {
     private lateinit var app: SeshatApplication
     private lateinit var context: Context
-    private lateinit var signedInAccountFlow: MutableStateFlow<UserAccount?>
+    private lateinit var authRepo: FakeAuthSessionRepository
+    private lateinit var connectivityRepo: FakeConnectivityRepository
+    private lateinit var taskRepository: FakeTaskRepository
 
     @Before
     fun setUp() {
         app = ApplicationProvider.getApplicationContext()
         context = app
-        signedInAccountFlow =
-            MutableStateFlow(
+        authRepo =
+            FakeAuthSessionRepository(
                 UserAccount(uid = "alice_uid_123", displayName = "Example User", email = "example@example.com"),
             )
-        val offlineFlow = MutableStateFlow(false)
-        app.container =
-            SeshatContainer(
-                context = context,
-                overrides =
-                    SeshatContainerOverrides(
-                        authSessionRepository =
-                            object : AuthSessionRepository {
-                                override fun observeSignedInAccount(): Flow<UserAccount?> = signedInAccountFlow
-
-                                override fun currentAccount(): UserAccount? = signedInAccountFlow.value
-                            },
-                        connectivityRepository =
-                            object : ConnectivityRepository {
-                                override fun observeIsOffline(): Flow<Boolean> = offlineFlow
-
-                                override fun isCurrentlyOffline(): Boolean = offlineFlow.value
-                            },
-                        taskRepositoryFactory = { FakeTaskRepository(YearMonth.of(2026, 11)) },
-                    ),
-            )
+        connectivityRepo = FakeConnectivityRepository(initialOffline = false)
+        taskRepository = FakeTaskRepository(YearMonth.of(2026, 11))
+        app.container = createContainer()
         val config =
             Configuration
                 .Builder()
@@ -92,53 +72,27 @@ class ReflectionWidgetLifecycleRobolectricTest {
         WorkManagerTestInitHelper.initializeTestWorkManager(context, config)
     }
 
+    private fun createContainer(widgetSurface: ReflectionWidgetSurface? = null): SeshatContainer =
+        SeshatContainer(
+            context = context,
+            overrides =
+                SeshatContainerOverrides(
+                    clockProvider = FakeClockProvider(today = LocalDate.of(2026, 11, 15)),
+                    authSessionRepository = authRepo,
+                    connectivityRepository = connectivityRepo,
+                    taskRepositoryFactory = { taskRepository },
+                    widgetSurface = widgetSurface,
+                ),
+        )
+
     @Test
     fun `worker created by SeshatWorkerFactory refreshes widget and respects retry cap`() =
         runTest {
-            val offline = MutableStateFlow(false)
-            val account =
-                MutableStateFlow<UserAccount?>(
-                    UserAccount(uid = "alice_uid_123", displayName = "Example User", email = "example@example.com"),
-                )
-            val taskRepository =
-                FakeTaskRepository(
-                    initialMonth = YearMonth.of(2026, 11),
-                    initialTasks =
-                        listOf(
-                            Task(
-                                id = "t-1",
-                                title = "Private task",
-                                status = TaskStatus.OPEN,
-                                loggedDate = LocalDate.of(2026, 11, 1),
-                                activeMonth = YearMonth.of(2026, 11),
-                                createdAt = Instant.ofEpochMilli(100L),
-                            ),
-                        ),
-                )
+            taskRepository.createTask(
+                testTask(id = "t-1", title = "Private task", loggedDate = LocalDate.of(2026, 11, 1)),
+            )
             val surface = RecordingSurface(installed = true)
-            val container =
-                SeshatContainer(
-                    context = context,
-                    overrides =
-                        SeshatContainerOverrides(
-                            clockProvider = FakeClockProvider(today = LocalDate.of(2026, 11, 15)),
-                            authSessionRepository =
-                                object : AuthSessionRepository {
-                                    override fun observeSignedInAccount(): Flow<UserAccount?> = account
-
-                                    override fun currentAccount(): UserAccount? = account.value
-                                },
-                            connectivityRepository =
-                                object : ConnectivityRepository {
-                                    override fun observeIsOffline(): Flow<Boolean> = offline
-
-                                    override fun isCurrentlyOffline(): Boolean = offline.value
-                                },
-                            taskRepositoryFactory = { taskRepository },
-                            widgetSurface = surface,
-                        ),
-                )
-            val factory = SeshatWorkerFactory(container)
+            val factory = SeshatWorkerFactory(createContainer(widgetSurface = surface))
 
             val successWorker =
                 TestListenableWorkerBuilder<ReflectionWidgetRefreshWorker>(context)
@@ -148,7 +102,7 @@ class ReflectionWidgetLifecycleRobolectricTest {
             assertEquals(listOf(ReflectionWidgetState.DAILY_PENDING), surface.renders)
 
             // Immediate refresh offline invalidates stale state to UNAVAILABLE and retries with backoff
-            offline.value = true
+            connectivityRepo.setOffline(true)
             val immediateOfflineWorker =
                 TestListenableWorkerBuilder<ReflectionWidgetRefreshWorker>(context)
                     .setWorkerFactory(factory)
@@ -174,7 +128,7 @@ class ReflectionWidgetLifecycleRobolectricTest {
             assertTrue(reconnectWork.any { it.constraints.requiredNetworkType == NetworkType.CONNECTED })
 
             // Server fetch failure triggers retry up to MAX_RETRY_ATTEMPTS then failure
-            offline.value = false
+            connectivityRepo.setOffline(false)
             taskRepository.failNextServerReflectionSnapshot = true
             val retryWorker =
                 TestListenableWorkerBuilder<ReflectionWidgetRefreshWorker>(context)
@@ -318,12 +272,8 @@ class ReflectionWidgetLifecycleRobolectricTest {
             AppLaunchTarget.JOURNAL.wireValue,
             shadowJournal.savedIntent.getStringExtra(AppLaunchTarget.EXTRA_KEY),
         )
-        assertTrue(
-            (shadowReflection.savedIntent.flags and Intent.FLAG_ACTIVITY_SINGLE_TOP) != 0,
-        )
-        assertTrue(
-            (shadowJournal.savedIntent.flags and Intent.FLAG_ACTIVITY_SINGLE_TOP) != 0,
-        )
+        assertTrue((shadowReflection.savedIntent.flags and Intent.FLAG_ACTIVITY_SINGLE_TOP) != 0)
+        assertTrue((shadowJournal.savedIntent.flags and Intent.FLAG_ACTIVITY_SINGLE_TOP) != 0)
 
         val appWidgetManager = AppWidgetManager.getInstance(context)
         val shadowManager = shadowOf(appWidgetManager)
@@ -337,17 +287,11 @@ class ReflectionWidgetLifecycleRobolectricTest {
 
         assertTrue(surface.renderIfInstalled(ReflectionWidgetState.DAILY_PENDING))
         val dailyView = shadowManager.getViewFor(widgetIds.single())
-        assertEquals(
-            "Seshat. Daily reflection ready. Open Daily Reflection.",
-            dailyView.contentDescription.toString(),
-        )
+        assertEquals("Seshat. Daily reflection ready. Open Daily Reflection.", dailyView.contentDescription.toString())
         dailyView.performClick()
         val dailyLaunched = shadowOf(app).nextStartedActivity
         assertNotNull(dailyLaunched)
-        assertEquals(
-            AppLaunchTarget.REFLECTION.wireValue,
-            dailyLaunched.getStringExtra(AppLaunchTarget.EXTRA_KEY),
-        )
+        assertEquals(AppLaunchTarget.REFLECTION.wireValue, dailyLaunched.getStringExtra(AppLaunchTarget.EXTRA_KEY))
 
         assertTrue(surface.renderIfInstalled(ReflectionWidgetState.MONTHLY_PENDING))
         val monthlyView = shadowManager.getViewFor(widgetIds.single())
@@ -358,20 +302,14 @@ class ReflectionWidgetLifecycleRobolectricTest {
         monthlyView.performClick()
         val monthlyLaunched = shadowOf(app).nextStartedActivity
         assertNotNull(monthlyLaunched)
-        assertEquals(
-            AppLaunchTarget.REFLECTION.wireValue,
-            monthlyLaunched.getStringExtra(AppLaunchTarget.EXTRA_KEY),
-        )
+        assertEquals(AppLaunchTarget.REFLECTION.wireValue, monthlyLaunched.getStringExtra(AppLaunchTarget.EXTRA_KEY))
 
         assertTrue(surface.renderIfInstalled(ReflectionWidgetState.CLEAR))
         val clearView = shadowManager.getViewFor(widgetIds.single())
         clearView.performClick()
         val clearLaunched = shadowOf(app).nextStartedActivity
         assertNotNull(clearLaunched)
-        assertEquals(
-            AppLaunchTarget.JOURNAL.wireValue,
-            clearLaunched.getStringExtra(AppLaunchTarget.EXTRA_KEY),
-        )
+        assertEquals(AppLaunchTarget.JOURNAL.wireValue, clearLaunched.getStringExtra(AppLaunchTarget.EXTRA_KEY))
     }
 
     private class RecordingSurface(

@@ -18,45 +18,26 @@ class ThemeResourcesRobolectricTest {
     @Test
     @Config(sdk = [36], qualifiers = "notnight")
     fun `light theme windowBackground and splash screen match Archival Parchment`() {
-        val app = RuntimeEnvironment.getApplication()
-        val themedContext = ContextThemeWrapper(app, R.style.Theme_Seshat)
-        assertThemeColorAttr(themedContext, android.R.attr.windowBackground, ParchmentBackground.toArgb())
-        assertThemeColorAttr(
-            themedContext,
-            android.R.attr.windowSplashScreenBackground,
-            ParchmentBackground.toArgb(),
-        )
-
-        val startingContext = ContextThemeWrapper(app, R.style.Theme_Seshat_Starting)
-        assertThemeColorAttr(
-            startingContext,
-            androidx.core.splashscreen.R.attr.windowSplashScreenBackground,
-            ParchmentBackground.toArgb(),
-        )
-        assertThemeResourceAttr(
-            startingContext,
-            androidx.core.splashscreen.R.attr.postSplashScreenTheme,
-            R.style.Theme_Seshat,
-        )
+        assertThemeBackgrounds(ParchmentBackground.toArgb())
     }
 
     @Test
     @Config(sdk = [36], qualifiers = "night")
     fun `dark theme windowBackground and splash screen match Evening Desk`() {
+        assertThemeBackgrounds(ObsidianBackground.toArgb())
+    }
+
+    private fun assertThemeBackgrounds(expectedArgb: Int) {
         val app = RuntimeEnvironment.getApplication()
         val themedContext = ContextThemeWrapper(app, R.style.Theme_Seshat)
-        assertThemeColorAttr(themedContext, android.R.attr.windowBackground, ObsidianBackground.toArgb())
-        assertThemeColorAttr(
-            themedContext,
-            android.R.attr.windowSplashScreenBackground,
-            ObsidianBackground.toArgb(),
-        )
+        assertThemeColorAttr(themedContext, android.R.attr.windowBackground, expectedArgb)
+        assertThemeColorAttr(themedContext, android.R.attr.windowSplashScreenBackground, expectedArgb)
 
         val startingContext = ContextThemeWrapper(app, R.style.Theme_Seshat_Starting)
         assertThemeColorAttr(
             startingContext,
             androidx.core.splashscreen.R.attr.windowSplashScreenBackground,
-            ObsidianBackground.toArgb(),
+            expectedArgb,
         )
         assertThemeResourceAttr(
             startingContext,

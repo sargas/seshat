@@ -24,13 +24,13 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.MutableSharedFlow
-import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.presentation.journal.JournalEffect
 import net.neoturbine.seshat.presentation.journal.JournalIntent
 import net.neoturbine.seshat.presentation.journal.SnackbarKind
 import net.neoturbine.seshat.presentation.journal.UndoAction
 import net.neoturbine.seshat.testutil.SeshatUiTestHarness
+import net.neoturbine.seshat.testutil.testTask
 import net.neoturbine.seshat.ui.theme.SeshatTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -59,20 +59,11 @@ class SeshatResilienceRobolectricTest {
                 today = LocalDate.of(2026, 11, 27),
                 initialTasks =
                     listOf(
-                        Task(
-                            id = "task-1",
-                            title = "First rapid item",
-                            status = TaskStatus.OPEN,
-                            loggedDate = LocalDate.of(2026, 11, 27),
-                            activeMonth = nov,
-                            createdAt = Instant.ofEpochMilli(100L),
-                        ),
-                        Task(
+                        testTask(id = "task-1", title = "First rapid item", loggedDate = LocalDate.of(2026, 11, 27)),
+                        testTask(
                             id = "task-2",
                             title = "Second rapid item",
-                            status = TaskStatus.OPEN,
                             loggedDate = LocalDate.of(2026, 11, 27),
-                            activeMonth = nov,
                             createdAt = Instant.ofEpochMilli(200L),
                         ),
                     ),
@@ -256,14 +247,7 @@ class SeshatResilienceRobolectricTest {
                 today = LocalDate.of(2026, 11, 27),
                 initialTasks =
                     listOf(
-                        Task(
-                            id = "nov-1",
-                            title = "Review weekly notes",
-                            status = TaskStatus.OPEN,
-                            loggedDate = LocalDate.of(2026, 11, 26),
-                            activeMonth = nov,
-                            createdAt = Instant.ofEpochMilli(100L),
-                        ),
+                        testTask(id = "nov-1", title = "Review weekly notes", loggedDate = LocalDate.of(2026, 11, 26)),
                     ),
             )
 
@@ -300,28 +284,21 @@ class SeshatResilienceRobolectricTest {
 
     @Test
     fun `repeated rotation preserves state across all secondary screens`() {
-        val oct = YearMonth.of(2026, 10)
-        val nov = YearMonth.of(2026, 11)
         val harness =
             SeshatUiTestHarness(
-                initialActiveMonth = nov,
+                initialActiveMonth = YearMonth.of(2026, 11),
                 today = LocalDate.of(2026, 12, 2),
                 initialTasks =
                     listOf(
-                        Task(
+                        testTask(
                             id = "oct-done",
                             title = "Archived October entry",
                             status = TaskStatus.DONE,
                             loggedDate = LocalDate.of(2026, 10, 14),
-                            activeMonth = oct,
-                            createdAt = Instant.ofEpochMilli(100L),
                         ),
-                        Task(
+                        testTask(
                             id = "nov-open",
                             title = "Carry over November task",
-                            status = TaskStatus.OPEN,
-                            loggedDate = LocalDate.of(2026, 11, 20),
-                            activeMonth = nov,
                             createdAt = Instant.ofEpochMilli(200L),
                         ),
                     ),
@@ -424,20 +401,18 @@ class SeshatResilienceRobolectricTest {
         val multiYearTasks =
             closedMonths.flatMapIndexed { index, month ->
                 listOf(
-                    Task(
+                    testTask(
                         id = "done-$month",
                         title = "Completed entry for $month",
                         status = TaskStatus.DONE,
                         loggedDate = month.atDay(10),
-                        activeMonth = month,
                         createdAt = Instant.ofEpochMilli(1_000L + index * 2L),
                     ),
-                    Task(
+                    testTask(
                         id = "migrated-$month",
                         title = "Migrated entry for $month",
                         status = TaskStatus.MIGRATED,
                         loggedDate = month.atDay(15),
-                        activeMonth = month,
                         createdAt = Instant.ofEpochMilli(1_001L + index * 2L),
                     ),
                 )
@@ -518,14 +493,7 @@ class SeshatResilienceRobolectricTest {
                 today = LocalDate.of(2026, 11, 27),
                 initialTasks =
                     listOf(
-                        Task(
-                            id = "edit-1",
-                            title = "Original task title",
-                            status = TaskStatus.OPEN,
-                            loggedDate = LocalDate.of(2026, 11, 27),
-                            activeMonth = nov,
-                            createdAt = Instant.ofEpochMilli(100L),
-                        ),
+                        testTask(id = "edit-1", title = "Original task title", loggedDate = LocalDate.of(2026, 11, 27)),
                     ),
             )
         val restorationTester = StateRestorationTester(composeTestRule)

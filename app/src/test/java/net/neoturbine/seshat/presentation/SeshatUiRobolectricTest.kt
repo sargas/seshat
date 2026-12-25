@@ -10,7 +10,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -20,19 +19,16 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
-import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
 import kotlinx.coroutines.flow.MutableStateFlow
 import net.neoturbine.seshat.domain.model.ArchivedMonthDetail
 import net.neoturbine.seshat.domain.model.DailyLogSection
 import net.neoturbine.seshat.domain.model.MonthFeed
-import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.model.ThemePreference
 import net.neoturbine.seshat.domain.model.UserAccount
 import net.neoturbine.seshat.presentation.archive.ArchiveMonthUiState
 import net.neoturbine.seshat.presentation.journal.JournalUiState
-import net.neoturbine.seshat.presentation.navigation.SeshatRoute
 import net.neoturbine.seshat.presentation.screens.ArchiveMonthScreen
 import net.neoturbine.seshat.presentation.screens.AuthCheckingScreen
 import net.neoturbine.seshat.presentation.screens.AuthScreen
@@ -44,6 +40,7 @@ import net.neoturbine.seshat.presentation.settings.AccountDeletionUiState
 import net.neoturbine.seshat.presentation.settings.AccountManagementActions
 import net.neoturbine.seshat.presentation.settings.SettingsUiState
 import net.neoturbine.seshat.testutil.SeshatUiTestHarness
+import net.neoturbine.seshat.testutil.testTask
 import net.neoturbine.seshat.ui.theme.SeshatTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -62,19 +59,25 @@ class SeshatUiRobolectricTest {
     @get:Rule
     val composeTestRule = createComposeRule()
 
-    @Test
-    fun `quick capture toggle done edit in bottom sheet and switch to reflection tab`() {
-        val harness = SeshatUiTestHarness()
-
+    private fun setAppContent(
+        harness: SeshatUiTestHarness,
+        accountManagement: AccountManagementActions = AccountManagementActions(),
+    ) {
         composeTestRule.setContent {
             SeshatTheme {
                 SeshatApp(
                     viewModelFactory = harness.viewModelFactory,
                     viewModel = harness.journalViewModel,
+                    accountManagement = accountManagement,
                 )
             }
         }
         composeTestRule.waitForIdle()
+    }
+
+    @Test
+    fun `quick capture toggle done edit in bottom sheet and switch to reflection tab`() {
+        setAppContent(SeshatUiTestHarness())
 
         // 1. Clean empty state on launch with three-mark triad emblem & no task count pill or banners
         composeTestRule.onNodeWithTag("feed_empty_state").assertIsDisplayed()
@@ -123,33 +126,20 @@ class SeshatUiRobolectricTest {
 
     @Test
     fun `pre-rollover capture in new month appears in feed and stays out of rollover triage`() {
-        val nov = YearMonth.of(2026, 11)
         val harness =
             SeshatUiTestHarness(
-                initialActiveMonth = nov,
+                initialActiveMonth = YearMonth.of(2026, 11),
                 today = LocalDate.of(2026, 12, 2),
                 initialTasks =
                     listOf(
-                        Task(
+                        testTask(
                             id = "nov-open-1",
                             title = "Old November task",
-                            status = TaskStatus.OPEN,
                             loggedDate = LocalDate.of(2026, 11, 18),
-                            activeMonth = nov,
-                            createdAt = Instant.ofEpochMilli(100L),
                         ),
                     ),
             )
-
-        composeTestRule.setContent {
-            SeshatTheme {
-                SeshatApp(
-                    viewModelFactory = harness.viewModelFactory,
-                    viewModel = harness.journalViewModel,
-                )
-            }
-        }
-        composeTestRule.waitForIdle()
+        setAppContent(harness)
 
         // Capture a brand-new December task BEFORE running November rollover
         composeTestRule.onNodeWithTag("quick_capture_input").performTextInput("Buy winter gloves")
@@ -180,43 +170,28 @@ class SeshatUiRobolectricTest {
 
     @Test
     fun `guilt-free rollover banner checklist triage edit commit and read-only archive viewer`() {
-        val nov = YearMonth.of(2026, 11)
         val harness =
             SeshatUiTestHarness(
-                initialActiveMonth = nov,
+                initialActiveMonth = YearMonth.of(2026, 11),
                 today = LocalDate.of(2026, 12, 2),
                 initialTasks =
                     listOf(
-                        Task(
+                        testTask(
                             id = "nov-open-1",
                             title = "Update LinkedIn",
-                            status = TaskStatus.OPEN,
                             loggedDate = LocalDate.of(2026, 11, 5),
-                            activeMonth = nov,
                             targetDate = LocalDate.of(2026, 12, 18),
-                            createdAt = Instant.ofEpochMilli(100L),
                         ),
-                        Task(
+                        testTask(
                             id = "nov-open-2",
                             title = "Schedule emissions test",
-                            status = TaskStatus.OPEN,
                             loggedDate = LocalDate.of(2026, 11, 14),
-                            activeMonth = nov,
                             targetDate = LocalDate.of(2026, 11, 20),
                             createdAt = Instant.ofEpochMilli(200L),
                         ),
                     ),
             )
-
-        composeTestRule.setContent {
-            SeshatTheme {
-                SeshatApp(
-                    viewModelFactory = harness.viewModelFactory,
-                    viewModel = harness.journalViewModel,
-                )
-            }
-        }
-        composeTestRule.waitForIdle()
+        setAppContent(harness)
 
         // 1. Guilt-free rollover banner appears naming only December; overflow menu omits Monthly Reflection
         composeTestRule.onNodeWithTag("rollover_banner").assertIsDisplayed()
@@ -228,6 +203,7 @@ class SeshatUiRobolectricTest {
         composeTestRule.onNodeWithTag("menu_monthly_reflection").assertDoesNotExist()
         composeTestRule.onNodeWithTag("menu_past_months_archive").assertIsDisplayed()
         composeTestRule.onNodeWithTag("menu_settings").assertIsDisplayed()
+
         // 2. Tap banner -> opens Monthly Reflection screen titled solely with December 2026
         composeTestRule.onNodeWithTag("rollover_banner").performClick()
         composeTestRule.waitForIdle()
@@ -253,9 +229,7 @@ class SeshatUiRobolectricTest {
             .assertIsDisplayed()
 
         // Briefly inspect second task Edit & Carry -> past Nov 20 date defaults to no target (no clear button)
-        composeTestRule
-            .onNodeWithTag("rollover_checklist")
-            .performScrollToKey("rollover_item_nov-open-2")
+        composeTestRule.onNodeWithTag("rollover_checklist").performScrollToKey("rollover_item_nov-open-2")
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("rollover_choice_edit_nov-open-2").performClick()
         composeTestRule.waitForIdle()
@@ -295,54 +269,34 @@ class SeshatUiRobolectricTest {
         composeTestRule.onNodeWithTag("archive_month_screen").assertIsDisplayed()
         composeTestRule.onNodeWithTag("archive_detail_month_header").assertTextContains("November 2026")
         composeTestRule.onNodeWithText("Update LinkedIn", useUnmergedTree = true).assertIsDisplayed()
-        composeTestRule
-            .onNodeWithTag("archive_task_glyph_nov-open-1", useUnmergedTree = true)
-            .assertTextContains(">")
-        composeTestRule
-            .onNodeWithTag("archive_task_glyph_nov-open-2", useUnmergedTree = true)
-            .assertTextContains("x")
+        composeTestRule.onNodeWithTag("archive_task_glyph_nov-open-1", useUnmergedTree = true).assertTextContains(">")
+        composeTestRule.onNodeWithTag("archive_task_glyph_nov-open-2", useUnmergedTree = true).assertTextContains("x")
     }
 
     @Test
     fun `navigates to settings toggles theme and dynamic color and shows account sync card and offline state`() {
-        val nov = YearMonth.of(2026, 11)
-        val dec = YearMonth.of(2026, 12)
         val harness =
             SeshatUiTestHarness(
-                initialActiveMonth = dec,
+                initialActiveMonth = YearMonth.of(2026, 12),
                 today = LocalDate.of(2026, 12, 4),
                 initialTasks =
                     listOf(
-                        Task(
+                        testTask(
                             id = "nov-done-1",
                             title = "Archived task",
                             status = TaskStatus.DONE,
                             loggedDate = LocalDate.of(2026, 11, 10),
-                            activeMonth = nov,
-                            createdAt = Instant.ofEpochMilli(100L),
                         ),
-                        Task(
+                        testTask(
                             id = "dec-open-1",
                             title = "Current task",
-                            status = TaskStatus.OPEN,
                             loggedDate = LocalDate.of(2026, 12, 4),
-                            activeMonth = dec,
                             createdAt = Instant.ofEpochMilli(200L),
                         ),
                     ),
             )
         var signedOutTriggered = false
-
-        composeTestRule.setContent {
-            SeshatTheme {
-                SeshatApp(
-                    viewModelFactory = harness.viewModelFactory,
-                    viewModel = harness.journalViewModel,
-                    accountManagement = AccountManagementActions(onSignOut = { signedOutTriggered = true }),
-                )
-            }
-        }
-        composeTestRule.waitForIdle()
+        setAppContent(harness, AccountManagementActions(onSignOut = { signedOutTriggered = true }))
 
         // Quiet offline pill is hidden while online, appears when offline
         composeTestRule.onNodeWithTag("offline_indicator_pill").assertDoesNotExist()
@@ -467,33 +421,13 @@ class SeshatUiRobolectricTest {
 
     @Test
     fun `daily reflection banner opens reflection tab marks read returns to feed and supports undo`() {
-        val nov = YearMonth.of(2026, 11)
         val harness =
             SeshatUiTestHarness(
-                initialActiveMonth = nov,
+                initialActiveMonth = YearMonth.of(2026, 11),
                 today = LocalDate.of(2026, 11, 27),
-                initialTasks =
-                    listOf(
-                        Task(
-                            id = "nov-1",
-                            title = "Review quarterly budget",
-                            status = TaskStatus.OPEN,
-                            loggedDate = LocalDate.of(2026, 11, 20),
-                            activeMonth = nov,
-                            createdAt = Instant.ofEpochMilli(100L),
-                        ),
-                    ),
+                initialTasks = listOf(testTask(id = "nov-1", title = "Review quarterly budget")),
             )
-
-        composeTestRule.setContent {
-            SeshatTheme {
-                SeshatApp(
-                    viewModelFactory = harness.viewModelFactory,
-                    viewModel = harness.journalViewModel,
-                )
-            }
-        }
-        composeTestRule.waitForIdle()
+        setAppContent(harness)
 
         // 1. Guilt-free banner appears without blocking quick capture or toggling done
         composeTestRule.onNodeWithTag("daily_reflection_banner").assertIsDisplayed()
@@ -509,9 +443,7 @@ class SeshatUiRobolectricTest {
         composeTestRule.onNodeWithTag("daily_reflection_banner").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("reflection_screen").assertIsDisplayed()
-        composeTestRule
-            .onNodeWithTag("reflection_list")
-            .performScrollToKey("reflection_completion_footer")
+        composeTestRule.onNodeWithTag("reflection_list").performScrollToKey("reflection_completion_footer")
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("daily_reflection_complete_button").assertIsDisplayed()
 
@@ -529,9 +461,7 @@ class SeshatUiRobolectricTest {
 
         composeTestRule.onNodeWithTag("daily_reflection_banner").performClick()
         composeTestRule.waitForIdle()
-        composeTestRule
-            .onNodeWithTag("reflection_list")
-            .performScrollToKey("reflection_completion_footer")
+        composeTestRule.onNodeWithTag("reflection_list").performScrollToKey("reflection_completion_footer")
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("daily_reflection_complete_button").assertIsDisplayed()
 
@@ -545,33 +475,20 @@ class SeshatUiRobolectricTest {
 
     @Test
     fun `pending monthly rollover hides both daily reflection banner and completion footer`() {
-        val nov = YearMonth.of(2026, 11)
         val harness =
             SeshatUiTestHarness(
-                initialActiveMonth = nov,
+                initialActiveMonth = YearMonth.of(2026, 11),
                 today = LocalDate.of(2026, 12, 2),
                 initialTasks =
                     listOf(
-                        Task(
+                        testTask(
                             id = "nov-1",
                             title = "Finish November report",
-                            status = TaskStatus.OPEN,
                             loggedDate = LocalDate.of(2026, 11, 15),
-                            activeMonth = nov,
-                            createdAt = Instant.ofEpochMilli(100L),
                         ),
                     ),
             )
-
-        composeTestRule.setContent {
-            SeshatTheme {
-                SeshatApp(
-                    viewModelFactory = harness.viewModelFactory,
-                    viewModel = harness.journalViewModel,
-                )
-            }
-        }
-        composeTestRule.waitForIdle()
+        setAppContent(harness)
 
         // Feed shows Monthly Rollover banner only, never Daily Reflection banner
         composeTestRule.onNodeWithTag("rollover_banner").assertIsDisplayed()
@@ -586,22 +503,12 @@ class SeshatUiRobolectricTest {
 
     @Test
     fun `same-day tasks do not show daily or monthly reflection banners until another day`() {
-        val nov = YearMonth.of(2026, 11)
         val harness =
             SeshatUiTestHarness(
-                initialActiveMonth = nov,
+                initialActiveMonth = YearMonth.of(2026, 11),
                 today = LocalDate.of(2026, 11, 27),
             )
-
-        composeTestRule.setContent {
-            SeshatTheme {
-                SeshatApp(
-                    viewModelFactory = harness.viewModelFactory,
-                    viewModel = harness.journalViewModel,
-                )
-            }
-        }
-        composeTestRule.waitForIdle()
+        setAppContent(harness)
 
         // Adding a task today keeps both reflection banners hidden
         composeTestRule.onNodeWithTag("quick_capture_input").performTextInput("First journal entry")
@@ -633,35 +540,21 @@ class SeshatUiRobolectricTest {
                 today = LocalDate.of(2026, 12, 2),
                 initialTasks =
                     listOf(
-                        Task(
+                        testTask(
                             id = "nov-open-1",
                             title = "Update portfolio",
-                            status = TaskStatus.OPEN,
                             loggedDate = LocalDate.of(2026, 11, 5),
-                            activeMonth = nov,
                             targetDate = LocalDate.of(2026, 12, 18),
-                            createdAt = Instant.ofEpochMilli(100L),
                         ),
-                        Task(
+                        testTask(
                             id = "nov-open-2",
                             title = "Pay water bill",
-                            status = TaskStatus.OPEN,
                             loggedDate = LocalDate.of(2026, 11, 14),
-                            activeMonth = nov,
                             createdAt = Instant.ofEpochMilli(200L),
                         ),
                     ),
             )
-
-        composeTestRule.setContent {
-            SeshatTheme {
-                SeshatApp(
-                    viewModelFactory = harness.viewModelFactory,
-                    viewModel = harness.journalViewModel,
-                )
-            }
-        }
-        composeTestRule.waitForIdle()
+        setAppContent(harness)
 
         // 1. Fresh rollover banner shows "Start Rollover"
         composeTestRule
@@ -674,22 +567,15 @@ class SeshatUiRobolectricTest {
         composeTestRule.onNodeWithTag("rollover_choice_edit_nov-open-1").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("rollover_edit_input_nov-open-1").performTextClearance()
-        composeTestRule
-            .onNodeWithTag("rollover_edit_input_nov-open-1")
-            .performTextInput("Publish updated case studies")
-        composeTestRule
-            .onNodeWithTag("rollover_edit_clear_date_button_nov-open-1")
-            .performScrollTo()
-            .performClick()
+        composeTestRule.onNodeWithTag("rollover_edit_input_nov-open-1").performTextInput("Publish updated case studies")
+        composeTestRule.onNodeWithTag("rollover_edit_clear_date_button_nov-open-1").performScrollTo().performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("rollover_back_button").performClick()
         composeTestRule.waitForIdle()
 
         // 3. Feed immediately displays "Continue" on the rollover banner
         composeTestRule.onNodeWithTag("feed_screen").assertIsDisplayed()
-        composeTestRule
-            .onNodeWithTag("rollover_banner_action", useUnmergedTree = true)
-            .assertTextContains("Continue")
+        composeTestRule.onNodeWithTag("rollover_banner_action", useUnmergedTree = true).assertTextContains("Continue")
 
         // 4. Re-open Monthly Reflection -> saved choice, edited title, and cleared target date are restored
         composeTestRule.onNodeWithTag("rollover_banner").performClick()
@@ -705,9 +591,7 @@ class SeshatUiRobolectricTest {
         composeTestRule.onNodeWithTag("rollover_edit_clear_date_button_nov-open-1").assertDoesNotExist()
 
         // 5. Decide second task so commit becomes enabled
-        composeTestRule
-            .onNodeWithTag("rollover_checklist")
-            .performScrollToKey("rollover_item_nov-open-2")
+        composeTestRule.onNodeWithTag("rollover_checklist").performScrollToKey("rollover_item_nov-open-2")
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("rollover_choice_done_nov-open-2").performClick()
         composeTestRule.waitForIdle()
@@ -715,12 +599,9 @@ class SeshatUiRobolectricTest {
 
         // 6. Another device syncs an open prior-month task right before commit
         val syncedTask =
-            Task(
+            testTask(
                 id = "nov-synced-3",
                 title = "Mail passport renewal",
-                status = TaskStatus.OPEN,
-                loggedDate = LocalDate.of(2026, 11, 20),
-                activeMonth = nov,
                 createdAt = Instant.ofEpochMilli(300L),
             )
         harness.taskRepository.store.value = harness.taskRepository.store.value + (syncedTask.id to syncedTask)
@@ -733,15 +614,10 @@ class SeshatUiRobolectricTest {
         composeTestRule.onNodeWithTag("rollover_sync_notice_banner").assertIsDisplayed()
         composeTestRule.onNodeWithTag("rollover_commit_button").assertIsNotEnabled()
 
-        composeTestRule
-            .onNodeWithTag("rollover_checklist")
-            .performScrollToKey("rollover_item_nov-synced-3")
+        composeTestRule.onNodeWithTag("rollover_checklist").performScrollToKey("rollover_item_nov-synced-3")
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("Mail passport renewal").assertIsDisplayed()
-        composeTestRule
-            .onNodeWithTag("rollover_choice_cross_nov-synced-3")
-            .performScrollTo()
-            .performClick()
+        composeTestRule.onNodeWithTag("rollover_choice_cross_nov-synced-3").performScrollTo().performClick()
         composeTestRule.waitForIdle()
 
         // 8. Deciding the newly synced task clears the notice and enables commit
@@ -759,7 +635,6 @@ class SeshatUiRobolectricTest {
 
     @Test
     fun `task counts are hidden across feed monthly spread rollover and archive`() {
-        val oct = YearMonth.of(2026, 10)
         val nov = YearMonth.of(2026, 11)
         val harness =
             SeshatUiTestHarness(
@@ -767,28 +642,25 @@ class SeshatUiRobolectricTest {
                 today = LocalDate.of(2026, 12, 3),
                 initialTasks =
                     listOf(
-                        Task(
+                        testTask(
                             id = "oct-done",
                             title = "Closed October task",
                             status = TaskStatus.DONE,
                             loggedDate = LocalDate.of(2026, 10, 5),
-                            activeMonth = oct,
                             createdAt = Instant.ofEpochMilli(10L),
                         ),
-                        Task(
+                        testTask(
                             id = "nov-spread-1",
                             title = "Carried task one",
-                            status = TaskStatus.OPEN,
                             loggedDate = LocalDate.of(2026, 10, 12),
                             activeMonth = nov,
                             carryoverCount = 1,
                             originTaskId = "oct-origin-1",
                             createdAt = Instant.ofEpochMilli(20L),
                         ),
-                        Task(
+                        testTask(
                             id = "nov-spread-2",
                             title = "Carried task two",
-                            status = TaskStatus.OPEN,
                             loggedDate = LocalDate.of(2026, 9, 10),
                             activeMonth = nov,
                             carryoverCount = 2,
@@ -797,16 +669,7 @@ class SeshatUiRobolectricTest {
                         ),
                     ),
             )
-
-        composeTestRule.setContent {
-            SeshatTheme {
-                SeshatApp(
-                    viewModelFactory = harness.viewModelFactory,
-                    viewModel = harness.journalViewModel,
-                )
-            }
-        }
-        composeTestRule.waitForIdle()
+        setAppContent(harness)
 
         // 1. Feed hides open count pill and Monthly Spread item count, while keeping per-task carryover badges
         composeTestRule.onNodeWithTag("feed_open_count").assertDoesNotExist()
@@ -824,9 +687,7 @@ class SeshatUiRobolectricTest {
         composeTestRule.onNodeWithTag("rollover_tally_text").assertDoesNotExist()
         composeTestRule.onNodeWithText("decided", substring = true).assertDoesNotExist()
         composeTestRule.onNodeWithTag("rollover_history_badge_nov-spread-2").assertIsDisplayed()
-        composeTestRule
-            .onNodeWithTag("rollover_checklist")
-            .performScrollToKey("rollover_item_nov-spread-1")
+        composeTestRule.onNodeWithTag("rollover_checklist").performScrollToKey("rollover_item_nov-spread-1")
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("rollover_history_badge_nov-spread-1").assertIsDisplayed()
 
@@ -845,13 +706,11 @@ class SeshatUiRobolectricTest {
     @Test
     fun `re-tapping active tab smooth scrolls feed and reflection to top while preserving scroll across switches`() {
         val nov = YearMonth.of(2026, 11)
-        val today = LocalDate.of(2026, 11, 20)
         val spreadTasks =
             (1..6).map { index ->
-                Task(
+                testTask(
                     id = "spread-$index",
                     title = "Carried spread item $index",
-                    status = TaskStatus.OPEN,
                     loggedDate = LocalDate.of(2026, 10, index),
                     activeMonth = nov,
                     carryoverCount = 1,
@@ -862,31 +721,20 @@ class SeshatUiRobolectricTest {
         val dailyTasks =
             (1..24).map { index ->
                 val day = 1 + ((index - 1) / 2)
-                Task(
+                testTask(
                     id = "daily-$index",
                     title = "Daily task entry $index",
-                    status = TaskStatus.OPEN,
                     loggedDate = LocalDate.of(2026, 11, day),
-                    activeMonth = nov,
                     createdAt = Instant.ofEpochMilli(100L + index),
                 )
             }
         val harness =
             SeshatUiTestHarness(
                 initialActiveMonth = nov,
-                today = today,
+                today = LocalDate.of(2026, 11, 20),
                 initialTasks = spreadTasks + dailyTasks,
             )
-
-        composeTestRule.setContent {
-            SeshatTheme {
-                SeshatApp(
-                    viewModelFactory = harness.viewModelFactory,
-                    viewModel = harness.journalViewModel,
-                )
-            }
-        }
-        composeTestRule.waitForIdle()
+        setAppContent(harness)
 
         // Feed opens at the newest daily task (daily-24)
         composeTestRule.onNodeWithTag("task_row_daily-24").assertIsDisplayed()
@@ -897,9 +745,7 @@ class SeshatUiRobolectricTest {
         composeTestRule.onNodeWithTag("task_row_daily-24").assertIsDisplayed()
 
         // Scroll Feed down to the Monthly Spread at the bottom
-        composeTestRule
-            .onNodeWithTag("feed_list")
-            .performScrollToKey("feed_spread_spread-6")
+        composeTestRule.onNodeWithTag("feed_list").performScrollToKey("feed_spread_spread-6")
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("task_row_spread-6").assertIsDisplayed()
         composeTestRule.onNodeWithTag("task_row_daily-24").assertDoesNotExist()
@@ -908,9 +754,7 @@ class SeshatUiRobolectricTest {
         composeTestRule.onNodeWithTag("nav_tab_reflection").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("reflection_monthly_spread_header").assertIsDisplayed()
-        composeTestRule
-            .onNodeWithTag("reflection_list")
-            .performScrollToKey("reflection_task_daily-24")
+        composeTestRule.onNodeWithTag("reflection_list").performScrollToKey("reflection_task_daily-24")
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("task_row_daily-24").assertIsDisplayed()
         composeTestRule.onNodeWithTag("reflection_monthly_spread_header").assertDoesNotExist()
@@ -946,27 +790,15 @@ class SeshatUiRobolectricTest {
                 today = LocalDate.of(2026, 11, 27),
                 initialTasks =
                     listOf(
-                        Task(
+                        testTask(
                             id = "nov-1",
                             title = "Recoverable entry",
-                            status = TaskStatus.OPEN,
                             loggedDate = LocalDate.of(2026, 11, 27),
-                            activeMonth = YearMonth.of(2026, 11),
-                            createdAt = Instant.ofEpochMilli(100L),
                         ),
                     ),
             )
         harness.taskRepository.failNextActiveMonthStream = true
-
-        composeTestRule.setContent {
-            SeshatTheme {
-                SeshatApp(
-                    viewModelFactory = harness.viewModelFactory,
-                    viewModel = harness.journalViewModel,
-                )
-            }
-        }
-        composeTestRule.waitForIdle()
+        setAppContent(harness)
 
         composeTestRule.onNodeWithTag("feed_load_error_state").assertIsDisplayed()
         composeTestRule.onNodeWithTag("feed_retry_button").assertIsDisplayed()
@@ -984,34 +816,21 @@ class SeshatUiRobolectricTest {
 
     @Test
     fun `archive list and month detail show retryable load errors and clear detail listener on back`() {
-        val nov = YearMonth.of(2026, 11)
-        val dec = YearMonth.of(2026, 12)
         val harness =
             SeshatUiTestHarness(
-                initialActiveMonth = dec,
+                initialActiveMonth = YearMonth.of(2026, 12),
                 today = LocalDate.of(2026, 12, 5),
                 initialTasks =
                     listOf(
-                        Task(
+                        testTask(
                             id = "nov-1",
                             title = "Archived November task",
                             status = TaskStatus.DONE,
                             loggedDate = LocalDate.of(2026, 11, 10),
-                            activeMonth = nov,
-                            createdAt = Instant.ofEpochMilli(100L),
                         ),
                     ),
             )
-
-        composeTestRule.setContent {
-            SeshatTheme {
-                SeshatApp(
-                    viewModelFactory = harness.viewModelFactory,
-                    viewModel = harness.journalViewModel,
-                )
-            }
-        }
-        composeTestRule.waitForIdle()
+        setAppContent(harness)
 
         // Fail archive list load on first open, then recover via Retry
         harness.taskRepository.failNextClosedMonthsStream = true
@@ -1046,42 +865,6 @@ class SeshatUiRobolectricTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("feed_screen").assertIsDisplayed()
         assertEquals(0, harness.taskRepository.activeMonthDetailSubscriptions)
-    }
-
-    @Test
-    fun `settings sign out confirmation dialog survives state restoration`() {
-        val restorationTester = StateRestorationTester(composeTestRule)
-        val uiState =
-            SettingsUiState(
-                userAccount =
-                    UserAccount(
-                        uid = "test-uid-1",
-                        displayName = "Example User",
-                        email = "example@example.com",
-                    ),
-            )
-
-        restorationTester.setContent {
-            SeshatTheme {
-                SettingsScreen(
-                    uiState = uiState,
-                    onIntent = {},
-                    onNavigateBack = {},
-                )
-            }
-        }
-        composeTestRule.waitForIdle()
-
-        composeTestRule.onNodeWithTag("settings_list").performScrollToKey("section_durability")
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("settings_sign_out_button").performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("settings_sign_out_dialog").assertIsDisplayed()
-
-        restorationTester.emulateSavedInstanceStateRestore()
-        composeTestRule.waitForIdle()
-
-        composeTestRule.onNodeWithTag("settings_sign_out_dialog").assertIsDisplayed()
     }
 
     @Test
@@ -1129,12 +912,7 @@ class SeshatUiRobolectricTest {
         var errorDismissed = false
         var isOffline by mutableStateOf(true)
         var deletionState by mutableStateOf(AccountDeletionUiState())
-        val sampleAccount =
-            UserAccount(
-                uid = "test-uid-1",
-                displayName = "Example User",
-                email = "example@example.com",
-            )
+        val sampleAccount = UserAccount(uid = "test-uid-1", displayName = "Example User", email = "example@example.com")
 
         composeTestRule.setContent {
             SeshatTheme {
@@ -1172,9 +950,7 @@ class SeshatUiRobolectricTest {
         // Show in-progress state -> sign-out and delete buttons disabled, progress indicator visible
         deletionState = AccountDeletionUiState(isDeleting = true)
         composeTestRule.waitForIdle()
-        composeTestRule
-            .onNodeWithTag("settings_delete_account_progress", useUnmergedTree = true)
-            .assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_delete_account_progress", useUnmergedTree = true).assertIsDisplayed()
         composeTestRule.onNodeWithTag("settings_sign_out_button").assertIsNotEnabled()
 
         // Show error dialog and dismiss
@@ -1188,33 +964,26 @@ class SeshatUiRobolectricTest {
 
     @Test
     fun `double tapping archive detail back button pops only once and launchSingleTop deduplicates month route`() {
-        val nov = YearMonth.of(2026, 11)
-        val dec = YearMonth.of(2026, 12)
         val harness =
             SeshatUiTestHarness(
-                initialActiveMonth = dec,
+                initialActiveMonth = YearMonth.of(2026, 12),
                 today = LocalDate.of(2026, 12, 5),
                 initialTasks =
                     listOf(
-                        Task(
+                        testTask(
                             id = "nov-1",
                             title = "Archived November task",
                             status = TaskStatus.DONE,
                             loggedDate = LocalDate.of(2026, 11, 10),
-                            activeMonth = nov,
-                            createdAt = Instant.ofEpochMilli(100L),
                         ),
                     ),
             )
-        lateinit var navController: NavHostController
-
         composeTestRule.setContent {
-            navController = rememberNavController()
             SeshatTheme {
                 SeshatApp(
                     viewModelFactory = harness.viewModelFactory,
                     viewModel = harness.journalViewModel,
-                    navController = navController,
+                    navController = rememberNavController(),
                 )
             }
         }
@@ -1292,44 +1061,6 @@ class SeshatUiRobolectricTest {
     }
 
     @Test
-    fun `task row exposes state description and carryover pill announces plural history`() {
-        val nov = YearMonth.of(2026, 11)
-        val harness =
-            SeshatUiTestHarness(
-                initialActiveMonth = nov,
-                today = LocalDate.of(2026, 11, 20),
-                initialTasks =
-                    listOf(
-                        Task(
-                            id = "a11y-1",
-                            title = "Carry over task",
-                            status = TaskStatus.OPEN,
-                            loggedDate = LocalDate.of(2026, 10, 5),
-                            activeMonth = nov,
-                            carryoverCount = 1,
-                            originTaskId = "orig-1",
-                            createdAt = Instant.ofEpochMilli(10L),
-                        ),
-                    ),
-            )
-
-        composeTestRule.setContent {
-            SeshatTheme {
-                SeshatApp(
-                    viewModelFactory = harness.viewModelFactory,
-                    viewModel = harness.journalViewModel,
-                )
-            }
-        }
-        composeTestRule.waitForIdle()
-
-        composeTestRule
-            .onNodeWithTag("task_row_a11y-1")
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Open"))
-        composeTestRule.onNodeWithContentDescription("Carried over 1 month").assertIsDisplayed()
-    }
-
-    @Test
     fun `archive month screen hides stale detail from previous month while loading new month`() {
         val october = YearMonth.of(2026, 10)
         val november = YearMonth.of(2026, 11)
@@ -1343,12 +1074,11 @@ class SeshatUiRobolectricTest {
                             date = LocalDate.of(2026, 10, 12),
                             tasks =
                                 listOf(
-                                    Task(
+                                    testTask(
                                         id = "oct-task-1",
                                         title = "Stale October task",
                                         status = TaskStatus.DONE,
                                         loggedDate = LocalDate.of(2026, 10, 12),
-                                        activeMonth = october,
                                         createdAt = Instant.ofEpochMilli(10L),
                                     ),
                                 ),

@@ -7,10 +7,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -19,11 +16,11 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import net.neoturbine.seshat.domain.model.UserAccount
-import net.neoturbine.seshat.domain.port.AuthSessionRepository
-import net.neoturbine.seshat.domain.port.ConnectivityRepository
 import net.neoturbine.seshat.domain.port.TaskRepository
 import net.neoturbine.seshat.presentation.settings.AccountDeletionError
 import net.neoturbine.seshat.presentation.settings.AccountDeletionUiState
+import net.neoturbine.seshat.testutil.FakeAuthSessionRepository
+import net.neoturbine.seshat.testutil.FakeConnectivityRepository
 import net.neoturbine.seshat.testutil.FakeTaskRepository
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -376,23 +373,12 @@ class AuthSessionCoordinatorTest {
         onClearFirestorePersistence: suspend () -> Unit = {},
         dispatcher: CoroutineDispatcher = StandardTestDispatcher(),
     ): AuthSessionCoordinator {
-        val authRepo =
-            object : AuthSessionRepository {
-                override fun observeSignedInAccount(): Flow<UserAccount?> = authFlow.onStart { onObserve() }
-
-                override fun currentAccount(): UserAccount? = authFlow.value
-            }
-        val connectivityRepo =
-            object : ConnectivityRepository {
-                override fun observeIsOffline(): Flow<Boolean> = flowOf(false)
-
-                override fun isCurrentlyOffline(): Boolean = false
-            }
+        val authRepo = FakeAuthSessionRepository(accountFlow = authFlow, onObserve = onObserve)
         return AuthSessionCoordinator(
             appContext = appContext,
             authSessionRepository = authRepo,
             authController = authController,
-            connectivityRepository = connectivityRepo,
+            connectivityRepository = FakeConnectivityRepository(),
             taskRepositoryForUser = { FakeTaskRepository(YearMonth.of(2026, 11)) },
             createAuthSessionCleanup = { onCleanupStateChanged ->
                 AuthSessionCleanup(

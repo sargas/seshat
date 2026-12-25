@@ -7,16 +7,12 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import net.neoturbine.seshat.domain.model.DisplayPreferences
 import net.neoturbine.seshat.domain.model.RolloverDraft
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.ThemePreference
 import net.neoturbine.seshat.domain.model.UserAccount
-import net.neoturbine.seshat.domain.port.AuthSessionRepository
-import net.neoturbine.seshat.domain.port.ConnectivityRepository
-import net.neoturbine.seshat.domain.port.JournalPreferencesRepository
 import net.neoturbine.seshat.domain.usecase.BuildArchiveUseCase
 import net.neoturbine.seshat.domain.usecase.BuildMonthFeedUseCase
 import net.neoturbine.seshat.domain.usecase.BuildRolloverQueueUseCase
@@ -71,49 +67,23 @@ class SeshatUiTestHarness(
     val store: MutableStateFlow<Map<String, Task>> get() = taskRepository.store
     val activeMonth: MutableStateFlow<YearMonth> get() = taskRepository.activeMonth
     val lastDailyReflectionDate: MutableStateFlow<LocalDate?> get() = taskRepository.lastDailyReflectionDate
-    val displayPrefs =
-        MutableStateFlow(
+    val preferencesRepository =
+        FakeJournalPreferencesRepository(
             DisplayPreferences(
                 themePreference = initialTheme,
                 dynamicColor = initialDynamicColor,
             ),
         )
-    val isOffline = MutableStateFlow(false)
-    val signedInAccount =
-        MutableStateFlow<UserAccount?>(
-            if (initialSignedIn) defaultAccount else null,
-        )
+    val authSessionRepository =
+        FakeAuthSessionRepository(if (initialSignedIn) defaultAccount else null)
+    val connectivityRepository = FakeConnectivityRepository(initialOffline = false)
+    val displayPrefs: MutableStateFlow<DisplayPreferences> get() = preferencesRepository.displayPreferences
+    val isOffline: MutableStateFlow<Boolean> get() = connectivityRepository.isOffline
+    val signedInAccount: MutableStateFlow<UserAccount?> get() = authSessionRepository.accountFlow
     val authErrorMessage = MutableStateFlow<String?>(null)
 
     private var nextTaskNumber = 1
     private var nextCarryoverNumber = 1
-
-    val preferencesRepository: JournalPreferencesRepository =
-        object : JournalPreferencesRepository {
-            override fun observeDisplayPreferences(): Flow<DisplayPreferences> = displayPrefs
-
-            override suspend fun setThemePreference(preference: ThemePreference) {
-                displayPrefs.value = displayPrefs.value.copy(themePreference = preference)
-            }
-
-            override suspend fun setDynamicColor(enabled: Boolean) {
-                displayPrefs.value = displayPrefs.value.copy(dynamicColor = enabled)
-            }
-        }
-
-    val authSessionRepository: AuthSessionRepository =
-        object : AuthSessionRepository {
-            override fun observeSignedInAccount(): Flow<UserAccount?> = signedInAccount
-
-            override fun currentAccount(): UserAccount? = signedInAccount.value
-        }
-
-    val connectivityRepository: ConnectivityRepository =
-        object : ConnectivityRepository {
-            override fun observeIsOffline(): Flow<Boolean> = isOffline
-
-            override fun isCurrentlyOffline(): Boolean = isOffline.value
-        }
 
     var journalSavedStateHandle: SavedStateHandle = initialSavedStateHandle
         private set

@@ -1,7 +1,7 @@
 package net.neoturbine.seshat.domain.usecase
 
-import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
+import net.neoturbine.seshat.testutil.testTask
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import java.time.Instant
@@ -22,12 +22,42 @@ class BuildArchiveUseCaseTest {
                 activeMonth = activeMonth,
                 closedTasks =
                     listOf(
-                        task("oct-done", oct, TaskStatus.DONE),
-                        task("oct-cross", oct, TaskStatus.CROSSED_OUT),
-                        task("dec-done-1", dec, TaskStatus.DONE),
-                        task("dec-done-2", dec, TaskStatus.DONE),
-                        task("dec-mig", dec, TaskStatus.MIGRATED),
-                        task("jan-active", activeMonth, TaskStatus.OPEN),
+                        testTask(
+                            id = "oct-done",
+                            activeMonth = oct,
+                            loggedDate = oct.atDay(1),
+                            status = TaskStatus.DONE,
+                        ),
+                        testTask(
+                            id = "oct-cross",
+                            activeMonth = oct,
+                            loggedDate = oct.atDay(1),
+                            status = TaskStatus.CROSSED_OUT,
+                        ),
+                        testTask(
+                            id = "dec-done-1",
+                            activeMonth = dec,
+                            loggedDate = dec.atDay(1),
+                            status = TaskStatus.DONE,
+                        ),
+                        testTask(
+                            id = "dec-done-2",
+                            activeMonth = dec,
+                            loggedDate = dec.atDay(1),
+                            status = TaskStatus.DONE,
+                        ),
+                        testTask(
+                            id = "dec-mig",
+                            activeMonth = dec,
+                            loggedDate = dec.atDay(1),
+                            status = TaskStatus.MIGRATED,
+                        ),
+                        testTask(
+                            id = "jan-active",
+                            activeMonth = activeMonth,
+                            loggedDate = activeMonth.atDay(1),
+                            status = TaskStatus.OPEN,
+                        ),
                     ),
             )
 
@@ -38,36 +68,36 @@ class BuildArchiveUseCaseTest {
     fun `builds read-only archived month detail preserving migrated items and omitting empty dates`() {
         val nov = YearMonth.of(2026, 11)
         val spreadMigrated =
-            task(
+            testTask(
                 id = "spread-mig",
-                month = nov,
+                activeMonth = nov,
                 status = TaskStatus.MIGRATED,
                 loggedDate = LocalDate.of(2026, 10, 4),
                 carryoverCount = 1,
             )
         val day5Done =
-            task(
+            testTask(
                 id = "day5-done",
-                month = nov,
+                activeMonth = nov,
                 status = TaskStatus.DONE,
                 loggedDate = LocalDate.of(2026, 11, 5),
-                createdEpoch = 100L,
+                createdAt = Instant.ofEpochMilli(100L),
             )
         val day5Migrated =
-            task(
+            testTask(
                 id = "day5-mig",
-                month = nov,
+                activeMonth = nov,
                 status = TaskStatus.MIGRATED,
                 loggedDate = LocalDate.of(2026, 11, 5),
-                createdEpoch = 200L,
+                createdAt = Instant.ofEpochMilli(200L),
             )
         val day20Crossed =
-            task(
+            testTask(
                 id = "day20-cross",
-                month = nov,
+                activeMonth = nov,
                 status = TaskStatus.CROSSED_OUT,
                 loggedDate = LocalDate.of(2026, 11, 20),
-                createdEpoch = 300L,
+                createdAt = Instant.ofEpochMilli(300L),
             )
 
         val detail =
@@ -81,31 +111,7 @@ class BuildArchiveUseCaseTest {
             listOf(LocalDate.of(2026, 11, 5), LocalDate.of(2026, 11, 20)),
             detail.dailyLogs.map { it.date },
         )
-        assertEquals(
-            listOf("day5-done", "day5-mig"),
-            detail.dailyLogs[0].tasks.map { it.id },
-        )
-        assertEquals(
-            listOf("day20-cross"),
-            detail.dailyLogs[1].tasks.map { it.id },
-        )
+        assertEquals(listOf("day5-done", "day5-mig"), detail.dailyLogs[0].tasks.map { it.id })
+        assertEquals(listOf("day20-cross"), detail.dailyLogs[1].tasks.map { it.id })
     }
-
-    private fun task(
-        id: String,
-        month: YearMonth,
-        status: TaskStatus,
-        loggedDate: LocalDate = month.atDay(1),
-        carryoverCount: Int = 0,
-        createdEpoch: Long = 100L,
-    ) = Task(
-        id = id,
-        title = "Title $id",
-        status = status,
-        loggedDate = loggedDate,
-        activeMonth = month,
-        carryoverCount = carryoverCount,
-        originTaskId = if (carryoverCount > 0) "origin-$id" else null,
-        createdAt = Instant.ofEpochMilli(createdEpoch),
-    )
 }

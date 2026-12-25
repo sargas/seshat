@@ -1,7 +1,6 @@
 package net.neoturbine.seshat.data.remote
 
 import android.content.Context
-import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.runBlocking
@@ -12,12 +11,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
+import org.mockito.Mockito.mock
+import org.mockito.Mockito.`when`
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
 class CrashlyticsDiagnosticReporterTest {
     private data class RecordedEvent(
         val logMessage: String,
@@ -126,7 +122,8 @@ class CrashlyticsDiagnosticReporterTest {
 
     @Test
     fun `context backed reporter safely no ops when firebase app is uninitialized`() {
-        val reporter = CrashlyticsDiagnosticReporter(ApplicationProvider.getApplicationContext<Context>())
+        val context = mock(Context::class.java).also { `when`(it.applicationContext).thenReturn(it) }
+        val reporter = CrashlyticsDiagnosticReporter(context)
 
         reporter.recordNonFatal(
             category = "widget_refresh",

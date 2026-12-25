@@ -1,57 +1,42 @@
 package net.neoturbine.seshat.presentation.settings
 
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
-import net.neoturbine.seshat.domain.model.DisplayPreferences
 import net.neoturbine.seshat.domain.model.ThemePreference
 import net.neoturbine.seshat.domain.model.UserAccount
-import net.neoturbine.seshat.domain.port.AuthSessionRepository
-import net.neoturbine.seshat.domain.port.ConnectivityRepository
-import net.neoturbine.seshat.domain.port.JournalPreferencesRepository
-import org.junit.After
+import net.neoturbine.seshat.testutil.FakeAuthSessionRepository
+import net.neoturbine.seshat.testutil.FakeConnectivityRepository
+import net.neoturbine.seshat.testutil.FakeJournalPreferencesRepository
+import net.neoturbine.seshat.testutil.MainDispatcherRule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
-import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import java.io.IOException
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class SettingsViewModelTest {
-    private val testDispatcher = StandardTestDispatcher()
+    @get:Rule
+    val mainDispatcherRule = MainDispatcherRule()
 
-    @Before
-    fun setUp() {
-        Dispatchers.setMain(testDispatcher)
-    }
-
-    @After
-    fun tearDown() {
-        Dispatchers.resetMain()
-    }
+    private val sampleAccount =
+        UserAccount(
+            uid = "uid-123",
+            displayName = "Example User",
+            email = "example@example.com",
+        )
 
     @Test
     fun `observes display preferences account sync state and updates theme and dynamic color`() =
         runTest {
-            val prefs = FakeSettingsPrefsRepo()
-            val sampleAccount =
-                UserAccount(
-                    uid = "uid-123",
-                    displayName = "Example User",
-                    email = "example@example.com",
-                )
-            val authRepo = FakeAuthSessionRepo(sampleAccount)
-            val connectivityRepo = FakeConnectivityRepo(initialOffline = false)
+            val prefs = FakeJournalPreferencesRepository()
+            val authRepo = FakeAuthSessionRepository(sampleAccount)
+            val connectivityRepo = FakeConnectivityRepository()
 
             val viewModel =
                 SettingsViewModel(
@@ -92,21 +77,12 @@ class SettingsViewModelTest {
     @Test
     fun `tracks account sign-out cleanly`() =
         runTest {
-            val prefs = FakeSettingsPrefsRepo()
-            val sampleAccount =
-                UserAccount(
-                    uid = "uid-123",
-                    displayName = "Example User",
-                    email = "example@example.com",
-                )
-            val authRepo = FakeAuthSessionRepo(sampleAccount)
-            val connectivityRepo = FakeConnectivityRepo(initialOffline = false)
-
+            val authRepo = FakeAuthSessionRepository(sampleAccount)
             val viewModel =
                 SettingsViewModel(
-                    preferencesRepository = prefs,
+                    preferencesRepository = FakeJournalPreferencesRepository(),
                     authSessionRepository = authRepo,
-                    connectivityRepository = connectivityRepo,
+                    connectivityRepository = FakeConnectivityRepository(),
                 )
 
             backgroundScope.launch { viewModel.uiState.collect {} }
@@ -120,71 +96,26 @@ class SettingsViewModelTest {
 
     @Test
     fun `propagates preference write IO exceptions loudly`() {
-        val prefs = FakeSettingsPrefsRepo().apply { failWrites = true }
+        val prefs = FakeJournalPreferencesRepository().apply { failWrites = true }
         val viewModel =
             SettingsViewModel(
                 preferencesRepository = prefs,
-                authSessionRepository = FakeAuthSessionRepo(null),
-                connectivityRepository = FakeConnectivityRepo(initialOffline = false),
+                authSessionRepository = FakeAuthSessionRepository(),
+                connectivityRepository = FakeConnectivityRepository(),
             )
 
         assertThrows(IOException::class.java) {
-            runTest(testDispatcher) {
+            runTest(mainDispatcherRule.testDispatcher) {
                 viewModel.onIntent(SettingsIntent.SelectThemePreference(ThemePreference.DARK))
                 advanceUntilIdle()
             }
         }
 
         assertThrows(IOException::class.java) {
-            runTest(testDispatcher) {
+            runTest(mainDispatcherRule.testDispatcher) {
                 viewModel.onIntent(SettingsIntent.SetDynamicColor(true))
                 advanceUntilIdle()
             }
-        }
-    }
-
-    private class FakeSettingsPrefsRepo : JournalPreferencesRepository {
-        private val displayFlow = MutableStateFlow(DisplayPreferences())
-        var failWrites: Boolean = false
-
-        override fun observeDisplayPreferences(): Flow<DisplayPreferences> = displayFlow
-
-        override suspend fun setThemePreference(preference: ThemePreference) {
-            if (failWrites) throw IOException("Simulated preference write error")
-            displayFlow.value = displayFlow.value.copy(themePreference = preference)
-        }
-
-        override suspend fun setDynamicColor(enabled: Boolean) {
-            if (failWrites) throw IOException("Simulated preference write error")
-            displayFlow.value = displayFlow.value.copy(dynamicColor = enabled)
-        }
-    }
-
-    private class FakeAuthSessionRepo(
-        initial: UserAccount?,
-    ) : AuthSessionRepository {
-        private val accountFlow = MutableStateFlow(initial)
-
-        override fun observeSignedInAccount(): Flow<UserAccount?> = accountFlow
-
-        override fun currentAccount(): UserAccount? = accountFlow.value
-
-        fun setAccount(account: UserAccount?) {
-            accountFlow.value = account
-        }
-    }
-
-    private class FakeConnectivityRepo(
-        initialOffline: Boolean,
-    ) : ConnectivityRepository {
-        private val offlineFlow = MutableStateFlow(initialOffline)
-
-        override fun observeIsOffline(): Flow<Boolean> = offlineFlow
-
-        override fun isCurrentlyOffline(): Boolean = offlineFlow.value
-
-        fun setOffline(offline: Boolean) {
-            offlineFlow.value = offline
         }
     }
 }

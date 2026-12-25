@@ -37,7 +37,6 @@ import net.neoturbine.seshat.domain.model.DailyLogSection
 import net.neoturbine.seshat.domain.model.DisplayPreferences
 import net.neoturbine.seshat.domain.model.MonthFeed
 import net.neoturbine.seshat.domain.model.ReflectionStatus
-import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.model.ThemePreference
 import net.neoturbine.seshat.domain.model.UserAccount
@@ -67,6 +66,7 @@ import net.neoturbine.seshat.presentation.screens.MonthlyReflectionScreen
 import net.neoturbine.seshat.presentation.screens.SettingsScreen
 import net.neoturbine.seshat.presentation.settings.SettingsUiState
 import net.neoturbine.seshat.testutil.SeshatUiTestHarness
+import net.neoturbine.seshat.testutil.testTask
 import net.neoturbine.seshat.ui.theme.SeshatTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -103,7 +103,7 @@ class SeshatAccessibilityRobolectricTest {
         status: TaskStatus = TaskStatus.OPEN,
         targetDate: LocalDate? = null,
         carryoverCount: Int = 0,
-    ) = Task(
+    ) = testTask(
         id = id,
         title = title,
         status = status,
@@ -111,7 +111,6 @@ class SeshatAccessibilityRobolectricTest {
         activeMonth = sampleMonth,
         targetDate = targetDate,
         carryoverCount = carryoverCount,
-        originTaskId = if (carryoverCount > 0) "origin-$id" else null,
         createdAt = Instant.parse("2026-11-18T12:00:00Z"),
     )
 

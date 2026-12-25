@@ -17,7 +17,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.onStart
 import net.neoturbine.seshat.app.AccountDeletionOutcome
 import net.neoturbine.seshat.app.FirestoreInstanceManager
 import net.neoturbine.seshat.app.GoogleCredentialAuthController
@@ -29,17 +28,17 @@ import net.neoturbine.seshat.domain.model.AppLaunchRequest
 import net.neoturbine.seshat.domain.model.AppLaunchTarget
 import net.neoturbine.seshat.domain.model.DisplayPreferences
 import net.neoturbine.seshat.domain.model.Task
-import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.model.ThemePreference
 import net.neoturbine.seshat.domain.model.UserAccount
-import net.neoturbine.seshat.domain.port.AuthSessionRepository
-import net.neoturbine.seshat.domain.port.ConnectivityRepository
-import net.neoturbine.seshat.domain.port.JournalPreferencesRepository
 import net.neoturbine.seshat.domain.port.TaskRepository
+import net.neoturbine.seshat.testutil.FakeAuthSessionRepository
 import net.neoturbine.seshat.testutil.FakeClockProvider
+import net.neoturbine.seshat.testutil.FakeConnectivityRepository
+import net.neoturbine.seshat.testutil.FakeJournalPreferencesRepository
 import net.neoturbine.seshat.testutil.FakeQuickCaptureDraftRepository
 import net.neoturbine.seshat.testutil.FakeRolloverDraftRepository
 import net.neoturbine.seshat.testutil.FakeTaskRepository
+import net.neoturbine.seshat.testutil.testTask
 import net.neoturbine.seshat.ui.theme.SeshatTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -51,7 +50,6 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -373,56 +371,18 @@ class MainActivityRobolectricTest {
     @Test
     fun `MainActivity persists launch request counter across recreation so warm reflection taps get fresh ids`() {
         val app = ApplicationProvider.getApplicationContext<SeshatApplication>()
-        val nov = YearMonth.of(2026, 11)
         val alice = UserAccount(uid = "alice_uid_123", displayName = "Example User", email = "example@example.com")
         val authFlow = MutableStateFlow<UserAccount?>(alice)
         val originalContainer = app.container
         app.container =
-            SeshatContainer(
-                context = app,
-                overrides =
-                    SeshatContainerOverrides(
-                        clockProvider = FakeClockProvider(today = LocalDate.of(2026, 11, 15)),
-                        authController = fakeAuthController(),
-                        preferencesRepository =
-                            object : JournalPreferencesRepository {
-                                override fun observeDisplayPreferences(): Flow<DisplayPreferences> =
-                                    flowOf(DisplayPreferences(themePreference = ThemePreference.LIGHT))
-
-                                override suspend fun setThemePreference(preference: ThemePreference) = Unit
-
-                                override suspend fun setDynamicColor(enabled: Boolean) = Unit
-                            },
-                        authSessionRepository =
-                            object : AuthSessionRepository {
-                                override fun observeSignedInAccount(): Flow<UserAccount?> = authFlow
-
-                                override fun currentAccount(): UserAccount? = authFlow.value
-                            },
-                        connectivityRepository =
-                            object : ConnectivityRepository {
-                                override fun observeIsOffline(): Flow<Boolean> = flowOf(false)
-
-                                override fun isCurrentlyOffline(): Boolean = false
-                            },
-                        taskRepositoryFactory = {
-                            FakeTaskRepository(
-                                initialMonth = nov,
-                                initialTasks =
-                                    listOf(
-                                        Task(
-                                            id = "nov-1",
-                                            title = "Review notes",
-                                            status = TaskStatus.OPEN,
-                                            loggedDate = LocalDate.of(2026, 11, 10),
-                                            activeMonth = nov,
-                                            createdAt = Instant.ofEpochMilli(100L),
-                                        ),
-                                    ),
-                            )
-                        },
-                        rolloverDraftRepositoryFactory = { FakeRolloverDraftRepository() },
-                        quickCaptureDraftRepositoryFactory = { FakeQuickCaptureDraftRepository() },
+            createTestContainer(
+                app = app,
+                authController = fakeAuthController(),
+                prefsFlow = flowOf(DisplayPreferences(themePreference = ThemePreference.LIGHT)),
+                authFlow = authFlow,
+                initialTasks =
+                    listOf(
+                        testTask(id = "nov-1", title = "Review notes", loggedDate = LocalDate.of(2026, 11, 10)),
                     ),
             )
 
@@ -483,27 +443,13 @@ class MainActivityRobolectricTest {
                 SeshatContainerOverrides(
                     clockProvider = clockProvider,
                     authController = authController,
-                    preferencesRepository =
-                        object : JournalPreferencesRepository {
-                            override fun observeDisplayPreferences(): Flow<DisplayPreferences> = prefsFlow
-
-                            override suspend fun setThemePreference(preference: ThemePreference) = Unit
-
-                            override suspend fun setDynamicColor(enabled: Boolean) = Unit
-                        },
+                    preferencesRepository = FakeJournalPreferencesRepository(customFlow = prefsFlow),
                     authSessionRepository =
-                        object : AuthSessionRepository {
-                            override fun observeSignedInAccount(): Flow<UserAccount?> =
-                                authFlow.onStart { onObserveAuth() }
-
-                            override fun currentAccount(): UserAccount? = authFlow.value
-                        },
-                    connectivityRepository =
-                        object : ConnectivityRepository {
-                            override fun observeIsOffline(): Flow<Boolean> = flowOf(false)
-
-                            override fun isCurrentlyOffline(): Boolean = false
-                        },
+                        FakeAuthSessionRepository(
+                            accountFlow = authFlow,
+                            onObserve = onObserveAuth,
+                        ),
+                    connectivityRepository = FakeConnectivityRepository(),
                     taskRepositoryFactory = {
                         FakeTaskRepository(
                             initialMonth = YearMonth.of(2026, 11),
@@ -520,14 +466,7 @@ class MainActivityRobolectricTest {
         )
 
     private fun priorDayTask(): Task =
-        Task(
-            id = "nov-1",
-            title = "Prior day task",
-            status = TaskStatus.OPEN,
-            loggedDate = LocalDate.of(2026, 11, 12),
-            activeMonth = YearMonth.of(2026, 11),
-            createdAt = Instant.ofEpochMilli(100L),
-        )
+        testTask(id = "nov-1", title = "Prior day task", loggedDate = LocalDate.of(2026, 11, 12))
 
     private fun fakeAuthController(
         onAttemptAutoSignIn: suspend () -> Boolean = { false },

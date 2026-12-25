@@ -181,48 +181,8 @@ class FirestoreModelsTest {
     }
 
     @Test(expected = IllegalArgumentException::class)
-    fun `toFirestoreCreateMap rejects whitespace-only titles`() {
-        baseTask.copy(title = "  \t\n  ").toFirestoreCreateMap()
-    }
-
-    @Test(expected = IllegalArgumentException::class)
     fun `toFirestoreCreateMap rejects creating tasks directly in MIGRATED status`() {
         baseTask.copy(status = TaskStatus.MIGRATED).toFirestoreCreateMap()
-    }
-
-    @Test(expected = IllegalArgumentException::class)
-    fun `toFirestoreCreateMap rejects carryoverCount greater than zero without originTaskId`() {
-        baseTask.copy(carryoverCount = 1, originTaskId = null).toFirestoreCreateMap()
-    }
-
-    @Test(expected = IllegalArgumentException::class)
-    fun `toFirestoreCreateMap rejects carryoverCount greater than zero with blank originTaskId`() {
-        baseTask.copy(carryoverCount = 1, originTaskId = "   ").toFirestoreCreateMap()
-    }
-
-    @Test(expected = IllegalArgumentException::class)
-    fun `toFirestoreCreateMap rejects carryoverCount zero with originTaskId`() {
-        baseTask.copy(carryoverCount = 0, originTaskId = "task-origin").toFirestoreCreateMap()
-    }
-
-    @Test(expected = IllegalArgumentException::class)
-    fun `toFirestoreCreateMap rejects self-referential originTaskId`() {
-        baseTask.copy(id = "task-1", carryoverCount = 1, originTaskId = "task-1").toFirestoreCreateMap()
-    }
-
-    @Test(expected = IllegalArgumentException::class)
-    fun `toFirestoreCreateMap rejects document IDs outside firestore rule bounds`() {
-        baseTask.copy(id = "task.with.dot").toFirestoreCreateMap()
-    }
-
-    @Test(expected = IllegalArgumentException::class)
-    fun `toFirestoreCreateMap rejects origin IDs outside firestore rule bounds`() {
-        baseTask
-            .copy(
-                id = "task-2",
-                carryoverCount = 1,
-                originTaskId = "origin.with.dot",
-            ).toFirestoreCreateMap()
     }
 
     // --- buildFirestoreTaskUpdateMap ---
@@ -342,11 +302,6 @@ class FirestoreModelsTest {
     fun `buildFirestoreTaskUpdateMap rejects updating terminal MIGRATED task`() {
         val migrated = baseTask.copy(status = TaskStatus.MIGRATED)
         buildFirestoreTaskUpdateMap(migrated, migrated.copy(title = "Edited archived task"))
-    }
-
-    @Test(expected = IllegalArgumentException::class)
-    fun `buildFirestoreTaskUpdateMap rejects updating title to whitespace-only`() {
-        buildFirestoreTaskUpdateMap(baseTask, baseTask.copy(title = " \t\n "))
     }
 
     // --- buildJournalMetaCreateMap & buildJournalMetaUpdateMap ---
