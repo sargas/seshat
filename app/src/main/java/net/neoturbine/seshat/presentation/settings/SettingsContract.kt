@@ -5,11 +5,19 @@ import net.neoturbine.seshat.domain.model.DisplayPreferences
 import net.neoturbine.seshat.domain.model.ThemePreference
 import net.neoturbine.seshat.domain.model.UserAccount
 
+enum class JournalExportError {
+    OFFLINE,
+    WRITE_FAILED,
+    GENERIC,
+}
+
 @Immutable
 data class SettingsUiState(
     val displayPreferences: DisplayPreferences = DisplayPreferences(),
     val userAccount: UserAccount? = null,
     val isOffline: Boolean = false,
+    val isExporting: Boolean = false,
+    val exportError: JournalExportError? = null,
 )
 
 sealed interface SettingsIntent {
@@ -20,4 +28,24 @@ sealed interface SettingsIntent {
     data class SetDynamicColor(
         val enabled: Boolean,
     ) : SettingsIntent
+
+    data object RequestExportJournal : SettingsIntent
+
+    data class SavePendingExport(
+        val writeContent: suspend (String) -> Unit,
+    ) : SettingsIntent
+
+    data object CancelPendingExport : SettingsIntent
+
+    data object ReportExportWriteFailed : SettingsIntent
+
+    data object DismissExportError : SettingsIntent
+}
+
+sealed interface SettingsEffect {
+    data class PromptExportSave(
+        val suggestedFileName: String,
+    ) : SettingsEffect
+
+    data object ExportSucceeded : SettingsEffect
 }

@@ -1,0 +1,138 @@
+import { initializeApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
+import {
+  GoogleAuthProvider,
+  browserPopupRedirectResolver,
+  inMemoryPersistence,
+  initializeAuth,
+  signInWithPopup,
+} from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
+import {
+  collection,
+  doc,
+  documentId,
+  getDoc,
+  getDocs,
+  getFirestore,
+  limit,
+  orderBy,
+  query,
+  startAfter,
+} from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
+import {
+  buildExportFilename,
+  buildExportPayload,
+  normalizeJournalMeta,
+  normalizeTaskRecord,
+  serializeExportPayload,
+} from "./journal-export-format.js";
+
+export const FIRESTORE_DATABASE_ID = "(default)";
+
+const EXPORT_PAGE_SIZE = 500;
+const BLOB_REVOKE_DELAY_MS = 10_000;
+
+export async function initSeshatFirebase() {
+  const response = await fetch("/__/firebase/init.json", { cache: "no-store" });
+  if (!response.ok) {
+    throw new Error(`Firebase init failed (${response.status})`);
+  }
+  const config = await response.json();
+  const app = initializeApp(config);
+  const auth = initializeAuth(app, {
+    persistence: inMemoryPersistence,
+    popupRedirectResolver: browserPopupRedirectResolver,
+  });
+  const db = getFirestore(app, FIRESTORE_DATABASE_ID);
+  return { app, auth, db };
+}
+
+export function createGoogleAccountProvider() {
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: "select_account" });
+  return provider;
+}
+
+export async function signInWithGooglePopup(auth) {
+  return signInWithPopup(auth, createGoogleAccountProvider());
+}
+
+export function describeFirebaseError(error, fallbackMessage) {
+  const code = error && typeof error.code === "string" ? error.code : "";
+  switch (code) {
+    case "auth/popup-closed-by-user":
+    case "auth/cancelled-popup-request":
+      return null;
+    case "auth/popup-blocked":
+      return "Your browser blocked the Google sign-in popup. Please allow popups for this page and try again.";
+    case "auth/user-mismatch":
+      return "Please choose the same Google account you are currently signed into.";
+    case "auth/requires-recent-login":
+      return "For your security, please sign in again so Google can confirm your identity, then retry.";
+    case "auth/network-request-failed":
+    case "unavailable":
+    case "deadline-exceeded":
+      return "Network error while contacting Google. Check your internet connection and try again.";
+    case "permission-denied":
+      return "Permission denied while accessing your journal data. Please sign out, sign in again, and try again.";
+    default:
+      return fallbackMessage;
+  }
+}
+
+export async function fetchAllJournalExportData(db, uid, onStatus = () => {}) {
+  onStatus("Loading journal metadata…");
+  const metaRef = doc(db, "users", uid, "journal_meta", "state");
+  const metaSnap = await getDoc(metaRef);
+  const journalMeta = metaSnap.exists() ? normalizeJournalMeta(metaSnap.data()) : null;
+
+  onStatus("Loading journal tasks and archives…");
+  const tasksCol = collection(db, "users", uid, "tasks");
+  const tasks = [];
+  let lastDoc = null;
+
+  while (true) {
+    const pageQuery = lastDoc
+      ? query(tasksCol, orderBy(documentId()), startAfter(lastDoc), limit(EXPORT_PAGE_SIZE))
+      : query(tasksCol, orderBy(documentId()), limit(EXPORT_PAGE_SIZE));
+    const pageSnap = await getDocs(pageQuery);
+    if (pageSnap.empty) break;
+
+    pageSnap.forEach((docSnap) => {
+      tasks.push(normalizeTaskRecord(docSnap.id, docSnap.data()));
+    });
+
+    if (pageSnap.size < EXPORT_PAGE_SIZE) break;
+    lastDoc = pageSnap.docs[pageSnap.docs.length - 1];
+  }
+
+  return { journalMeta, tasks };
+}
+
+export function triggerJsonDownload(filename, jsonContent) {
+  const blob = new Blob([jsonContent], { type: "application/json;charset=utf-8" });
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = objectUrl;
+  link.download = filename;
+  link.rel = "noopener";
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(objectUrl), BLOB_REVOKE_DELAY_MS);
+}
+
+export async function fetchAndDownloadJournalExport(db, user, onStatus = () => {}) {
+  const { journalMeta, tasks } = await fetchAllJournalExportData(db, user.uid, onStatus);
+  onStatus("Preparing JSON file…");
+  const now = new Date();
+  const payload = buildExportPayload({
+    user,
+    journalMeta,
+    tasks,
+    exportedAt: now,
+  });
+  const filename = buildExportFilename(now);
+  const jsonContent = serializeExportPayload(payload);
+  triggerJsonDownload(filename, jsonContent);
+  return { filename };
+}

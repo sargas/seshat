@@ -10,6 +10,7 @@ import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.EventListener
+import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -591,6 +592,116 @@ class FirestoreTaskRepositoryTest {
         }
 
     @Test
+    fun `fetchJournalExportData paginates all server tasks and returns meta strictly from Source SERVER`() =
+        runTest {
+            val metaSnapshot = stubMetaSnapshot(activeYearMonth = "2026-12", lastDailyReflectionDate = "2026-12-24")
+            Mockito.`when`(metaDocument.get(Source.SERVER)).thenReturn(Tasks.forResult(metaSnapshot))
+
+            val orderedQuery = Mockito.mock(Query::class.java)
+            val firstPageQuery = Mockito.mock(Query::class.java)
+            val secondPageStartQuery = Mockito.mock(Query::class.java)
+            val secondPageQuery = Mockito.mock(Query::class.java)
+
+            val doc1 = Mockito.mock(DocumentSnapshot::class.java)
+            val doc2 = Mockito.mock(DocumentSnapshot::class.java)
+            val task1Dto =
+                taskDto(
+                    id = "task_1",
+                    title = "October migrated",
+                    status = TaskStatus.MIGRATED,
+                    loggedDate = "2026-10-12",
+                    activeMonth = "2026-10",
+                )
+            val task2Dto =
+                taskDto(
+                    id = "task_2",
+                    title = "December open",
+                    status = TaskStatus.OPEN,
+                    loggedDate = "2026-12-01",
+                    activeMonth = "2026-12",
+                )
+
+            val page1 = stubQuerySnapshot(task1Dto)
+            Mockito.`when`(page1.size()).thenReturn(1)
+            Mockito.`when`(page1.isEmpty).thenReturn(false)
+            Mockito.`when`(page1.documents).thenReturn(listOf(doc1))
+
+            val page2 = stubQuerySnapshot(task2Dto)
+            Mockito.`when`(page2.size()).thenReturn(1)
+            Mockito.`when`(page2.isEmpty).thenReturn(false)
+            Mockito.`when`(page2.documents).thenReturn(listOf(doc2))
+
+            val emptyPage = stubQuerySnapshot()
+            Mockito.`when`(emptyPage.size()).thenReturn(0)
+            Mockito.`when`(emptyPage.isEmpty).thenReturn(true)
+            Mockito.`when`(emptyPage.documents).thenReturn(emptyList())
+
+            val thirdPageStartQuery = Mockito.mock(Query::class.java)
+            val thirdPageQuery = Mockito.mock(Query::class.java)
+
+            Mockito.`when`(tasksCollection.orderBy(FieldPath.documentId())).thenReturn(orderedQuery)
+            Mockito.`when`(orderedQuery.limit(1L)).thenReturn(firstPageQuery)
+            Mockito.`when`(firstPageQuery.get(Source.SERVER)).thenReturn(Tasks.forResult(page1))
+            Mockito.`when`(orderedQuery.startAfter(doc1)).thenReturn(secondPageStartQuery)
+            Mockito.`when`(secondPageStartQuery.limit(1L)).thenReturn(secondPageQuery)
+            Mockito.`when`(secondPageQuery.get(Source.SERVER)).thenReturn(Tasks.forResult(page2))
+            Mockito.`when`(orderedQuery.startAfter(doc2)).thenReturn(thirdPageStartQuery)
+            Mockito.`when`(thirdPageStartQuery.limit(1L)).thenReturn(thirdPageQuery)
+            Mockito.`when`(thirdPageQuery.get(Source.SERVER)).thenReturn(Tasks.forResult(emptyPage))
+
+            val data =
+                repository(
+                    connectivityRepository = onlineConnectivity,
+                    exportPageSize = 1L,
+                ).fetchJournalExportData()
+
+            assertEquals(YearMonth.of(2026, 12), data.journalMeta?.activeYearMonth)
+            assertEquals(LocalDate.of(2026, 12, 24), data.journalMeta?.lastDailyReflectionDate)
+            assertEquals(listOf("task_1", "task_2"), data.tasks.map { it.id })
+            Mockito.verify(metaDocument).get(Source.SERVER)
+            Mockito.verify(firstPageQuery).get(Source.SERVER)
+            Mockito.verify(secondPageQuery).get(Source.SERVER)
+            Mockito.verify(thirdPageQuery).get(Source.SERVER)
+        }
+
+    @Test
+    fun `fetchJournalExportData returns null meta when absent rejects offline and times out cleanly`() =
+        runTest {
+            val offlineError = runCatching { repository().fetchJournalExportData() }.exceptionOrNull()
+            assertEquals(IllegalStateException::class.java, offlineError?.javaClass)
+
+            val missingMeta = stubMetaSnapshot(exists = false)
+            Mockito.`when`(metaDocument.get(Source.SERVER)).thenReturn(Tasks.forResult(missingMeta))
+            val orderedQuery = Mockito.mock(Query::class.java)
+            val pageQuery = Mockito.mock(Query::class.java)
+            val emptyPage = stubQuerySnapshot()
+            Mockito.`when`(emptyPage.size()).thenReturn(0)
+            Mockito.`when`(emptyPage.isEmpty).thenReturn(true)
+            Mockito.`when`(emptyPage.documents).thenReturn(emptyList())
+            Mockito.`when`(tasksCollection.orderBy(FieldPath.documentId())).thenReturn(orderedQuery)
+            Mockito.`when`(orderedQuery.limit(500L)).thenReturn(pageQuery)
+            Mockito.`when`(pageQuery.get(Source.SERVER)).thenReturn(Tasks.forResult(emptyPage))
+
+            val emptyData = repository(connectivityRepository = onlineConnectivity).fetchJournalExportData()
+            assertEquals(null, emptyData.journalMeta)
+            assertTrue(emptyData.tasks.isEmpty())
+
+            val hangingMeta = TaskCompletionSource<DocumentSnapshot>()
+            Mockito.`when`(metaDocument.get(Source.SERVER)).thenReturn(hangingMeta.task)
+            val timeoutError =
+                runCatching {
+                    repository(
+                        connectivityRepository = onlineConnectivity,
+                        exportStepTimeoutMillis = 1_000L,
+                    ).fetchJournalExportData()
+                }.exceptionOrNull()
+            assertTrue(
+                "Expected TimeoutCancellationException when server export hangs, got: $timeoutError",
+                timeoutError is TimeoutCancellationException,
+            )
+        }
+
+    @Test
     fun `createTask reports diagnostic error exactly once on synchronous fatal online FirebaseException`() =
         runTest {
             val fatalErrors = mutableListOf<Throwable>()
@@ -898,6 +1009,8 @@ class FirestoreTaskRepositoryTest {
         connectivityRepository: ConnectivityRepository = offlineConnectivity,
         onFatalWriteError: (Throwable) -> Unit = {},
         deleteUserDataStepTimeoutMillis: Long = 30_000L,
+        exportStepTimeoutMillis: Long = 30_000L,
+        exportPageSize: Long = 500L,
         diagnosticReporter: DiagnosticReporter = DiagnosticReporter.NoOp,
     ): FirestoreTaskRepository =
         FirestoreTaskRepository(
@@ -908,6 +1021,8 @@ class FirestoreTaskRepositoryTest {
             auth = auth,
             onFatalWriteError = onFatalWriteError,
             deleteUserDataStepTimeoutMillis = deleteUserDataStepTimeoutMillis,
+            exportStepTimeoutMillis = exportStepTimeoutMillis,
+            exportPageSize = exportPageSize,
             diagnosticReporter = diagnosticReporter,
         )
 

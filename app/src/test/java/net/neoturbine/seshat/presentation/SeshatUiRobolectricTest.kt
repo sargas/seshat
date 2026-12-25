@@ -933,24 +933,28 @@ class SeshatUiRobolectricTest {
 
         composeTestRule.onNodeWithTag("settings_list").performScrollToKey("section_about")
         composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_export_data_button").assertIsNotEnabled()
         composeTestRule.onNodeWithTag("settings_delete_account_button").assertIsNotEnabled()
         composeTestRule.onNodeWithTag("settings_delete_account_offline_note").assertIsDisplayed()
 
-        // Go online -> button enables and opens confirmation dialog
+        // Go online -> export and delete buttons enable; delete dialog offers Export data first
         isOffline = false
         composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_export_data_button").assertIsEnabled()
         composeTestRule.onNodeWithTag("settings_delete_account_button").assertIsEnabled().performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("settings_delete_account_dialog").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_delete_account_export_button").assertIsDisplayed().assertIsEnabled()
 
         composeTestRule.onNodeWithTag("settings_delete_account_confirm_button").performClick()
         composeTestRule.waitForIdle()
         assertTrue(deleteConfirmed)
 
-        // Show in-progress state -> sign-out and delete buttons disabled, progress indicator visible
+        // Show in-progress state -> export, sign-out and delete buttons disabled, progress indicator visible
         deletionState = AccountDeletionUiState(isDeleting = true)
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("settings_delete_account_progress", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_export_data_button").assertIsNotEnabled()
         composeTestRule.onNodeWithTag("settings_sign_out_button").assertIsNotEnabled()
 
         // Show error dialog and dismiss

@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.onStart
+import net.neoturbine.seshat.domain.model.JournalExportData
 import net.neoturbine.seshat.domain.model.JournalMeta
 import net.neoturbine.seshat.domain.model.ReflectionSnapshot
 import net.neoturbine.seshat.domain.model.RolloverCommitResult
@@ -38,6 +39,8 @@ class FakeTaskRepository(
     var failNextClosedMonthsStream: Boolean = false
     var failNextMonthDetailStream: Boolean = false
     var failNextDeleteAllUserData: Boolean = false
+    var failNextJournalExport: Boolean = false
+    var journalMetaExists: Boolean = true
     var failNextServerReflectionSnapshot: Boolean = false
     var nextRolloverCommitResult: RolloverCommitResult? = null
     var deleteAllUserDataCalls: Int = 0
@@ -268,6 +271,26 @@ class FakeTaskRepository(
             emitAll(store.map { map -> map.values.filter { it.activeMonth == yearMonth } })
         }.onStart { activeMonthDetailSubscriptions++ }
             .onCompletion { activeMonthDetailSubscriptions-- }
+
+    override suspend fun fetchJournalExportData(): JournalExportData {
+        if (failNextJournalExport) {
+            failNextJournalExport = false
+            throw IOException("Simulated journal export fetch error")
+        }
+        val meta =
+            if (journalMetaExists) {
+                JournalMeta(
+                    activeYearMonth = activeMonth.value,
+                    lastDailyReflectionDate = lastDailyReflectionDate.value,
+                )
+            } else {
+                null
+            }
+        return JournalExportData(
+            journalMeta = meta,
+            tasks = store.value.values.toList(),
+        )
+    }
 
     override suspend fun deleteAllUserData() {
         if (failNextDeleteAllUserData) {

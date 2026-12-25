@@ -955,26 +955,28 @@ class SeshatScreenshotFlowRobolectricTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("settings_account_sync_card").assertIsDisplayed()
         composeTestRule.onNodeWithTag("settings_sync_status_pill").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_export_data_button").assertIsDisplayed().assertIsEnabled()
         snap(
             section = sectionSettings,
             stepKey = "settings_account_sync_online",
             title = "Settings — Google Account & Sync (Online)",
             description =
                 "Account card showing signed-in Google identity, active cloud sync status pill, " +
-                    "per-device theme note, and Sign Out button.",
+                    "Export journal data, Sign out, and Delete account actions.",
         )
 
         // Flip device offline to capture Account & Sync offline pill state
         harness.isOffline.value = true
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("settings_sync_status_pill").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_export_data_button").assertIsNotEnabled()
         snap(
             section = sectionSettings,
             stepKey = "settings_account_sync_offline",
             title = "Settings — Google Account & Sync (Offline)",
             description =
-                "When disconnected, the status pill updates to 'Offline · edits will sync automatically' " +
-                    "with the cloud-off icon.",
+                "When disconnected, the status pill updates to offline and disables cloud export and " +
+                    "account deletion with a calm connectivity note.",
         )
 
         // Restore online status, capture About section, then Delete Account and Sign Out confirmation dialogs
@@ -1028,13 +1030,14 @@ class SeshatScreenshotFlowRobolectricTest {
         composeTestRule.onNodeWithTag("settings_delete_account_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("settings_delete_account_dialog").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_delete_account_export_button").assertIsEnabled()
         snap(
             section = sectionSettings,
             stepKey = "settings_delete_account_dialog",
             title = "Settings — Delete Account Confirmation Dialog",
             description =
                 "Confirmation dialog explaining permanent erasure of cloud tasks, archives, " +
-                    "metadata, and Firebase Auth identity after Google re-authentication.",
+                    "metadata, and Firebase Auth identity, with an inline 'Export data first' option.",
         )
         composeTestRule.onNodeWithTag("settings_delete_account_cancel_button").performClick()
         composeTestRule.waitForIdle()

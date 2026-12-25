@@ -45,6 +45,8 @@ fun AccountSyncCard(
     isOffline: Boolean,
     onSignOutClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onExportDataClick: () -> Unit = {},
+    isExportingData: Boolean = false,
     onDeleteAccountClick: () -> Unit = {},
     isDeletingAccount: Boolean = false,
 ) {
@@ -82,13 +84,20 @@ fun AccountSyncCard(
             if (userAccount != null) {
                 HorizontalDivider(color = colorScheme.outlineVariant, thickness = 1.dp)
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ExportDataButton(
+                        isOffline = isOffline,
+                        isExportingData = isExportingData,
+                        isDeletingAccount = isDeletingAccount,
+                        onClick = onExportDataClick,
+                    )
                     SignOutButton(
-                        enabled = !isDeletingAccount,
+                        enabled = !isDeletingAccount && !isExportingData,
                         onClick = onSignOutClick,
                     )
                     DeleteAccountButton(
                         isOffline = isOffline,
                         isDeletingAccount = isDeletingAccount,
+                        isExportingData = isExportingData,
                         onClick = onDeleteAccountClick,
                     )
                     if (isOffline) {
@@ -196,6 +205,56 @@ private fun SyncStatusPill(isOffline: Boolean) {
 }
 
 @Composable
+private fun ExportDataButton(
+    isOffline: Boolean,
+    isExportingData: Boolean,
+    isDeletingAccount: Boolean,
+    onClick: () -> Unit,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val enabled = !isOffline && !isExportingData && !isDeletingAccount
+    val contentColor = if (enabled || isExportingData) colorScheme.onSurface else colorScheme.onSurfaceVariant
+    OutlinedButton(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, colorScheme.outline),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .minimumInteractiveComponentSize()
+                .testTag("settings_export_data_button"),
+    ) {
+        if (isExportingData) {
+            CircularProgressIndicator(
+                strokeWidth = 2.dp,
+                color = colorScheme.primary,
+                modifier = Modifier.size(16.dp).testTag("settings_export_data_progress"),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = stringResource(R.string.settings_export_data_in_progress),
+                style = MaterialTheme.typography.labelLarge,
+                color = contentColor,
+            )
+        } else {
+            Icon(
+                imageVector = ImageVector.vectorResource(R.drawable.ic_download),
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = stringResource(R.string.settings_export_data_action),
+                style = MaterialTheme.typography.labelLarge,
+                color = contentColor,
+            )
+        }
+    }
+}
+
+@Composable
 private fun SignOutButton(
     enabled: Boolean,
     onClick: () -> Unit,
@@ -231,10 +290,11 @@ private fun SignOutButton(
 private fun DeleteAccountButton(
     isOffline: Boolean,
     isDeletingAccount: Boolean,
+    isExportingData: Boolean,
     onClick: () -> Unit,
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val enabled = !isOffline && !isDeletingAccount
+    val enabled = !isOffline && !isDeletingAccount && !isExportingData
     val contentColor = if (enabled || isDeletingAccount) colorScheme.error else colorScheme.onSurfaceVariant
     TextButton(
         onClick = onClick,

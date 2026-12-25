@@ -10,6 +10,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.google.firebase.firestore.FirebaseFirestore
 import net.neoturbine.seshat.MainActivity
 import net.neoturbine.seshat.R
+import net.neoturbine.seshat.data.export.JsonJournalExportSerializer
 import net.neoturbine.seshat.data.remote.CrashlyticsDiagnosticReporter
 import net.neoturbine.seshat.data.repository.AndroidConnectivityRepository
 import net.neoturbine.seshat.data.repository.DataStorePreferencesRepository
@@ -23,6 +24,7 @@ import net.neoturbine.seshat.domain.port.AuthSessionRepository
 import net.neoturbine.seshat.domain.port.ClockProvider
 import net.neoturbine.seshat.domain.port.ConnectivityRepository
 import net.neoturbine.seshat.domain.port.DiagnosticReporter
+import net.neoturbine.seshat.domain.port.JournalExportSerializer
 import net.neoturbine.seshat.domain.port.JournalPreferencesRepository
 import net.neoturbine.seshat.domain.port.OpenSourceLicensesRepository
 import net.neoturbine.seshat.domain.port.QuickCaptureDraftRepository
@@ -31,6 +33,7 @@ import net.neoturbine.seshat.domain.port.RolloverDraftRepository
 import net.neoturbine.seshat.domain.port.SystemClockProvider
 import net.neoturbine.seshat.domain.port.TaskRepository
 import net.neoturbine.seshat.domain.usecase.BuildArchiveUseCase
+import net.neoturbine.seshat.domain.usecase.BuildJournalExportUseCase
 import net.neoturbine.seshat.domain.usecase.BuildMonthFeedUseCase
 import net.neoturbine.seshat.domain.usecase.BuildRolloverQueueUseCase
 import net.neoturbine.seshat.domain.usecase.EvaluateReflectionStatusUseCase
@@ -125,6 +128,7 @@ class SeshatContainer internal constructor(
     val evaluateReflectionStatusUseCase: EvaluateReflectionStatusUseCase = EvaluateReflectionStatusUseCase()
     val buildRolloverQueueUseCase: BuildRolloverQueueUseCase = BuildRolloverQueueUseCase()
     val buildArchiveUseCase: BuildArchiveUseCase = BuildArchiveUseCase()
+    val journalExportSerializer: JournalExportSerializer = JsonJournalExportSerializer()
 
     private val widgetSurface: ReflectionWidgetSurface by lazy {
         overrides.widgetSurface
@@ -271,6 +275,16 @@ class SeshatContainer internal constructor(
             )
         }
 
+        val buildJournalExportUseCase: BuildJournalExportUseCase by lazy {
+            BuildJournalExportUseCase(
+                taskRepository = taskRepository,
+                authSessionRepository = authSessionRepository,
+                connectivityRepository = connectivityRepository,
+                clockProvider = clockProvider,
+                serializer = journalExportSerializer,
+            )
+        }
+
         val viewModelFactory: ViewModelProvider.Factory by lazy {
             viewModelFactory {
                 initializer {
@@ -315,6 +329,8 @@ class SeshatContainer internal constructor(
                         preferencesRepository = preferencesRepository,
                         authSessionRepository = authSessionRepository,
                         connectivityRepository = connectivityRepository,
+                        buildJournalExportUseCase = buildJournalExportUseCase,
+                        diagnosticReporter = diagnosticReporter,
                     )
                 }
                 initializer {

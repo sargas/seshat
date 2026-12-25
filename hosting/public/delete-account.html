@@ -41,6 +41,20 @@
           Signed in as: <strong id="signed-in-email"></strong>
         </div>
 
+        <div class="export-callout">
+          <p class="export-callout-title"><strong>Want a copy before deleting?</strong></p>
+          <p class="muted">
+            Download a JSON copy of your journal tasks, past-month archives, and sync metadata
+            before permanently erasing your account.
+          </p>
+          <div class="actions">
+            <button id="btn-export" type="button" class="btn-secondary">
+              Download journal data (JSON)
+            </button>
+          </div>
+          <p id="export-success-note" class="export-success-note" role="status" aria-live="polite" hidden></p>
+        </div>
+
         <label class="confirm-row" for="confirm-checkbox">
           <input id="confirm-checkbox" type="checkbox">
           <span>
@@ -116,7 +130,7 @@
     </p>
 
     <footer>
-      &copy; 2026 Joseph Booker &middot; Seshat &middot; <a href="/privacy">Privacy Policy</a>
+      &copy; 2026 Joseph Booker &middot; Seshat &middot; <a href="/privacy">Privacy Policy</a> &middot; <a href="/export">Export Data</a>
     </footer>
   </main>
 

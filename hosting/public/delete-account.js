@@ -1,12 +1,6 @@
-import { initializeApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js";
 import {
-  GoogleAuthProvider,
-  browserPopupRedirectResolver,
   deleteUser,
-  inMemoryPersistence,
-  initializeAuth,
   reauthenticateWithPopup,
-  signInWithPopup,
   signOut,
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 import {
@@ -14,15 +8,24 @@ import {
   deleteDoc,
   doc,
   getDocs,
-  getFirestore,
   limit,
   query,
   writeBatch,
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
+import {
+  createGoogleAccountProvider,
+  describeFirebaseError,
+  fetchAndDownloadJournalExport,
+  initSeshatFirebase,
+  signInWithGooglePopup,
+} from "./firebase-web.js";
 
-const FIRESTORE_DATABASE_ID = "(default)";
 const DELETE_BATCH_SIZE = 450;
 const RECENT_LOGIN_MAX_AGE_MS = 4 * 60 * 1000;
+const FALLBACK_DELETE_ERROR =
+  "Could not complete this request. Please try again, or email joe@neoturbine.net for manual deletion.";
+const FALLBACK_EXPORT_ERROR =
+  "Could not export your journal data. Please try again, or visit /export before deleting your account.";
 
 const elLoading = document.getElementById("state-loading");
 const elSignedOut = document.getElementById("state-signed-out");
@@ -30,6 +33,8 @@ const elSignedIn = document.getElementById("state-signed-in");
 const elSignedInEmail = document.getElementById("signed-in-email");
 const elConfirmCheckbox = document.getElementById("confirm-checkbox");
 const elSignInButton = document.getElementById("btn-sign-in");
+const elExportButton = document.getElementById("btn-export");
+const elExportSuccessNote = document.getElementById("export-success-note");
 const elDeleteButton = document.getElementById("btn-delete");
 const elCancelButton = document.getElementById("btn-cancel");
 const elStatusBanner = document.getElementById("status-banner");
@@ -60,6 +65,11 @@ function clearError() {
   elErrorBanner.hidden = true;
 }
 
+function clearExportSuccessNote() {
+  elExportSuccessNote.textContent = "";
+  elExportSuccessNote.hidden = true;
+}
+
 function setSignedOutView() {
   elLoading.hidden = true;
   elSignedIn.hidden = true;
@@ -68,6 +78,7 @@ function setSignedOutView() {
   elConfirmCheckbox.checked = false;
   elDeleteButton.disabled = true;
   elSignInButton.disabled = false;
+  clearExportSuccessNote();
 }
 
 function setSignedInView(user) {
@@ -78,11 +89,14 @@ function setSignedInView(user) {
   elSignedInEmail.textContent = user.email || user.displayName || "Signed-in Google account";
   elConfirmCheckbox.checked = false;
   elConfirmCheckbox.disabled = false;
+  elExportButton.disabled = false;
   elDeleteButton.disabled = true;
   elCancelButton.disabled = false;
+  clearExportSuccessNote();
 }
 
-function setDeletingControlsDisabled(disabled) {
+function setSignedInControlsDisabled(disabled) {
+  elExportButton.disabled = disabled;
   elConfirmCheckbox.disabled = disabled;
   elDeleteButton.disabled = disabled || !elConfirmCheckbox.checked;
   elCancelButton.disabled = disabled;
@@ -94,29 +108,6 @@ function isRecentLogin(user) {
   const parsedMs = Date.parse(lastSignInTime);
   if (!Number.isFinite(parsedMs)) return false;
   return Date.now() - parsedMs < RECENT_LOGIN_MAX_AGE_MS;
-}
-
-function describeError(error) {
-  const code = error && typeof error.code === "string" ? error.code : "";
-  switch (code) {
-    case "auth/popup-closed-by-user":
-    case "auth/cancelled-popup-request":
-      return null;
-    case "auth/popup-blocked":
-      return "Your browser blocked the Google sign-in popup. Please allow popups for this page and try again.";
-    case "auth/user-mismatch":
-      return "Please choose the same Google account you are currently signed into.";
-    case "auth/requires-recent-login":
-      return "For your security, please sign in again so Google can confirm your identity, then retry deletion.";
-    case "auth/network-request-failed":
-    case "unavailable":
-    case "deadline-exceeded":
-      return "Network error while contacting Google. Check your internet connection and try again.";
-    case "permission-denied":
-      return "Permission denied while deleting your journal data. Please cancel, sign in again, and try again.";
-    default:
-      return "Could not complete this request. Please try again, or email joe@neoturbine.net for manual deletion.";
-  }
 }
 
 async function deleteAllFirestoreUserData(uid) {
@@ -152,15 +143,41 @@ async function handleSignIn() {
   elSignInButton.disabled = true;
 
   try {
-    const provider = new GoogleAuthProvider();
-    provider.setCustomParameters({ prompt: "select_account" });
-    const result = await signInWithPopup(auth, provider);
+    const result = await signInWithGooglePopup(auth);
     setSignedInView(result.user);
   } catch (error) {
-    const message = describeError(error);
+    const message = describeFirebaseError(error, FALLBACK_DELETE_ERROR);
     if (message) showError(message);
     elSignInButton.disabled = false;
   } finally {
+    isBusy = false;
+  }
+}
+
+async function handleExportBeforeDelete() {
+  if (isBusy || !auth || !db) return;
+  const user = auth.currentUser;
+  if (!user) {
+    setSignedOutView();
+    return;
+  }
+
+  isBusy = true;
+  clearError();
+  clearExportSuccessNote();
+  setSignedInControlsDisabled(true);
+
+  try {
+    const { filename } = await fetchAndDownloadJournalExport(db, user, showStatus);
+    clearStatus();
+    elExportSuccessNote.textContent = `Download started (${filename}). You can now safely proceed with deletion or sign out.`;
+    elExportSuccessNote.hidden = false;
+  } catch (error) {
+    clearStatus();
+    const message = describeFirebaseError(error, FALLBACK_EXPORT_ERROR);
+    if (message) showError(message);
+  } finally {
+    setSignedInControlsDisabled(false);
     isBusy = false;
   }
 }
@@ -188,14 +205,12 @@ async function handleDelete() {
 
   isBusy = true;
   clearError();
-  setDeletingControlsDisabled(true);
+  setSignedInControlsDisabled(true);
 
   try {
     if (!isRecentLogin(user)) {
       showStatus("Confirming your Google account…");
-      const provider = new GoogleAuthProvider();
-      provider.setCustomParameters({ prompt: "select_account" });
-      await reauthenticateWithPopup(user, provider);
+      await reauthenticateWithPopup(user, createGoogleAccountProvider());
     }
 
     await deleteAllFirestoreUserData(user.uid);
@@ -203,12 +218,13 @@ async function handleDelete() {
     await deleteUser(user);
 
     clearStatus();
+    clearExportSuccessNote();
     elSignedIn.hidden = true;
     elSignedOut.hidden = true;
     elSuccessBanner.hidden = false;
   } catch (error) {
     clearStatus();
-    const message = describeError(error);
+    const message = describeFirebaseError(error, FALLBACK_DELETE_ERROR);
     if (message) showError(message);
     if (error && error.code === "auth/requires-recent-login") {
       try {
@@ -218,7 +234,7 @@ async function handleDelete() {
       }
       setSignedOutView();
     } else {
-      setDeletingControlsDisabled(false);
+      setSignedInControlsDisabled(false);
     }
   } finally {
     isBusy = false;
@@ -227,17 +243,9 @@ async function handleDelete() {
 
 async function bootstrap() {
   try {
-    const response = await fetch("/__/firebase/init.json", { cache: "no-store" });
-    if (!response.ok) {
-      throw new Error(`Firebase init failed (${response.status})`);
-    }
-    const config = await response.json();
-    const app = initializeApp(config);
-    auth = initializeAuth(app, {
-      persistence: inMemoryPersistence,
-      popupRedirectResolver: browserPopupRedirectResolver,
-    });
-    db = getFirestore(app, FIRESTORE_DATABASE_ID);
+    const firebase = await initSeshatFirebase();
+    auth = firebase.auth;
+    db = firebase.db;
 
     elConfirmCheckbox.addEventListener("change", () => {
       if (!isBusy) {
@@ -245,6 +253,7 @@ async function bootstrap() {
       }
     });
     elSignInButton.addEventListener("click", handleSignIn);
+    elExportButton.addEventListener("click", handleExportBeforeDelete);
     elCancelButton.addEventListener("click", handleCancel);
     elDeleteButton.addEventListener("click", handleDelete);
 

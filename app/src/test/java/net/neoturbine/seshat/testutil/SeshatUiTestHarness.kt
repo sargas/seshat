@@ -8,12 +8,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import kotlinx.coroutines.flow.MutableStateFlow
+import net.neoturbine.seshat.data.export.JsonJournalExportSerializer
 import net.neoturbine.seshat.domain.model.DisplayPreferences
 import net.neoturbine.seshat.domain.model.RolloverDraft
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.ThemePreference
 import net.neoturbine.seshat.domain.model.UserAccount
 import net.neoturbine.seshat.domain.usecase.BuildArchiveUseCase
+import net.neoturbine.seshat.domain.usecase.BuildJournalExportUseCase
 import net.neoturbine.seshat.domain.usecase.BuildMonthFeedUseCase
 import net.neoturbine.seshat.domain.usecase.BuildRolloverQueueUseCase
 import net.neoturbine.seshat.domain.usecase.ExecuteMonthlyReflectionUseCase
@@ -159,6 +161,14 @@ class SeshatUiTestHarness(
                     preferencesRepository = preferencesRepository,
                     authSessionRepository = authSessionRepository,
                     connectivityRepository = connectivityRepository,
+                    buildJournalExportUseCase =
+                        BuildJournalExportUseCase(
+                            taskRepository = taskRepository,
+                            authSessionRepository = authSessionRepository,
+                            connectivityRepository = connectivityRepository,
+                            clockProvider = clock,
+                            serializer = JsonJournalExportSerializer(),
+                        ),
                 )
             }
             initializer {

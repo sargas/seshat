@@ -1,6 +1,11 @@
 package net.neoturbine.seshat.presentation
 
+import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.res.Resources
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
@@ -10,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalResources
 import androidx.lifecycle.Lifecycle
@@ -52,7 +58,10 @@ import net.neoturbine.seshat.presentation.screens.MonthlyReflectionScreen
 import net.neoturbine.seshat.presentation.screens.OpenSourceLicensesScreen
 import net.neoturbine.seshat.presentation.screens.SettingsScreen
 import net.neoturbine.seshat.presentation.settings.AccountManagementActions
+import net.neoturbine.seshat.presentation.settings.SettingsEffect
+import net.neoturbine.seshat.presentation.settings.SettingsIntent
 import net.neoturbine.seshat.presentation.settings.SettingsViewModel
+import java.io.IOException
 import java.time.YearMonth
 import java.util.Locale
 
@@ -183,6 +192,7 @@ internal fun SeshatNavigationGraph(
                 viewModelFactory = viewModelFactory,
                 accountManagement = accountManagement,
                 navigator = navigator,
+                snackbarController = snackbarController,
             )
         }
         composable<SeshatRoute.OpenSourceLicenses> { entry ->
@@ -288,9 +298,52 @@ private fun SettingsDestination(
     viewModelFactory: ViewModelProvider.Factory,
     accountManagement: AccountManagementActions,
     navigator: SeshatNavigator,
+    snackbarController: SeshatSnackbarController,
     settingsViewModel: SettingsViewModel = viewModel(viewModelStoreOwner = entry, factory = viewModelFactory),
 ) {
     val settingsState by settingsViewModel.uiState.collectAsStateWithLifecycle()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val appContext = LocalContext.current.applicationContext
+    val currentResources by rememberUpdatedState(LocalResources.current)
+    val createExportDocumentLauncher =
+        rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.CreateDocument(EXPORT_JSON_MIME_TYPE),
+        ) { uri ->
+            if (uri == null) {
+                settingsViewModel.onIntent(SettingsIntent.CancelPendingExport)
+            } else {
+                settingsViewModel.onIntent(
+                    SettingsIntent.SavePendingExport { content ->
+                        writeExportJsonToUri(appContext, uri, content)
+                    },
+                )
+            }
+        }
+
+    LaunchedEffect(settingsViewModel, lifecycleOwner, snackbarController) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            withContext(Dispatchers.Main.immediate) {
+                settingsViewModel.effects.collect { effect ->
+                    when (effect) {
+                        is SettingsEffect.PromptExportSave -> {
+                            try {
+                                createExportDocumentLauncher.launch(effect.suggestedFileName)
+                            } catch (_: ActivityNotFoundException) {
+                                settingsViewModel.onIntent(SettingsIntent.ReportExportWriteFailed)
+                            }
+                        }
+
+                        SettingsEffect.ExportSucceeded -> {
+                            snackbarController.showMessage(
+                                currentResources.getString(R.string.snackbar_journal_exported),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     SettingsScreen(
         uiState = settingsState,
         onIntent = settingsViewModel::onIntent,
@@ -299,6 +352,22 @@ private fun SettingsDestination(
         onOpenLicenses = { navigator.openDrillDown(SeshatRoute.OpenSourceLicenses) },
     )
 }
+
+private fun writeExportJsonToUri(
+    context: Context,
+    uri: Uri,
+    content: String,
+) {
+    val outputStream =
+        context.contentResolver.openOutputStream(uri, "wt")
+            ?: throw IOException("Unable to open output stream for journal export")
+    outputStream.use { stream ->
+        stream.write(content.toByteArray(Charsets.UTF_8))
+        stream.flush()
+    }
+}
+
+private const val EXPORT_JSON_MIME_TYPE = "application/json"
 
 @Composable
 private fun OpenSourceLicensesDestination(

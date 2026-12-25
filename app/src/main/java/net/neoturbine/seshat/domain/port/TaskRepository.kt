@@ -1,6 +1,7 @@
 package net.neoturbine.seshat.domain.port
 
 import kotlinx.coroutines.flow.Flow
+import net.neoturbine.seshat.domain.model.JournalExportData
 import net.neoturbine.seshat.domain.model.JournalMeta
 import net.neoturbine.seshat.domain.model.ReflectionSnapshot
 import net.neoturbine.seshat.domain.model.RolloverCommitResult
@@ -85,6 +86,12 @@ interface TaskRepository {
     fun observeClosedMonthsTasks(beforeMonth: YearMonth): Flow<List<Task>>
 
     fun observeAllTasksForMonth(yearMonth: YearMonth): Flow<List<Task>>
+
+    /**
+     * Fetches a server-confirmed snapshot of the user's cloud journal metadata and all tasks
+     * (active, archived, and migrated) for self-service data export. Requires online connectivity.
+     */
+    suspend fun fetchJournalExportData(): JournalExportData
 
     /**
      * Permanently deletes all cloud journal data (`journal_meta/state` and all tasks, including

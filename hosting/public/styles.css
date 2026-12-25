@@ -129,6 +129,24 @@ a { color: var(--accent); }
   margin: 0.75rem 0 1rem;
   font-size: 0.95rem;
 }
+.export-callout {
+  padding: 0.9rem 1rem;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  margin: 0 0 1.15rem;
+}
+.export-callout p {
+  margin: 0 0 0.65rem;
+}
+.export-callout-title {
+  font-size: 0.95rem;
+}
+.export-success-note {
+  margin: 0.75rem 0 0 !important;
+  color: var(--success);
+  font-size: 0.9rem;
+}
 .confirm-row {
   display: flex;
   align-items: flex-start;

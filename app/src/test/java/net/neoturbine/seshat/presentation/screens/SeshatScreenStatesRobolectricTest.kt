@@ -28,6 +28,8 @@ import net.neoturbine.seshat.presentation.rollover.RolloverTriageItem
 import net.neoturbine.seshat.presentation.settings.AccountDeletionError
 import net.neoturbine.seshat.presentation.settings.AccountDeletionUiState
 import net.neoturbine.seshat.presentation.settings.AccountManagementActions
+import net.neoturbine.seshat.presentation.settings.JournalExportError
+import net.neoturbine.seshat.presentation.settings.SettingsIntent
 import net.neoturbine.seshat.presentation.settings.SettingsUiState
 import net.neoturbine.seshat.ui.theme.SeshatTheme
 import org.junit.Assert.assertEquals
@@ -60,14 +62,37 @@ class SeshatScreenStatesRobolectricTest {
     fun `settings screen sign-out cancel dismisses without signing out and confirm invokes callback`() {
         var signOutCount = 0
         var deleteCount = 0
+        var exportRequestCount = 0
         var deletionError by mutableStateOf<AccountDeletionError?>(null)
+        var exportError by mutableStateOf<JournalExportError?>(null)
         var dismissErrorCount = 0
+        var dismissExportErrorCount = 0
 
         composeTestRule.setContent {
             SeshatTheme {
                 SettingsScreen(
-                    uiState = SettingsUiState(userAccount = sampleAccount, isOffline = false),
-                    onIntent = {},
+                    uiState =
+                        SettingsUiState(
+                            userAccount = sampleAccount,
+                            isOffline = false,
+                            exportError = exportError,
+                        ),
+                    onIntent = { intent ->
+                        when (intent) {
+                            SettingsIntent.RequestExportJournal -> {
+                                exportRequestCount++
+                            }
+
+                            SettingsIntent.DismissExportError -> {
+                                dismissExportErrorCount++
+                                exportError = null
+                            }
+
+                            else -> {
+                                Unit
+                            }
+                        }
+                    },
                     onNavigateBack = {},
                     accountManagement =
                         AccountManagementActions(
@@ -103,6 +128,16 @@ class SeshatScreenStatesRobolectricTest {
         composeTestRule.waitForIdle()
         assertEquals(1, signOutCount)
 
+        // Open delete-account dialog and tap Export data first -> dismisses dialog and requests export
+        composeTestRule.onNodeWithTag("settings_delete_account_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_delete_account_dialog").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_delete_account_export_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_delete_account_dialog").assertDoesNotExist()
+        assertEquals(1, exportRequestCount)
+        assertEquals(0, deleteCount)
+
         // Open delete-account dialog and cancel -> closes without calling onDeleteAccount
         composeTestRule.onNodeWithTag("settings_delete_account_button").performClick()
         composeTestRule.waitForIdle()
@@ -111,6 +146,27 @@ class SeshatScreenStatesRobolectricTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("settings_delete_account_dialog").assertDoesNotExist()
         assertEquals(0, deleteCount)
+
+        // Standalone Export button also requests export
+        composeTestRule.onNodeWithTag("settings_export_data_button").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(2, exportRequestCount)
+
+        // Export error dialogs render specific copy and dismiss cleanly
+        composeTestRule.runOnUiThread { exportError = JournalExportError.WRITE_FAILED }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_export_error_dialog").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Could not save the exported file", substring = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_export_error_dismiss_button").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(1, dismissExportErrorCount)
+
+        composeTestRule.runOnUiThread { exportError = JournalExportError.GENERIC }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("seshat-neoturbine.web.app/export", substring = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_export_error_dismiss_button").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(2, dismissExportErrorCount)
 
         // OFFLINE and GENERIC account deletion errors render specific copy and dismiss cleanly
         composeTestRule.runOnUiThread { deletionError = AccountDeletionError.OFFLINE }

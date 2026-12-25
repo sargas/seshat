@@ -67,6 +67,7 @@
     <string name="snackbar_reflection_already_caught_up">Already caught up</string>
     <string name="snackbar_rollover_already_completed">Monthly reflection already complete</string>
     <string name="snackbar_late_synced_already_reviewed">Earlier items already reviewed</string>
+    <string name="snackbar_journal_exported">Journal exported</string>
     <string name="snackbar_storage_error">Could not save change. Please try again.</string>
 
     <!-- Empty States -->
@@ -183,15 +184,22 @@
     <string name="settings_sync_status_active">Cloud sync active</string>
     <string name="settings_sync_status_offline">Offline · changes saved locally</string>
     <string name="settings_sync_note">Your journal syncs automatically across devices signed into this Google account. Theme and Dynamic color stay local to each device.</string>
+    <string name="settings_export_data_action">Export journal data</string>
+    <string name="settings_export_data_in_progress">Exporting journal…</string>
+    <string name="settings_export_error_title">Could not export journal</string>
+    <string name="settings_export_error_offline">You are offline. Reconnect to the internet and try again.</string>
+    <string name="settings_export_error_write">Could not save the exported file. Check available storage and try again.</string>
+    <string name="settings_export_error_generic">Something went wrong while exporting your journal. Please try again, or visit seshat-neoturbine.web.app/export.</string>
     <string name="settings_sign_out_action">Sign out</string>
     <string name="settings_sign_out_dialog_title">Sign out of Seshat?</string>
     <string name="settings_sign_out_dialog_body">Your journal entries stay safely stored in your Google-linked cloud space and will sync back whenever you sign in again.</string>
     <string name="settings_sign_out_confirm">Sign out</string>
     <string name="settings_delete_account_action">Delete account</string>
     <string name="settings_delete_account_in_progress">Deleting account…</string>
-    <string name="settings_delete_account_offline_note">Connect to the internet to permanently delete your account and cloud journal.</string>
+    <string name="settings_delete_account_offline_note">Connect to the internet to export your journal or delete your account.</string>
     <string name="settings_delete_account_dialog_title">Delete your Seshat account?</string>
     <string name="settings_delete_account_dialog_body">This permanently erases all of your journal tasks, past-month archives, sync metadata, and Seshat account record. This cannot be undone and does not affect your Google account.\n\nGoogle will ask you to verify your identity before deletion begins.</string>
+    <string name="settings_delete_account_export_first">Export data first</string>
     <string name="settings_delete_account_confirm">Delete permanently</string>
     <string name="settings_delete_account_error_title">Could not delete account</string>
     <string name="settings_delete_account_error_offline">You are offline. Reconnect to the internet and try again.</string>

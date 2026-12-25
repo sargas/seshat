@@ -9,17 +9,21 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.AlertDialog
@@ -27,6 +31,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -42,11 +47,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -61,6 +68,7 @@ import net.neoturbine.seshat.presentation.components.LiveInkPreviewCard
 import net.neoturbine.seshat.presentation.components.SeshatBrandBadge
 import net.neoturbine.seshat.presentation.settings.AccountDeletionError
 import net.neoturbine.seshat.presentation.settings.AccountManagementActions
+import net.neoturbine.seshat.presentation.settings.JournalExportError
 import net.neoturbine.seshat.presentation.settings.SettingsIntent
 import net.neoturbine.seshat.presentation.settings.SettingsUiState
 
@@ -76,7 +84,6 @@ fun SettingsScreen(
     onOpenBulletJournalWebsite: (() -> Unit)? = null,
     onOpenLicenses: () -> Unit = {},
 ) {
-    val displayPrefs = uiState.displayPreferences
     val isLargeFont = LocalDensity.current.fontScale >= LARGE_FONT_SCALE_THRESHOLD
     var showSignOutConfirm by rememberSaveable { mutableStateOf(false) }
     var showDeleteAccountConfirm by rememberSaveable { mutableStateOf(false) }
@@ -101,41 +108,22 @@ fun SettingsScreen(
                 titleTestTag = "settings_title",
             )
 
-            LazyColumn(
-                modifier =
-                    Modifier
-                        .fillMaxSize()
-                        .testTag("settings_list"),
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(24.dp),
-            ) {
-                item(key = "section_appearance") {
-                    AppearanceSettingsSection(
-                        displayPreferences = displayPrefs,
-                        isLargeFont = isLargeFont,
-                        onIntent = onIntent,
-                    )
-                }
-                item(key = "section_durability") {
-                    AccountSettingsSection(
-                        uiState = uiState,
-                        isDeletingAccount = accountManagement.deletionState.isDeleting,
-                        onSignOutRequest = { showSignOutConfirm = true },
-                        onDeleteAccountRequest = { showDeleteAccountConfirm = true },
-                    )
-                }
-                item(key = "section_about") {
-                    AboutSettingsSection(
-                        onOpenPrivacyPolicy = onOpenPrivacyPolicy,
-                        onOpenBulletJournalWebsite = onOpenBulletJournalWebsite,
-                        onOpenLicenses = onOpenLicenses,
-                    )
-                }
-            }
+            SettingsContentList(
+                uiState = uiState,
+                isLargeFont = isLargeFont,
+                isDeletingAccount = accountManagement.deletionState.isDeleting,
+                onIntent = onIntent,
+                onSignOutRequest = { showSignOutConfirm = true },
+                onDeleteAccountRequest = { showDeleteAccountConfirm = true },
+                onOpenPrivacyPolicy = onOpenPrivacyPolicy,
+                onOpenBulletJournalWebsite = onOpenBulletJournalWebsite,
+                onOpenLicenses = onOpenLicenses,
+            )
         }
     }
 
     SettingsDialogs(
+        uiState = uiState,
         showSignOutConfirm = showSignOutConfirm,
         showDeleteAccountConfirm = showDeleteAccountConfirm,
         deletionError = accountManagement.deletionState.error,
@@ -145,24 +133,78 @@ fun SettingsScreen(
             accountManagement.onSignOut()
         },
         onDismissDeleteAccount = { showDeleteAccountConfirm = false },
+        onExportBeforeDelete = {
+            showDeleteAccountConfirm = false
+            onIntent(SettingsIntent.RequestExportJournal)
+        },
         onConfirmDeleteAccount = {
             showDeleteAccountConfirm = false
             accountManagement.onDeleteAccount()
         },
         onDismissDeleteAccountError = accountManagement.onDismissDeleteAccountError,
+        onDismissExportError = { onIntent(SettingsIntent.DismissExportError) },
     )
 }
 
 @Composable
+private fun SettingsContentList(
+    uiState: SettingsUiState,
+    isLargeFont: Boolean,
+    isDeletingAccount: Boolean,
+    onIntent: (SettingsIntent) -> Unit,
+    onSignOutRequest: () -> Unit,
+    onDeleteAccountRequest: () -> Unit,
+    onOpenPrivacyPolicy: (() -> Unit)? = null,
+    onOpenBulletJournalWebsite: (() -> Unit)? = null,
+    onOpenLicenses: () -> Unit = {},
+) {
+    LazyColumn(
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .testTag("settings_list"),
+        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(24.dp),
+    ) {
+        item(key = "section_appearance") {
+            AppearanceSettingsSection(
+                displayPreferences = uiState.displayPreferences,
+                isLargeFont = isLargeFont,
+                onIntent = onIntent,
+            )
+        }
+        item(key = "section_durability") {
+            AccountSettingsSection(
+                uiState = uiState,
+                isDeletingAccount = isDeletingAccount,
+                onExportDataRequest = { onIntent(SettingsIntent.RequestExportJournal) },
+                onSignOutRequest = onSignOutRequest,
+                onDeleteAccountRequest = onDeleteAccountRequest,
+            )
+        }
+        item(key = "section_about") {
+            AboutSettingsSection(
+                onOpenPrivacyPolicy = onOpenPrivacyPolicy,
+                onOpenBulletJournalWebsite = onOpenBulletJournalWebsite,
+                onOpenLicenses = onOpenLicenses,
+            )
+        }
+    }
+}
+
+@Composable
 private fun SettingsDialogs(
+    uiState: SettingsUiState,
     showSignOutConfirm: Boolean,
     showDeleteAccountConfirm: Boolean,
     deletionError: AccountDeletionError?,
     onDismissSignOut: () -> Unit,
     onConfirmSignOut: () -> Unit,
     onDismissDeleteAccount: () -> Unit,
-    onConfirmDeleteAccount: () -> Unit,
-    onDismissDeleteAccountError: () -> Unit,
+    onExportBeforeDelete: () -> Unit = {},
+    onConfirmDeleteAccount: () -> Unit = {},
+    onDismissDeleteAccountError: () -> Unit = {},
+    onDismissExportError: () -> Unit = {},
 ) {
     if (showSignOutConfirm) {
         SettingsAlertDialog(
@@ -179,17 +221,11 @@ private fun SettingsDialogs(
         )
     }
     if (showDeleteAccountConfirm) {
-        SettingsAlertDialog(
-            titleRes = R.string.settings_delete_account_dialog_title,
-            bodyRes = R.string.settings_delete_account_dialog_body,
-            confirmLabelRes = R.string.settings_delete_account_confirm,
-            dialogTestTag = "settings_delete_account_dialog",
-            confirmButtonTestTag = "settings_delete_account_confirm_button",
-            onConfirm = onConfirmDeleteAccount,
+        DeleteAccountConfirmDialog(
+            canExport = !uiState.isOffline && !uiState.isExporting,
+            onExportFirst = onExportBeforeDelete,
+            onConfirmDelete = onConfirmDeleteAccount,
             onDismiss = onDismissDeleteAccount,
-            isDestructive = true,
-            dismissLabelRes = R.string.action_cancel,
-            dismissButtonTestTag = "settings_delete_account_cancel_button",
         )
     }
     deletionError?.let { error ->
@@ -209,6 +245,104 @@ private fun SettingsDialogs(
             onDismiss = onDismissDeleteAccountError,
         )
     }
+    uiState.exportError?.let { error ->
+        val messageRes =
+            when (error) {
+                JournalExportError.OFFLINE -> R.string.settings_export_error_offline
+                JournalExportError.WRITE_FAILED -> R.string.settings_export_error_write
+                JournalExportError.GENERIC -> R.string.settings_export_error_generic
+            }
+        SettingsAlertDialog(
+            titleRes = R.string.settings_export_error_title,
+            bodyRes = messageRes,
+            confirmLabelRes = R.string.action_dismiss,
+            dialogTestTag = "settings_export_error_dialog",
+            confirmButtonTestTag = "settings_export_error_dismiss_button",
+            onConfirm = onDismissExportError,
+            onDismiss = onDismissExportError,
+        )
+    }
+}
+
+@Composable
+private fun DeleteAccountConfirmDialog(
+    canExport: Boolean,
+    onExportFirst: () -> Unit,
+    onConfirmDelete: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(
+                text = stringResource(R.string.settings_delete_account_dialog_title),
+                style = MaterialTheme.typography.titleLarge,
+            )
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_delete_account_dialog_body),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colorScheme.onSurfaceVariant,
+                )
+                OutlinedButton(
+                    onClick = onExportFirst,
+                    enabled = canExport,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, colorScheme.outline),
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
+                            .testTag("settings_delete_account_export_button"),
+                ) {
+                    Icon(
+                        imageVector = ImageVector.vectorResource(R.drawable.ic_download),
+                        contentDescription = null,
+                        tint = if (canExport) colorScheme.onSurface else colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.settings_delete_account_export_first),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (canExport) colorScheme.onSurface else colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onConfirmDelete,
+                modifier =
+                    Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("settings_delete_account_confirm_button"),
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_delete_account_confirm),
+                    color = colorScheme.error,
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier =
+                    Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("settings_delete_account_cancel_button"),
+            ) {
+                Text(text = stringResource(R.string.action_cancel))
+            }
+        },
+        modifier = Modifier.testTag("settings_delete_account_dialog"),
+    )
 }
 
 @Composable
@@ -293,6 +427,7 @@ private fun DynamicColorSetting(
 private fun AccountSettingsSection(
     uiState: SettingsUiState,
     isDeletingAccount: Boolean,
+    onExportDataRequest: () -> Unit,
     onSignOutRequest: () -> Unit,
     onDeleteAccountRequest: () -> Unit,
 ) {
@@ -301,6 +436,8 @@ private fun AccountSettingsSection(
         AccountSyncCard(
             userAccount = uiState.userAccount,
             isOffline = uiState.isOffline,
+            onExportDataClick = onExportDataRequest,
+            isExportingData = uiState.isExporting,
             onSignOutClick = onSignOutRequest,
             onDeleteAccountClick = onDeleteAccountRequest,
             isDeletingAccount = isDeletingAccount,

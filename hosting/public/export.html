@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Export Your Data — Seshat</title>
+  <meta name="description" content="Download a portable JSON copy of your Seshat Android app journal tasks, past-month archives, and sync metadata.">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <main>
+    <a class="back" href="/">&larr; Seshat</a>
+    <h1>Export Your Journal Data</h1>
+    <p class="meta">
+      Applies to: <strong>Seshat</strong> (Android app, package <code>net.neoturbine.seshat</code>)<br>
+      Developer: Joseph Booker &middot; <a href="/privacy">Privacy Policy</a>
+    </p>
+
+    <section class="panel" aria-labelledby="self-service-export-heading">
+      <h2 id="self-service-export-heading">Self-Service Data Export</h2>
+      <p class="muted">
+        Sign in with the Google account you use in Seshat to download a complete JSON copy of your
+        cloud journal directly in your browser. Your session on this page is held only in temporary
+        browser memory and is never saved to local storage or cookies.
+      </p>
+
+      <div id="state-loading" class="banner banner-status" role="status" aria-live="polite">
+        Loading data export service&hellip;
+      </div>
+
+      <div id="state-signed-out" hidden>
+        <div class="actions">
+          <button id="btn-sign-in" type="button" class="btn-primary">
+            Sign in with Google
+          </button>
+        </div>
+      </div>
+
+      <div id="state-signed-in" hidden>
+        <div class="identity">
+          Signed in as: <strong id="signed-in-email"></strong>
+        </div>
+
+        <div class="actions">
+          <button id="btn-export" type="button" class="btn-primary">
+            Download journal data (JSON)
+          </button>
+          <button id="btn-sign-out" type="button" class="btn-secondary">
+            Sign out
+          </button>
+        </div>
+      </div>
+
+      <div id="status-banner" class="banner banner-status" role="status" aria-live="polite" hidden></div>
+      <div id="error-banner" class="banner banner-error" role="alert" hidden></div>
+      <div id="success-banner" class="banner banner-success" role="status" aria-live="polite" hidden></div>
+    </section>
+
+    <h2>What Is Included</h2>
+    <ul>
+      <li>
+        <strong>Account identity:</strong> Your Seshat Firebase user ID, email address, and display
+        name as stored in Firebase Authentication.
+      </li>
+      <li>
+        <strong>Journal sync metadata:</strong> Your active rolling month and most recent daily
+        reflection date, if initialized.
+      </li>
+      <li>
+        <strong>All journal tasks &amp; past-month archives:</strong> Every task document stored
+        under your account in Google Cloud Firestore, including open, completed, crossed-out, and
+        migrated archive snapshots with their dates, target dates, carryover history, and timestamps.
+      </li>
+    </ul>
+
+    <h2>Local Device Data</h2>
+    <p>
+      Appearance preferences (theme choice and Material You dynamic color) stay local on each
+      Android device and are not stored in Google Cloud Firestore. You can also export your journal
+      directly inside the Seshat Android app under <strong>Settings &rarr; Export journal data</strong>.
+    </p>
+
+    <h2>Unable to Sign In?</h2>
+    <p>
+      If you cannot sign in using the button above, email
+      <a href="mailto:joe@neoturbine.net?subject=Seshat%20Data%20Export%20Request">joe@neoturbine.net</a>
+      from the Google account email address associated with your Seshat journal to request a copy
+      of your cloud data.
+    </p>
+
+    <footer>
+      &copy; 2026 Joseph Booker &middot; Seshat &middot; <a href="/privacy">Privacy Policy</a> &middot; <a href="/delete-account">Delete Account &amp; Data</a>
+    </footer>
+  </main>
+
+  <script type="module" src="/export.js"></script>
+</body>
+</html>

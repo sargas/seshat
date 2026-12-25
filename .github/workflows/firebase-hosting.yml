@@ -43,8 +43,12 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Check account-deletion script syntax
-        run: node --check hosting/public/delete-account.js
+      - name: Check hosting scripts syntax and run export unit tests
+        run: |
+          for script in hosting/public/*.js; do
+            node --check "$script"
+          done
+          node --test hosting/journal-export-format.test.mjs
 
       - name: Determine whether Firebase Hosting should be deployed
         id: check_deploy

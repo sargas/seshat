@@ -6,6 +6,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
@@ -42,6 +43,8 @@ import net.neoturbine.seshat.data.remote.toDomainOrNull
 import net.neoturbine.seshat.data.remote.toDomainTasks
 import net.neoturbine.seshat.data.remote.toFirestoreCreateMap
 import net.neoturbine.seshat.data.remote.toJournalMeta
+import net.neoturbine.seshat.data.remote.toJournalMetaOrNull
+import net.neoturbine.seshat.domain.model.JournalExportData
 import net.neoturbine.seshat.domain.model.JournalMeta
 import net.neoturbine.seshat.domain.model.ReflectionSnapshot
 import net.neoturbine.seshat.domain.model.RolloverCommitResult
@@ -71,6 +74,8 @@ class FirestoreTaskRepository(
     private val auth: FirebaseAuth = Firebase.auth,
     private val onFatalWriteError: (Throwable) -> Unit = ::crashOnMainLooper,
     private val deleteUserDataStepTimeoutMillis: Long = DELETE_USER_DATA_STEP_TIMEOUT_MILLIS,
+    private val exportStepTimeoutMillis: Long = EXPORT_STEP_TIMEOUT_MILLIS,
+    private val exportPageSize: Long = EXPORT_PAGE_SIZE,
     private val diagnosticReporter: DiagnosticReporter = DiagnosticReporter.NoOp,
 ) : TaskRepository {
     @Volatile
@@ -427,6 +432,52 @@ class FirestoreTaskRepository(
                     .map { it.toDomainTasks() }
         }
 
+    override suspend fun fetchJournalExportData(): JournalExportData {
+        check(!connectivityRepository.isCurrentlyOffline()) {
+            "Journal export requires an active internet connection."
+        }
+        val uid = requireUserId()
+        val metaRef = metaDocRef(uid)
+        val journalMeta =
+            runFirestoreRead(metaRef.path) {
+                withTimeout(exportStepTimeoutMillis) {
+                    metaRef.get(Source.SERVER).await()
+                }.toJournalMetaOrNull()
+            }
+        val tasks =
+            runFirestoreRead(tasksPath(uid)) {
+                val orderedTasks = tasksCollection(uid).orderBy(FieldPath.documentId())
+                val collected = mutableListOf<Task>()
+                var lastDoc: DocumentSnapshot? = null
+                var hasMore = true
+                while (hasMore) {
+                    val pageQuery =
+                        if (lastDoc == null) {
+                            orderedTasks.limit(exportPageSize)
+                        } else {
+                            orderedTasks.startAfter(lastDoc).limit(exportPageSize)
+                        }
+                    val page =
+                        withTimeout(exportStepTimeoutMillis) {
+                            pageQuery.get(Source.SERVER).await()
+                        }
+                    val docs = page.documents
+                    if (page.isEmpty) {
+                        hasMore = false
+                    } else {
+                        collected += page.toDomainTasks()
+                        hasMore = docs.size >= exportPageSize
+                        lastDoc = docs.lastOrNull()
+                    }
+                }
+                collected
+            }
+        return JournalExportData(
+            journalMeta = journalMeta,
+            tasks = tasks,
+        )
+    }
+
     override suspend fun deleteAllUserData() =
         runFirestoreWrite(
             initialPath = fallbackMetaPath(),
@@ -610,6 +661,8 @@ class FirestoreTaskRepository(
         const val DOC_META_STATE = "state"
         const val DELETE_USER_DATA_BATCH_SIZE = 450L
         const val DELETE_USER_DATA_STEP_TIMEOUT_MILLIS = 30_000L
+        const val EXPORT_PAGE_SIZE = 500L
+        const val EXPORT_STEP_TIMEOUT_MILLIS = 30_000L
 
         const val FIELD_ACTIVE_MONTH = "activeMonth"
         const val FIELD_STATUS = "status"

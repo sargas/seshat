@@ -14,3 +14,10 @@ internal val ChronologicalDailyTaskComparator: Comparator<Task> =
         .thenBy { it.createdAt }
         .thenBy { it.sortOrder }
         .thenBy { it.id }
+
+internal val ExportTaskComparator: Comparator<Task> =
+    compareBy<Task> { it.activeMonth }
+        .thenBy { it.loggedDate }
+        .thenBy { it.createdAt }
+        .thenBy { it.sortOrder }
+        .thenBy { it.id }
