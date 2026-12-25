@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Seshat UI Screenshot Gallery</title>
+  <link rel="stylesheet" href="gallery.css" />
+  <script src="gallery.js" defer></script>
+</head>
+<body data-theme-filter="all" data-device-filter="all">
+  <header class="page-header">
+    <h1>Seshat UI Screenshot Gallery</h1>
+    <p>{{SUMMARY}}</p>
+    <div id="build-meta" class="build-meta"></div>
+  </header>
+  <nav class="toolbar" aria-label="Gallery controls">
+    <div class="filter-rows">
+      <div class="theme-tabs" role="tablist" aria-label="Theme filter">
+        <button type="button" class="theme-tab active" data-mode="all">All Themes</button>
+        <button type="button" class="theme-tab" data-mode="light">Light</button>
+        <button type="button" class="theme-tab" data-mode="dark">Dark</button>
+        <button type="button" class="theme-tab" data-mode="light-2x">Light 2×</button>
+      </div>
+      <div class="device-tabs" role="tablist" aria-label="Device filter">
+{{DEVICE_TABS}}      </div>
+      <button type="button" id="toggle-all-sections" class="action-btn" aria-expanded="false">
+        <span class="expand">Expand all</span>
+        <span class="collapse">Collapse all</span>
+      </button>
+    </div>
+    <div class="jump-bar">
+{{JUMP_PILLS}}    </div>
+  </nav>
+  <main id="gallery-sections">
+{{SECTIONS}}  </main>
+  <div id="lightbox">
+    <button type="button" id="lb-close" class="lb-btn" aria-label="Close">×</button>
+    <div class="lightbox-stage">
+      <img id="lightbox-img" alt="" />
+    </div>
+    <div class="lb-controls">
+      <button type="button" id="lb-prev" class="lb-btn" aria-label="Previous screenshot">‹</button>
+      <div id="lightbox-caption"></div>
+      <button type="button" id="lb-next" class="lb-btn" aria-label="Next screenshot">›</button>
+    </div>
+  </div>
+</body>
+</html>

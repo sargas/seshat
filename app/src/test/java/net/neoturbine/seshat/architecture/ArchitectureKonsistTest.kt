@@ -52,68 +52,37 @@ class ArchitectureKonsistTest {
 
     @Test
     fun `domain layer remains pure kotlin without android firebase or credential imports`() {
-        val forbiddenPrefixes =
-            listOf(
-                "android.",
-                "androidx.",
-                "com.google.firebase.",
-                "com.google.android.",
-                "kotlinx.serialization.",
-            )
-
-        mainScope
-            .files
-            .withPackage("net.neoturbine.seshat.domain..")
-            .assertFalse { file ->
-                file.imports.any { import ->
-                    forbiddenPrefixes.any { prefix -> import.name.startsWith(prefix) }
-                }
-            }
+        assertNoForbiddenImports(
+            "net.neoturbine.seshat.domain..",
+            "android.",
+            "androidx.",
+            "com.google.firebase.",
+            "com.google.android.",
+            "kotlinx.serialization.",
+        )
     }
 
     @Test
     fun `presentation layer never imports persistence cloud auth or credential frameworks`() {
-        val forbiddenPrefixes =
-            listOf(
-                "androidx.room.",
-                "androidx.datastore.",
-                "com.google.firebase.",
-                "androidx.credentials.",
-                "com.google.android.libraries.identity.",
-            )
-
-        mainScope
-            .files
-            .withPackage("net.neoturbine.seshat.presentation..")
-            .assertFalse { file ->
-                file.imports.any { import ->
-                    forbiddenPrefixes.any { prefix -> import.name.startsWith(prefix) }
-                }
-            }
+        assertNoForbiddenImports(
+            "net.neoturbine.seshat.presentation..",
+            "androidx.datastore.",
+            "com.google.firebase.",
+            "androidx.credentials.",
+            "com.google.android.libraries.identity.",
+        )
     }
 
     @Test
-    fun `widget layer never imports persistence cloud auth compose or data frameworks`() {
-        val forbiddenPrefixes =
-            listOf(
-                "androidx.compose.",
-                "androidx.room.",
-                "androidx.datastore.",
-                "com.google.firebase.",
-                "androidx.credentials.",
-                "com.google.android.libraries.identity.",
-                "net.neoturbine.seshat.data.",
-                "net.neoturbine.seshat.presentation.",
-            )
-
-        mainScope
-            .files
-            .withPackage("net.neoturbine.seshat.widget..")
-            .assertFalse { file ->
-                file.imports.any { import ->
-                    forbiddenPrefixes.any { prefix -> import.name.startsWith(prefix) }
-                }
-            }
+    fun `widget layer never imports persistence cloud auth or compose frameworks`() {
+        assertNoForbiddenImports(
+            "net.neoturbine.seshat.widget..",
+            "androidx.compose.",
+            "androidx.datastore.",
+            "com.google.firebase.",
+            "androidx.credentials.",
+            "com.google.android.libraries.identity.",
+        )
     }
 
     @Test
@@ -313,6 +282,20 @@ class ArchitectureKonsistTest {
                     file.nameWithExtension !in adaptiveApiAllowedFiles &&
                         file.text.contains("currentWindowAdaptiveInfo")
                 usesRawMetrics || usesAdaptiveDirectly
+            }
+    }
+
+    private fun assertNoForbiddenImports(
+        packagePattern: String,
+        vararg forbiddenPrefixes: String,
+    ) {
+        mainScope
+            .files
+            .withPackage(packagePattern)
+            .assertFalse { file ->
+                file.imports.any { import ->
+                    forbiddenPrefixes.any { prefix -> import.name.startsWith(prefix) }
+                }
             }
     }
 

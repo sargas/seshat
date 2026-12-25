@@ -2,10 +2,16 @@ package net.neoturbine.seshat.presentation.screenshots
 
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
 import java.time.LocalDate
 
 class ScreenshotRecorderTest {
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
     @Test
     fun `gallery sections start collapsed and defer image rendering until expanded`() {
         val sampleEntries =
@@ -85,9 +91,32 @@ class ScreenshotRecorderTest {
         assertTrue(html.contains("""data-src="light/40_widget_clear.png""""))
         assertTrue(html.contains("""data-width="1233" data-height="2745""""))
 
-        // Expand/collapse all control and toggle handler are present
+        // External gallery assets and expand/collapse-all control are wired cleanly
+        assertTrue(html.contains("""<link rel="stylesheet" href="gallery.css" />"""))
+        assertTrue(html.contains("""<script src="gallery.js" defer></script>"""))
         assertTrue(html.contains("""id="toggle-all-sections""""))
         assertTrue(html.contains("""aria-expanded="false""""))
-        assertTrue(html.contains("""document.addEventListener('toggle'"""))
+    }
+
+    @Test
+    fun `writeHtmlGallery emits index, manifest, stylesheet, and toggle script`() {
+        val outputDir = tempFolder.newFolder("gallery-out")
+        val previousDir = System.getProperty("seshat.screenshotDir")
+        System.setProperty("seshat.screenshotDir", outputDir.absolutePath)
+        ScreenshotRecorder.resetSession()
+        try {
+            val indexFile = ScreenshotRecorder.writeHtmlGallery()
+            assertTrue(indexFile.isFile)
+            assertTrue(File(outputDir, "manifest.json").isFile)
+            assertTrue(File(outputDir, "gallery.css").readText().contains(".journey-section"))
+            assertTrue(File(outputDir, "gallery.js").readText().contains("document.addEventListener('toggle'"))
+        } finally {
+            ScreenshotRecorder.resetSession()
+            if (previousDir == null) {
+                System.clearProperty("seshat.screenshotDir")
+            } else {
+                System.setProperty("seshat.screenshotDir", previousDir)
+            }
+        }
     }
 }

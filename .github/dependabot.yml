@@ -22,6 +22,7 @@ updates:
     directories:
       - "/"
       - "/.github/actions/setup-android-ci"
+      - "/.github/actions/setup-firebase-cli"
     schedule:
       interval: "cron"
       cronjob: "0 17 * * 1,4,6"

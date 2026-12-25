@@ -1,0 +1,33 @@
+name: Setup Firebase CLI
+description: Set up Node.js 22, cache ~/.npm, and install lockfile-pinned firebase-tools in runner temp.
+
+inputs:
+  cache-key-suffix:
+    description: Optional suffix appended to the ~/.npm cache key for jobs that install extra packages.
+    required: false
+    default: ''
+
+runs:
+  using: "composite"
+  steps:
+    - name: Set up Node.js 22
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: '22'
+
+    - name: Cache npm packages
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.npm
+        key: ${{ runner.os }}-npm-firebase-deploy-${{ hashFiles('.github/firebase-deploy/package-lock.json') }}${{ inputs.cache-key-suffix }}
+        restore-keys: |
+          ${{ runner.os }}-npm-firebase-deploy-${{ hashFiles('.github/firebase-deploy/package-lock.json') }}
+          ${{ runner.os }}-npm-firebase-deploy-
+
+    - name: Install lockfile-pinned Firebase CLI in runner temp
+      shell: bash
+      run: |
+        DEPS_DIR="$RUNNER_TEMP/firebase-deploy-deps"
+        mkdir -p "$DEPS_DIR"
+        cp .github/firebase-deploy/package.json .github/firebase-deploy/package-lock.json "$DEPS_DIR/"
+        (cd "$DEPS_DIR" && npm ci --ignore-scripts --no-audit --no-fund --prefer-offline)

@@ -43,52 +43,12 @@ jobs:
 
       - name: Determine whether app or build files changed
         id: check
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          TARGET_SHA: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          echo "target_sha=${TARGET_SHA}" >> "$GITHUB_OUTPUT"
-
-          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
-            echo "deploy=true" >> "$GITHUB_OUTPUT"
-            echo "Manual dispatch requested — proceeding with Play Internal deployment." >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-
-          BASE_SHA="$(
-            gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/deploy-play-internal.yml/runs?branch=main&status=success&per_page=1" \
-              --jq '.workflow_runs[0].head_sha // ""' 2>/dev/null || true
-          )"
-
-          if [ -z "$BASE_SHA" ] || ! git merge-base --is-ancestor "$BASE_SHA" HEAD 2>/dev/null; then
-            if ! git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
-              echo "deploy=true" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-            BASE_SHA="$(git rev-parse HEAD~1)"
-          fi
-
-          CHANGED_APP_FILES="$(
-            git diff --name-only "$BASE_SHA" HEAD | grep -E \
-              '^(app/src/(main|release)/|app/build\.gradle\.kts$|app/proguard-rules\.pro$|app/compose_compiler_config\.conf$|build\.gradle\.kts$|settings\.gradle\.kts$|gradle\.properties$|gradlew$|gradle/|fastlane/|Gemfile[^/]*$|\.github/actions/setup-android-ci/|\.github/workflows/deploy-play-internal\.yml$)' \
-              || true
-          )"
-
-          if [ -n "$CHANGED_APP_FILES" ]; then
-            echo "deploy=true" >> "$GITHUB_OUTPUT"
-            {
-              echo "App or build files changed in \`${TARGET_SHA:0:7}\` — proceeding with Play Internal deployment."
-              echo ""
-              echo "Changed files triggering deploy:"
-              echo '```text'
-              echo "$CHANGED_APP_FILES"
-              echo '```'
-            } >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo "deploy=false" >> "$GITHUB_OUTPUT"
-            echo "No app, build, or Play deployment files changed in \`${TARGET_SHA:0:7}\` — skipping Play Internal deployment." >> "$GITHUB_STEP_SUMMARY"
-          fi
+        uses: ./.github/actions/check-deploy-paths
+        with:
+          workflow-file: deploy-play-internal.yml
+          label: Play Internal
+          target-sha: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          path-regex: '^(app/src/(main|release)/|app/build\.gradle\.kts$|app/proguard-rules\.pro$|app/compose_compiler_config\.conf$|build\.gradle\.kts$|settings\.gradle\.kts$|gradle\.properties$|gradlew$|gradle/|fastlane/|Gemfile[^/]*$|\.github/actions/setup-android-ci/|\.github/workflows/deploy-play-internal\.yml$)'
 
   deploy-internal:
     name: Build & Publish to Google Play Internal Track

@@ -1,0 +1,81 @@
+name: Check Deploy Paths
+description: Determine whether files matching a path regex changed since the last successful main workflow run.
+
+inputs:
+  workflow-file:
+    description: Workflow filename under .github/workflows/ used to query the last successful main run.
+    required: true
+  path-regex:
+    description: Extended regular expression (grep -E) of repository paths that trigger deployment.
+    required: true
+  label:
+    description: Human-readable deployment label for the GitHub Step Summary.
+    required: true
+  target-sha:
+    description: Commit SHA being evaluated for deployment.
+    required: false
+    default: ${{ github.sha }}
+  token:
+    description: GitHub token with actions:read permission for querying workflow runs.
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  deploy:
+    description: Whether deployment should proceed ('true' or 'false').
+    value: ${{ steps.check.outputs.deploy }}
+  target_sha:
+    description: Evaluated target commit SHA.
+    value: ${{ steps.check.outputs.target_sha }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Check deployment eligibility
+      id: check
+      shell: bash
+      env:
+        EVENT_NAME: ${{ github.event_name }}
+        TARGET_SHA: ${{ inputs.target-sha }}
+        WORKFLOW_FILE: ${{ inputs.workflow-file }}
+        PATH_REGEX: ${{ inputs.path-regex }}
+        LABEL: ${{ inputs.label }}
+        GH_TOKEN: ${{ inputs.token }}
+      run: |
+        echo "target_sha=${TARGET_SHA}" >> "$GITHUB_OUTPUT"
+
+        if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+          echo "deploy=true" >> "$GITHUB_OUTPUT"
+          echo "Manual dispatch requested — proceeding with ${LABEL} deployment." >> "$GITHUB_STEP_SUMMARY"
+          exit 0
+        fi
+
+        BASE_SHA="$(
+          gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/${WORKFLOW_FILE}/runs?branch=main&status=success&per_page=1" \
+            --jq '.workflow_runs[0].head_sha // ""' 2>/dev/null || true
+        )"
+
+        if [ -z "$BASE_SHA" ] || ! git merge-base --is-ancestor "$BASE_SHA" HEAD 2>/dev/null; then
+          if ! git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+            echo "deploy=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          BASE_SHA="$(git rev-parse HEAD~1)"
+        fi
+
+        CHANGED_FILES="$(git diff --name-only "$BASE_SHA" HEAD | grep -E "$PATH_REGEX" || true)"
+
+        if [ -n "$CHANGED_FILES" ]; then
+          echo "deploy=true" >> "$GITHUB_OUTPUT"
+          {
+            echo "${LABEL} files changed in \`${TARGET_SHA:0:7}\` — proceeding with ${LABEL} deployment."
+            echo ""
+            echo "Changed files triggering deploy:"
+            echo '```text'
+            echo "$CHANGED_FILES"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+        else
+          echo "deploy=false" >> "$GITHUB_OUTPUT"
+          echo "No ${LABEL} files changed in \`${TARGET_SHA:0:7}\` — skipping ${LABEL} deployment." >> "$GITHUB_STEP_SUMMARY"
+        fi
