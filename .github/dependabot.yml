@@ -96,12 +96,13 @@ updates:
           - "com.google.gms*"
           - "com.google.android.libraries.identity.googleid:*"
 
-      # Formatting and static-analysis toolchain (Spotless, Detekt 2.x, Compose Rules).
+      # Formatting and static-analysis toolchain (Spotless, Detekt 2.x, Compose Rules, AboutLibraries).
       static-analysis:
         patterns:
           - "com.diffplug.spotless*"
           - "dev.detekt*"
           - "io.nlopez.compose.rules:*"
+          - "com.mikepenz.aboutlibraries*"
 
       # Unit, architecture, coverage, and Robolectric/AndroidX test libraries.
       testing:

@@ -1,0 +1,16 @@
+{
+  "uniqueId": "font:plus-jakarta-sans",
+  "name": "Plus Jakarta Sans",
+  "artifactVersion": "2.071",
+  "description": "Geometric sans-serif typeface bundled for journal body text. Copyright 2020 The Plus Jakarta Sans Project Authors.",
+  "website": "https://github.com/tokotype/PlusJakartaSans",
+  "developers": [
+    {
+      "name": "The Plus Jakarta Sans Project Authors",
+      "organisationUrl": "https://github.com/tokotype/PlusJakartaSans"
+    }
+  ],
+  "licenses": [
+    "OFL-1.1"
+  ]
+}

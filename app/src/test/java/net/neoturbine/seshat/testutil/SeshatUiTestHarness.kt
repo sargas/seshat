@@ -22,6 +22,7 @@ import net.neoturbine.seshat.presentation.archive.ArchiveMonthViewModel
 import net.neoturbine.seshat.presentation.archive.ArchiveViewModel
 import net.neoturbine.seshat.presentation.journal.JournalIntent
 import net.neoturbine.seshat.presentation.journal.JournalViewModel
+import net.neoturbine.seshat.presentation.licenses.OpenSourceLicensesViewModel
 import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionViewModel
 import net.neoturbine.seshat.presentation.screens.AuthScreen
 import net.neoturbine.seshat.presentation.settings.AccountManagementActions
@@ -77,6 +78,7 @@ class SeshatUiTestHarness(
     val authSessionRepository =
         FakeAuthSessionRepository(if (initialSignedIn) defaultAccount else null)
     val connectivityRepository = FakeConnectivityRepository(initialOffline = false)
+    val openSourceLicensesRepository = FakeOpenSourceLicensesRepository()
     val displayPrefs: MutableStateFlow<DisplayPreferences> get() = preferencesRepository.displayPreferences
     val isOffline: MutableStateFlow<Boolean> get() = connectivityRepository.isOffline
     val signedInAccount: MutableStateFlow<UserAccount?> get() = authSessionRepository.accountFlow
@@ -157,6 +159,11 @@ class SeshatUiTestHarness(
                     preferencesRepository = preferencesRepository,
                     authSessionRepository = authSessionRepository,
                     connectivityRepository = connectivityRepository,
+                )
+            }
+            initializer {
+                OpenSourceLicensesViewModel(
+                    licensesRepository = openSourceLicensesRepository,
                 )
             }
         }

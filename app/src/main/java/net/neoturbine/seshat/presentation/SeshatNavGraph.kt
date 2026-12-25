@@ -38,6 +38,7 @@ import net.neoturbine.seshat.presentation.archive.ArchiveViewModel
 import net.neoturbine.seshat.presentation.components.formatMonthHeader
 import net.neoturbine.seshat.presentation.journal.JournalIntent
 import net.neoturbine.seshat.presentation.journal.JournalUiState
+import net.neoturbine.seshat.presentation.licenses.OpenSourceLicensesViewModel
 import net.neoturbine.seshat.presentation.navigation.SeshatNavTransitions
 import net.neoturbine.seshat.presentation.navigation.SeshatRoute
 import net.neoturbine.seshat.presentation.navigation.popBackStackIfResumed
@@ -48,6 +49,7 @@ import net.neoturbine.seshat.presentation.screens.ArchiveMonthScreen
 import net.neoturbine.seshat.presentation.screens.DailyReflectionScreen
 import net.neoturbine.seshat.presentation.screens.FeedScreen
 import net.neoturbine.seshat.presentation.screens.MonthlyReflectionScreen
+import net.neoturbine.seshat.presentation.screens.OpenSourceLicensesScreen
 import net.neoturbine.seshat.presentation.screens.SettingsScreen
 import net.neoturbine.seshat.presentation.settings.AccountManagementActions
 import net.neoturbine.seshat.presentation.settings.SettingsViewModel
@@ -183,6 +185,13 @@ internal fun SeshatNavigationGraph(
                 navigator = navigator,
             )
         }
+        composable<SeshatRoute.OpenSourceLicenses> { entry ->
+            OpenSourceLicensesDestination(
+                entry = entry,
+                viewModelFactory = viewModelFactory,
+                navigator = navigator,
+            )
+        }
     }
 }
 
@@ -287,6 +296,23 @@ private fun SettingsDestination(
         onIntent = settingsViewModel::onIntent,
         onNavigateBack = navigator::navigateBack,
         accountManagement = accountManagement,
+        onOpenLicenses = { navigator.openDrillDown(SeshatRoute.OpenSourceLicenses) },
+    )
+}
+
+@Composable
+private fun OpenSourceLicensesDestination(
+    entry: NavBackStackEntry,
+    viewModelFactory: ViewModelProvider.Factory,
+    navigator: SeshatNavigator,
+    licensesViewModel: OpenSourceLicensesViewModel =
+        viewModel(viewModelStoreOwner = entry, factory = viewModelFactory),
+) {
+    val licensesState by licensesViewModel.uiState.collectAsStateWithLifecycle()
+    OpenSourceLicensesScreen(
+        uiState = licensesState,
+        onIntent = licensesViewModel::onIntent,
+        onNavigateBack = navigator::navigateBack,
     )
 }
 

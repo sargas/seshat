@@ -110,3 +110,13 @@ Single unified todo list (unprioritized; engineering work includes dedicated uni
 - **Android Share Target**: Support Android's share sheet (`ACTION_SEND`) so text or links shared from other apps can be captured directly into Today.
 - **Visually Distinct Monthly Rollover Selections**: Differentiate selected Monthly Reflection triage actions without relying on color alone—for example, striking through the task text when crossed out, or striking it through with a prefixing `x` when marked done.
 - **Daily Focus Anchor**: Explore a calm, guilt-free way to anchor or highlight a small set of important tasks for today (exact presentation and interaction model TBD).
+
+---
+
+## License
+
+Copyright 2026 Joseph Jon Booker
+
+Licensed under the Apache License, Version 2.0 (the "License"); you may not use this project except in compliance with the License. See [`LICENSE`](./LICENSE) for the full license text.
+
+For third-party font and icon attributions bundled in this repository, see [`THIRD_PARTY_NOTICES.md`](./THIRD_PARTY_NOTICES.md). Compiled app builds also display third-party library and font notices under **Settings → About → Open-source licenses**.

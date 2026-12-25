@@ -18,18 +18,19 @@ Seshat uses **Decoupled MVI + Ports & Adapters (Hexagonal / Clean Architecture)*
 ```text
 app/src/main/java/net/neoturbine/seshat/
 ├── domain/          # Pure Kotlin ONLY — immutable models, outbound repository/clock/observer ports, and pure business use cases
-│   ├── model/       # Task, TaskStatus, MonthFeed, ReflectionStatus, RolloverDecision, Archive models, DisplayPreferences, UserAccount
-│   ├── port/        # TaskRepository, AuthSessionRepository, ConnectivityRepository, JournalPreferencesRepository, ClockProvider, ReflectionStatusObserver, DiagnosticReporter
+│   ├── model/       # Task, TaskStatus, MonthFeed, ReflectionStatus, RolloverDecision, Archive models, DisplayPreferences, UserAccount, OpenSourceLibrary
+│   ├── port/        # TaskRepository, AuthSessionRepository, ConnectivityRepository, JournalPreferencesRepository, OpenSourceLicensesRepository, ClockProvider, ReflectionStatusObserver, DiagnosticReporter
 │   └── usecase/     # BuildMonthFeedUseCase, EvaluateReflectionStatusUseCase, BuildRolloverQueueUseCase, ExecuteMonthlyReflectionUseCase, BuildArchiveUseCase
 ├── data/            # Android & cloud persistence adapters implementing domain ports
 │   ├── remote/      # Firestore DTOs, rule-aligned payload builders, structured error logging, and Crashlytics diagnostic reporter
-│   └── repository/  # FirestoreTaskRepository, FirebaseAuthSessionRepository, AndroidConnectivityRepository, DataStorePreferencesRepository
+│   └── repository/  # FirestoreTaskRepository, FirebaseAuthSessionRepository, AndroidConnectivityRepository, DataStorePreferencesRepository, RawOpenSourceLicensesRepository
 ├── presentation/    # Jetpack Compose MVI UI depending strictly on domain & ui.theme
 │   ├── adaptive/    # Material 3 WindowSizeClass layout flags (SeshatWindowLayout)
 │   ├── journal/     # Journal & Daily Reflection MVI contract and ViewModel
 │   ├── rollover/    # Monthly Reflection triage MVI contract and ViewModel
 │   ├── archive/     # Past Months Archive MVI contracts and ViewModels (list & month detail)
 │   ├── settings/    # Appearance & Google Account/Sync MVI contract and ViewModel
+│   ├── licenses/    # Open-source licenses viewer MVI contract and ViewModel
 │   ├── navigation/  # Type-safe @Serializable routes and editorial transitions
 │   ├── components/  # Reusable stateless composables (rows, quick capture, rollover banner/cards/commit bar, settings cards, offline pill, header menu, task editor sheet)
 │   ├── screens/     # Auth, Journal (FeedScreen), Daily Reflection, Monthly Reflection, Archive list-detail, and Settings screens

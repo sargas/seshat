@@ -74,6 +74,7 @@ fun SettingsScreen(
     accountManagement: AccountManagementActions = AccountManagementActions(),
     onOpenPrivacyPolicy: (() -> Unit)? = null,
     onOpenBulletJournalWebsite: (() -> Unit)? = null,
+    onOpenLicenses: () -> Unit = {},
 ) {
     val displayPrefs = uiState.displayPreferences
     val isLargeFont = LocalDensity.current.fontScale >= LARGE_FONT_SCALE_THRESHOLD
@@ -127,6 +128,7 @@ fun SettingsScreen(
                     AboutSettingsSection(
                         onOpenPrivacyPolicy = onOpenPrivacyPolicy,
                         onOpenBulletJournalWebsite = onOpenBulletJournalWebsite,
+                        onOpenLicenses = onOpenLicenses,
                     )
                 }
             }
@@ -311,6 +313,7 @@ private fun AccountSettingsSection(
 private fun AboutSettingsSection(
     onOpenPrivacyPolicy: (() -> Unit)?,
     onOpenBulletJournalWebsite: (() -> Unit)?,
+    onOpenLicenses: () -> Unit,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val uriHandler = LocalUriHandler.current
@@ -365,6 +368,20 @@ private fun AboutSettingsSection(
             ) {
                 Text(
                     text = stringResource(R.string.privacy_policy_label),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = colorScheme.primary,
+                )
+            }
+            TextButton(
+                onClick = onOpenLicenses,
+                contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
+                modifier =
+                    Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("settings_open_source_licenses_button"),
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_about_open_source_licenses),
                     style = MaterialTheme.typography.labelLarge,
                     color = colorScheme.primary,
                 )

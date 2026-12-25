@@ -13,8 +13,10 @@ import net.neoturbine.seshat.domain.model.ReflectionStatus
 import net.neoturbine.seshat.domain.model.UserAccount
 import net.neoturbine.seshat.domain.port.ReflectionStatusObserver
 import net.neoturbine.seshat.domain.port.TaskRepository
+import net.neoturbine.seshat.presentation.licenses.OpenSourceLicensesViewModel
 import net.neoturbine.seshat.testutil.FakeAuthSessionRepository
 import net.neoturbine.seshat.testutil.FakeConnectivityRepository
+import net.neoturbine.seshat.testutil.FakeOpenSourceLicensesRepository
 import net.neoturbine.seshat.testutil.FakeQuickCaptureDraftRepository
 import net.neoturbine.seshat.testutil.FakeRolloverDraftRepository
 import net.neoturbine.seshat.testutil.FakeTaskRepository
@@ -192,5 +194,25 @@ class SeshatContainerTest {
                 overrides = SeshatContainerOverrides(authController = customController),
             )
         assertSame(customController, container.authController)
+    }
+
+    @Test
+    fun `session viewModelFactory builds OpenSourceLicensesViewModel with overridden repository`() {
+        val fakeLicenses = FakeOpenSourceLicensesRepository()
+        val container =
+            SeshatContainer(
+                context = mockContext(),
+                overrides = SeshatContainerOverrides(openSourceLicensesRepository = fakeLicenses),
+            )
+        val session = container.activeSession("alice_uid_123")
+        val viewModel =
+            ViewModelProvider(session, session.scope.viewModelFactory)[OpenSourceLicensesViewModel::class.java]
+
+        assertSame(fakeLicenses, container.openSourceLicensesRepository)
+        assertTrue(
+            viewModel.uiState.value.isLoading ||
+                viewModel.uiState.value.libraries
+                    .isNotEmpty(),
+        )
     }
 }

@@ -1,0 +1,16 @@
+{
+  "uniqueId": "font:newsreader",
+  "name": "Newsreader",
+  "artifactVersion": "1.003",
+  "description": "Editorial serif typeface bundled for headings. Copyright 2020 The Newsreader Project Authors.",
+  "website": "http://github.com/productiontype/Newsreader",
+  "developers": [
+    {
+      "name": "The Newsreader Project Authors",
+      "organisationUrl": "http://github.com/productiontype/Newsreader"
+    }
+  ],
+  "licenses": [
+    "OFL-1.1"
+  ]
+}

@@ -30,6 +30,7 @@ ktlint = "1.8.0"
 detekt = "2.0.0-alpha.8"
 composeRulesDetekt = "0.7.0"
 kover = "0.9.11"
+aboutLibraries = "15.3.0"
 # Minimum-version security floors (Gradle `require` allows any higher version requested transitively).
 # Single -android coordinate keeps Dependabot PRs clean and avoids SimilarGradleDependency lint;
 # Guava's Gradle Module Metadata automatically selects the right Android/JVM variant per consumer.
@@ -106,3 +107,4 @@ firebase-crashlytics = { id = "com.google.firebase.crashlytics", version.ref = "
 spotless = { id = "com.diffplug.spotless", version.ref = "spotless" }
 detekt = { id = "dev.detekt", version.ref = "detekt" }
 kover = { id = "org.jetbrains.kotlinx.kover", version.ref = "kover" }
+aboutlibraries-android = { id = "com.mikepenz.aboutlibraries.plugin.android", version.ref = "aboutLibraries" }

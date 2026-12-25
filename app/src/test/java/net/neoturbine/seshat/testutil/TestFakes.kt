@@ -10,6 +10,8 @@ import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import net.neoturbine.seshat.domain.model.DisplayPreferences
+import net.neoturbine.seshat.domain.model.OpenSourceLibrary
+import net.neoturbine.seshat.domain.model.OpenSourceLicense
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.model.ThemePreference
@@ -17,6 +19,7 @@ import net.neoturbine.seshat.domain.model.UserAccount
 import net.neoturbine.seshat.domain.port.AuthSessionRepository
 import net.neoturbine.seshat.domain.port.ConnectivityRepository
 import net.neoturbine.seshat.domain.port.JournalPreferencesRepository
+import net.neoturbine.seshat.domain.port.OpenSourceLicensesRepository
 import org.junit.rules.TestWatcher
 import org.junit.runner.Description
 import java.io.IOException
@@ -75,6 +78,91 @@ class FakeJournalPreferencesRepository(
         if (failWrites) throw IOException("Simulated preference write error")
         displayPreferences.value = displayPreferences.value.copy(dynamicColor = enabled)
     }
+}
+
+class FakeOpenSourceLicensesRepository(
+    var libraries: List<OpenSourceLibrary> = sampleOpenSourceLibraries(),
+    var failNextLoad: Boolean = false,
+) : OpenSourceLicensesRepository {
+    var loadCount: Int = 0
+        private set
+
+    override suspend fun loadLibraries(): List<OpenSourceLibrary> {
+        loadCount += 1
+        if (failNextLoad) {
+            failNextLoad = false
+            throw IOException("Simulated license load failure")
+        }
+        return libraries
+    }
+}
+
+fun sampleOpenSourceLibraries(): List<OpenSourceLibrary> {
+    val apacheLicense =
+        OpenSourceLicense(
+            id = "Apache-2.0",
+            name = "The Apache License, Version 2.0",
+            url = "https://www.apache.org/licenses/LICENSE-2.0.txt",
+            content =
+                "Licensed under the Apache License, Version 2.0 (the \"License\"); " +
+                    "you may not use this file except in compliance with the License.",
+        )
+    val oflLicense =
+        OpenSourceLicense(
+            id = "OFL-1.1",
+            name = "SIL Open Font License 1.1",
+            url = "https://spdx.org/licenses/OFL-1.1.html",
+            content =
+                "SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007\n\n" +
+                    "Permission is hereby granted, free of charge, to any person obtaining a copy of the Font Software.",
+        )
+    return listOf(
+        OpenSourceLibrary(
+            id = "androidx.compose.material3:material3",
+            name = "Compose Material 3",
+            version = "1.4.0",
+            authors = listOf("The Android Open Source Project"),
+            description = "Compose Material You design components.",
+            website = "https://developer.android.com/jetpack/androidx/releases/compose-material3",
+            licenses = listOf(apacheLicense),
+        ),
+        OpenSourceLibrary(
+            id = "com.google.firebase:firebase-firestore",
+            name = "Firebase Firestore",
+            version = "25.0.0",
+            authors = listOf("Google LLC"),
+            description = "Cloud Firestore client SDK for Android.",
+            website = "https://firebase.google.com",
+            licenses = listOf(apacheLicense),
+        ),
+        OpenSourceLibrary(
+            id = "font:jetbrains-mono",
+            name = "JetBrains Mono",
+            version = "2.211",
+            authors = listOf("The JetBrains Mono Project Authors"),
+            description = "Typeface for developers bundled for timestamps and monospace accents.",
+            website = "https://github.com/JetBrains/JetBrainsMono",
+            licenses = listOf(oflLicense),
+        ),
+        OpenSourceLibrary(
+            id = "font:newsreader",
+            name = "Newsreader",
+            version = "1.003",
+            authors = listOf("The Newsreader Project Authors"),
+            description = "Editorial serif typeface bundled for headings.",
+            website = "http://github.com/productiontype/Newsreader",
+            licenses = listOf(oflLicense),
+        ),
+        OpenSourceLibrary(
+            id = "font:plus-jakarta-sans",
+            name = "Plus Jakarta Sans",
+            version = "2.071",
+            authors = listOf("The Plus Jakarta Sans Project Authors"),
+            description = "Geometric sans-serif typeface bundled for journal body text.",
+            website = "https://github.com/tokotype/PlusJakartaSans",
+            licenses = listOf(oflLicense),
+        ),
+    )
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)

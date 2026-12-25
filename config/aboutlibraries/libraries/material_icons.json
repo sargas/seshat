@@ -1,0 +1,15 @@
+{
+  "uniqueId": "icons:material-icons",
+  "name": "Material Icons",
+  "description": "Vector icon assets bundled as Android drawables. Copyright Google LLC.",
+  "website": "https://fonts.google.com/icons",
+  "developers": [
+    {
+      "name": "Google",
+      "organisationUrl": "https://fonts.google.com/icons"
+    }
+  ],
+  "licenses": [
+    "Apache-2.0"
+  ]
+}

@@ -36,6 +36,9 @@ sealed interface SeshatRoute {
 
     @Serializable
     data object Settings : SeshatRoute
+
+    @Serializable
+    data object OpenSourceLicenses : SeshatRoute
 }
 
 internal fun NavDestination?.isTopLevelTab(): Boolean {

@@ -1,5 +1,7 @@
 import com.google.firebase.crashlytics.buildtools.gradle.CrashlyticsExtension
 import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesStrategy
+import com.mikepenz.aboutlibraries.plugin.DuplicateMode
+import com.mikepenz.aboutlibraries.plugin.DuplicateRule
 import dev.detekt.gradle.Detekt
 import dev.detekt.gradle.report.ReportMergeTask
 import org.gradle.api.file.Directory
@@ -24,6 +26,7 @@ plugins {
     alias(libs.plugins.firebase.crashlytics)
     alias(libs.plugins.detekt)
     alias(libs.plugins.kover)
+    alias(libs.plugins.aboutlibraries.android)
 }
 
 android {
@@ -209,6 +212,19 @@ kover {
                 annotatedBy("androidx.compose.ui.tooling.preview.Preview")
             }
         }
+    }
+}
+
+aboutLibraries {
+    offlineMode = true
+    collect {
+        configPath = rootProject.layout.projectDirectory.dir("config/aboutlibraries")
+        fetchRemoteLicense = false
+        includePlatform = false
+    }
+    library {
+        duplicationMode = DuplicateMode.MERGE
+        duplicationRule = DuplicateRule.SIMPLE
     }
 }
 

@@ -1,0 +1,16 @@
+{
+  "uniqueId": "font:jetbrains-mono",
+  "name": "JetBrains Mono",
+  "artifactVersion": "2.211",
+  "description": "Typeface for developers bundled for timestamps and monospace accents. Copyright 2020 The JetBrains Mono Project Authors.",
+  "website": "https://github.com/JetBrains/JetBrainsMono",
+  "developers": [
+    {
+      "name": "The JetBrains Mono Project Authors",
+      "organisationUrl": "https://github.com/JetBrains/JetBrainsMono"
+    }
+  ],
+  "licenses": [
+    "OFL-1.1"
+  ]
+}

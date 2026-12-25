@@ -44,6 +44,7 @@
     <string name="action_clear_date">Clear date</string>
     <string name="action_retry">Retry</string>
     <string name="action_dismiss">Dismiss</string>
+    <string name="action_close">Close</string>
 
     <!-- Target Date -->
     <string name="target_date_pill">by %1$s</string>
@@ -201,6 +202,18 @@
     <string name="settings_about_inspiration">Inspired by ideas from Bullet Journal®. Seshat is an independent app and is not affiliated with or endorsed by Bullet Journal®.</string>
     <string name="settings_about_bullet_journal_link">Visit bulletjournal.com</string>
     <string name="bullet_journal_url" translatable="false">https://bulletjournal.com</string>
+    <string name="settings_about_open_source_licenses">Open-source licenses</string>
+
+    <!-- Open-Source Licenses -->
+    <string name="licenses_title">Open-source licenses</string>
+    <string name="licenses_subtitle">Third-party software &amp; fonts</string>
+    <string name="licenses_back_cd">Navigate back</string>
+    <string name="loading_licenses_cd">Loading open-source licenses</string>
+    <string name="licenses_intro">Seshat is open-source software licensed under the Apache License, Version 2.0. The third-party libraries, fonts, and icons below are bundled in this app.</string>
+    <string name="licenses_visit_website">Visit website</string>
+    <string name="licenses_text_unavailable">License text unavailable.</string>
+    <string name="licenses_error_load_title">Could not load licenses</string>
+    <string name="licenses_error_load_body">Something went wrong while reading bundled license notices. Please try again.</string>
 
     <!-- Privacy Policy -->
     <string name="privacy_policy_label">Privacy Policy</string>

@@ -17,12 +17,14 @@ import net.neoturbine.seshat.data.repository.DataStoreQuickCaptureDraftRepositor
 import net.neoturbine.seshat.data.repository.DataStoreRolloverDraftRepository
 import net.neoturbine.seshat.data.repository.FirebaseAuthSessionRepository
 import net.neoturbine.seshat.data.repository.FirestoreTaskRepository
+import net.neoturbine.seshat.data.repository.RawOpenSourceLicensesRepository
 import net.neoturbine.seshat.data.repository.SilentSignInSuppressionStore
 import net.neoturbine.seshat.domain.port.AuthSessionRepository
 import net.neoturbine.seshat.domain.port.ClockProvider
 import net.neoturbine.seshat.domain.port.ConnectivityRepository
 import net.neoturbine.seshat.domain.port.DiagnosticReporter
 import net.neoturbine.seshat.domain.port.JournalPreferencesRepository
+import net.neoturbine.seshat.domain.port.OpenSourceLicensesRepository
 import net.neoturbine.seshat.domain.port.QuickCaptureDraftRepository
 import net.neoturbine.seshat.domain.port.ReflectionStatusObserver
 import net.neoturbine.seshat.domain.port.RolloverDraftRepository
@@ -36,6 +38,7 @@ import net.neoturbine.seshat.domain.usecase.ExecuteMonthlyReflectionUseCase
 import net.neoturbine.seshat.presentation.archive.ArchiveMonthViewModel
 import net.neoturbine.seshat.presentation.archive.ArchiveViewModel
 import net.neoturbine.seshat.presentation.journal.JournalViewModel
+import net.neoturbine.seshat.presentation.licenses.OpenSourceLicensesViewModel
 import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionViewModel
 import net.neoturbine.seshat.presentation.settings.SettingsViewModel
 import net.neoturbine.seshat.widget.AndroidReflectionWidgetSurface
@@ -102,6 +105,10 @@ class SeshatContainer internal constructor(
 
     val connectivityRepository: ConnectivityRepository by lazy {
         overrides.connectivityRepository ?: AndroidConnectivityRepository(context = appContext)
+    }
+
+    val openSourceLicensesRepository: OpenSourceLicensesRepository by lazy {
+        overrides.openSourceLicensesRepository ?: RawOpenSourceLicensesRepository(context = appContext)
     }
 
     // CRITICAL: Always initialize Firestore with the provisioned named database ID (never default).
@@ -309,6 +316,11 @@ class SeshatContainer internal constructor(
                         connectivityRepository = connectivityRepository,
                     )
                 }
+                initializer {
+                    OpenSourceLicensesViewModel(
+                        licensesRepository = openSourceLicensesRepository,
+                    )
+                }
             }
         }
     }
@@ -322,6 +334,7 @@ internal data class SeshatContainerOverrides(
     val silentSignInSuppressionStore: SilentSignInSuppressionStore? = null,
     val authSessionRepository: AuthSessionRepository? = null,
     val connectivityRepository: ConnectivityRepository? = null,
+    val openSourceLicensesRepository: OpenSourceLicensesRepository? = null,
     val taskRepositoryFactory: ((String) -> TaskRepository)? = null,
     val rolloverDraftRepositoryFactory: ((String) -> RolloverDraftRepository)? = null,
     val quickCaptureDraftRepositoryFactory: ((String) -> QuickCaptureDraftRepository)? = null,

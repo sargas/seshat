@@ -48,7 +48,7 @@ jobs:
           workflow-file: deploy-play-internal.yml
           label: Play Internal
           target-sha: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
-          path-regex: '^(app/src/(main|release)/|app/build\.gradle\.kts$|app/proguard-rules\.pro$|app/compose_compiler_config\.conf$|build\.gradle\.kts$|settings\.gradle\.kts$|gradle\.properties$|gradlew$|gradle/|fastlane/|Gemfile[^/]*$|\.github/actions/setup-android-ci/|\.github/workflows/deploy-play-internal\.yml$)'
+          path-regex: '^(app/src/(main|release)/|app/build\.gradle\.kts$|app/proguard-rules\.pro$|app/compose_compiler_config\.conf$|config/aboutlibraries/|build\.gradle\.kts$|settings\.gradle\.kts$|gradle\.properties$|gradlew$|gradle/|fastlane/|Gemfile[^/]*$|\.github/actions/setup-android-ci/|\.github/workflows/deploy-play-internal\.yml$)'
 
   deploy-internal:
     name: Build & Publish to Google Play Internal Track

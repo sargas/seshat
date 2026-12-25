@@ -985,14 +985,44 @@ class SeshatScreenshotFlowRobolectricTest {
         composeTestRule.onNodeWithTag("settings_about_inspiration").assertIsDisplayed()
         composeTestRule.onNodeWithTag("settings_bullet_journal_link_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("settings_privacy_policy_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_open_source_licenses_button").assertIsDisplayed()
         snap(
             section = sectionSettings,
             stepKey = "settings_about",
             title = "Settings — About & Attribution",
             description =
                 "App version, Bullet Journal® inspiration and non-affiliation note, external website link, " +
-                    "and Privacy Policy link.",
+                    "Privacy Policy, and Open-source licenses link.",
         )
+
+        // Open-Source Licenses drill-down screen and full license text dialog
+        composeTestRule.onNodeWithTag("settings_open_source_licenses_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("licenses_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("licenses_intro").assertIsDisplayed()
+        snap(
+            section = sectionSettings,
+            stepKey = "settings_open_source_licenses",
+            title = "Settings — Open-Source Licenses",
+            description =
+                "Calm Warm Paper & Ink drill-down listing bundled third-party libraries and SIL OFL 1.1 fonts.",
+        )
+        composeTestRule.onNodeWithTag("licenses_list").performScrollToKey("license_item_font:jetbrains-mono")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("license_item_font:jetbrains-mono").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("license_detail_dialog").assertIsDisplayed()
+        snap(
+            section = sectionSettings,
+            stepKey = "settings_open_source_license_detail",
+            title = "Settings — Open-Source License Detail Dialog",
+            description = "Scrollable license notice dialog showing copyright, website link, and full license text.",
+        )
+        composeTestRule.onNodeWithTag("license_detail_close_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("licenses_back_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_screen").assertIsDisplayed()
         composeTestRule.onNodeWithTag("settings_list").performScrollToKey("section_durability")
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("settings_delete_account_button").performClick()
