@@ -214,16 +214,16 @@ class ArchitectureKonsistTest {
     }
 
     @Test
-    fun `production code prohibits anonymous auth and default firestore database access`() {
-        val defaultFirestoreCall = Regex("""FirebaseFirestore\.getInstance\s*\(\s*\)""")
-        val ktxDefaultFirestore = Regex("""\bFirebase\.firestore\b""")
+    fun `production code prohibits anonymous auth and implicit firestore database initialization`() {
+        val unparameterizedFirestoreCall = Regex("""FirebaseFirestore\.getInstance\s*\(\s*\)""")
+        val ktxImplicitFirestore = Regex("""\bFirebase\.firestore\b""")
 
         mainScope
             .files
             .assertFalse { file ->
                 file.text.contains("signInAnonymously(") ||
-                    defaultFirestoreCall.containsMatchIn(file.text) ||
-                    ktxDefaultFirestore.containsMatchIn(file.text)
+                    unparameterizedFirestoreCall.containsMatchIn(file.text) ||
+                    ktxImplicitFirestore.containsMatchIn(file.text)
             }
     }
 

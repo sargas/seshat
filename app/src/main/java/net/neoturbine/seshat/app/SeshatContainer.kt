@@ -111,7 +111,8 @@ class SeshatContainer internal constructor(
         overrides.openSourceLicensesRepository ?: RawOpenSourceLicensesRepository(context = appContext)
     }
 
-    // CRITICAL: Always initialize Firestore with the provisioned named database ID (never default).
+    // CRITICAL: Always initialize Firestore explicitly with R.string.firestore_database_id
+    // (never call unparameterized getInstance() or the KTX firestore extension).
     private val firestoreManager: FirestoreInstanceManager =
         overrides.firestoreManager
             ?: FirestoreInstanceManager(
