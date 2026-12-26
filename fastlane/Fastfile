@@ -1,5 +1,19 @@
 default_platform(:android)
 
+def parse_bool(value, default: false)
+  return default if value.nil?
+  return value if value == true || value == false
+
+  case value.to_s.strip.downcase
+  when "true", "1", "yes"
+    true
+  when "false", "0", "no", ""
+    false
+  else
+    UI.user_error!("Invalid boolean option value: #{value.inspect}")
+  end
+end
+
 platform :android do
   desc "Upload a signed release AAB to the Google Play Internal Testing track"
   lane :deploy_internal do |options|
@@ -20,6 +34,30 @@ platform :android do
       skip_upload_screenshots: true,
     }
     upload_params[:mapping] = mapping_path if File.exist?(mapping_path)
+
+    upload_to_play_store(**upload_params)
+  end
+
+  desc "Sync version-controlled Google Play Store listing text and icon without uploading binaries, changelogs, or screenshots"
+  lane :sync_metadata do |options|
+    json_key_path = options[:json_key] || ENV["GOOGLE_APPLICATION_CREDENTIALS"]
+    track = options[:track] || "internal"
+    validate_only = parse_bool(options[:validate_only], default: false)
+    changes_not_sent_for_review = parse_bool(options[:changes_not_sent_for_review], default: false)
+
+    upload_params = {
+      track: track,
+      json_key: json_key_path,
+      metadata_path: File.expand_path("metadata/android", __dir__),
+      skip_upload_aab: true,
+      skip_upload_apk: true,
+      skip_upload_metadata: false,
+      skip_upload_images: false,
+      skip_upload_changelogs: true,
+      skip_upload_screenshots: true,
+      validate_only: validate_only,
+    }
+    upload_params[:changes_not_sent_for_review] = true if changes_not_sent_for_review
 
     upload_to_play_store(**upload_params)
   end

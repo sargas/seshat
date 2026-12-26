@@ -1,0 +1,16 @@
+Seshat is a calm, offline-first rolling monthly journal for Android that preserves the tactile rhythm and healthy gravity of a paper notebook—without streaks, overdue counters, or guilt.
+
+Capture tasks straight into Today, flip from newest-first daytime logging to oldest-to-newest reflection, keep resolved entries softly visible without visual noise, and intentionally review open tasks when a new month begins.
+
+KEY FEATURES
+• Always-Today Quick Capture: Add thoughts and tasks directly into Today on a newest-first Journal, with optional target dates that stay visually quiet until within 7 days of due.
+• Guilt-Free Daily Reflection: Switch to an oldest-to-newest view to review the active month calmly from top to bottom. A gentle, non-blocking prompt appears once per day when you have entries to review—with identical wording whether one day or many have passed, zero streaks, and Undo if marked read by mistake.
+• Mindful Monthly Reflection & Rollover: When a new calendar month begins, review open tasks from earlier months one by one—carry important items forward into the new month's Monthly Spread while preserving history, mark them done, or let them go cleanly.
+• Past Months Archive: Browse closed months read-only to see completed, crossed-out, and carried-over entries without cluttering your active month.
+• Offline-First Cross-Device Sync: Sign in with Google to sync privately across your Android devices. Edits work seamlessly offline and sync automatically when you reconnect.
+• Warm Paper & Ink Design: Tactile Material 3 Light and Dark themes, optional Dynamic Color, bundled editorial typography, and adaptive layouts for phones, foldables, and tablets.
+• Reflection Status Home-Screen Widget: A quiet Material You widget that lets you know when a daily or monthly reflection is ready—showing zero task counts and zero private task text.
+• Portable Data & Account Control: Export your complete journal as JSON anytime from Settings or the web, and permanently delete your account and cloud data whenever you choose.
+
+INSPIRED BY BULLET JOURNAL®
+Seshat is an independent personal project inspired by ideas from Bullet Journal®—such as rapid daily capture, mindful reflection, and intentional monthly migration—adapted into a simpler digital tool. It is not the Bullet Journal® method and is not affiliated with or endorsed by Bullet Journal®. To experience the official analog method, visit bulletjournal.com or read The Bullet Journal Method by Ryder Carroll.

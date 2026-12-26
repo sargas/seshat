@@ -1,0 +1,149 @@
+name: Google Play Store Metadata
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      validate_only:
+        description: Validate store listing against Google Play API without committing changes
+        required: false
+        type: boolean
+        default: false
+      changes_not_sent_for_review:
+        description: Save Play Store edit without automatically sending changes for review
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  validate-metadata:
+    name: Validate Play Store Metadata
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      deploy: ${{ steps.check_deploy.outputs.deploy }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Check shell script syntax and ShellCheck best practices
+        run: |
+          bash -n fastlane/validate-metadata.sh fastlane/test-validate-metadata.sh
+          shellcheck fastlane/validate-metadata.sh fastlane/test-validate-metadata.sh
+
+      - name: Install ImageMagick for PNG validation
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends imagemagick
+
+      - name: Run metadata validator tests and validate store listing
+        run: |
+          bash fastlane/test-validate-metadata.sh
+          bash fastlane/validate-metadata.sh
+
+      - name: Determine whether Play Store metadata should be synced
+        id: check_deploy
+        if: ${{ success() && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')) }}
+        uses: ./.github/actions/check-deploy-paths
+        with:
+          workflow-file: play-metadata.yml
+          label: Play Store Metadata
+          path-regex: '^(fastlane/metadata/|fastlane/(Appfile|Fastfile)$|\.github/workflows/play-metadata\.yml$)'
+
+  sync-metadata:
+    name: Sync Store Listing to Google Play
+    needs: validate-metadata
+    if: ${{ needs.validate-metadata.outputs.deploy == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: play-internal
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Validate Workload Identity Federation variables
+        env:
+          GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          GCP_PLAY_SERVICE_ACCOUNT: ${{ vars.GCP_PLAY_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$GCP_WORKLOAD_IDENTITY_PROVIDER" ]; then
+            echo "::error::Missing GCP_WORKLOAD_IDENTITY_PROVIDER variable in the play-internal environment."
+            exit 1
+          fi
+          if [ -z "$GCP_PLAY_SERVICE_ACCOUNT" ]; then
+            echo "::error::Missing GCP_PLAY_SERVICE_ACCOUNT variable in the play-internal environment."
+            exit 1
+          fi
+
+      - name: Set up Ruby and Bundler for Fastlane
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1
+        with:
+          ruby-version: '3.3'
+          bundler-cache: true
+
+      - name: Authenticate to Google Cloud (Workload Identity Federation)
+        id: auth
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_PLAY_SERVICE_ACCOUNT }}
+          create_credentials_file: true
+
+      - name: Sync Google Play Store listing text and icon
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ steps.auth.outputs.credentials_file_path }}
+          FASTLANE_SKIP_UPDATE_CHECK: '1'
+          FASTLANE_HIDE_CHANGELOG: '1'
+          FASTLANE_DISABLE_COLORS: '1'
+          VALIDATE_ONLY: ${{ inputs.validate_only == true }}
+          CHANGES_NOT_SENT_FOR_REVIEW: ${{ inputs.changes_not_sent_for_review == true }}
+        run: |
+          bundle exec fastlane android sync_metadata \
+            json_key:"${{ steps.auth.outputs.credentials_file_path }}" \
+            validate_only:"${VALIDATE_ONLY}" \
+            changes_not_sent_for_review:"${CHANGES_NOT_SENT_FOR_REVIEW}"
+
+      - name: Publish Play Store metadata sync summary
+        if: success()
+        env:
+          TARGET_SHA: ${{ github.sha }}
+          VALIDATE_ONLY: ${{ inputs.validate_only == true }}
+          CHANGES_NOT_SENT_FOR_REVIEW: ${{ inputs.changes_not_sent_for_review == true }}
+        run: |
+          MODE="Commit live"
+          if [ "$VALIDATE_ONLY" = "true" ]; then
+            MODE="Validate only (dry run)"
+          fi
+          {
+            echo "## Google Play Store Metadata Sync"
+            echo ""
+            echo "| Field | Value |"
+            echo "| :--- | :--- |"
+            echo "| **Package** | \`net.neoturbine.seshat\` |"
+            echo "| **Locales** | \`en-US\` |"
+            echo "| **Mode** | ${MODE} |"
+            echo "| **Changes Not Sent For Review** | \`${CHANGES_NOT_SENT_FOR_REVIEW}\` |"
+            echo "| **Commit** | \`${TARGET_SHA:0:7}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
