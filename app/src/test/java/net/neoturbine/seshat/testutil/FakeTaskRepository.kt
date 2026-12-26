@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.onStart
+import net.neoturbine.seshat.domain.model.ArchivedMonthsPage
 import net.neoturbine.seshat.domain.model.JournalExportData
 import net.neoturbine.seshat.domain.model.JournalMeta
 import net.neoturbine.seshat.domain.model.ReflectionSnapshot
@@ -25,10 +26,20 @@ import java.time.YearMonth
 class FakeTaskRepository(
     initialMonth: YearMonth,
     initialTasks: List<Task> = emptyList(),
+    initialArchivedMonths: Set<YearMonth>? = null,
 ) : TaskRepository {
     val store = MutableStateFlow(initialTasks.associateBy { it.id })
     val activeMonth = MutableStateFlow(initialMonth)
     val lastDailyReflectionDate = MutableStateFlow<LocalDate?>(null)
+    val archivedMonths =
+        MutableStateFlow(
+            initialArchivedMonths
+                ?: initialTasks
+                    .asSequence()
+                    .map { it.activeMonth }
+                    .filter { it.isBefore(initialMonth) }
+                    .toSet(),
+        )
 
     var failNextWrite: Boolean = false
     var failNextLoad: Boolean = false
@@ -36,7 +47,7 @@ class FakeTaskRepository(
     var failNextMetaStream: Boolean = false
     var failNextActiveMonthStream: Boolean = false
     var failNextPriorOpenTasksStream: Boolean = false
-    var failNextClosedMonthsStream: Boolean = false
+    var failNextArchivedMonthsPage: Boolean = false
     var failNextMonthDetailStream: Boolean = false
     var failNextDeleteAllUserData: Boolean = false
     var failNextJournalExport: Boolean = false
@@ -45,6 +56,8 @@ class FakeTaskRepository(
     var nextRolloverCommitResult: RolloverCommitResult? = null
     var deleteAllUserDataCalls: Int = 0
     var rolloverCalls: Int = 0
+    var lastRecordedArchivedMonths: Set<YearMonth> = emptySet()
+    var archivedMonthsPageCalls: Int = 0
     var metaSubscriptionCount: Int = 0
     var activeMonthDetailSubscriptions: Int = 0
     var createTaskCalls: Int = 0
@@ -198,6 +211,7 @@ class FakeTaskRepository(
         insertedTargetTasks: List<Task>,
         dailyReflectionDate: LocalDate?,
         advanceActiveMonth: Boolean,
+        archivedMonths: Set<YearMonth>,
     ): RolloverCommitResult {
         insertedTargetTasks.forEach { task ->
             require(task.status != TaskStatus.MIGRATED) { "Cannot create a task directly in MIGRATED status" }
@@ -234,6 +248,7 @@ class FakeTaskRepository(
 
             else -> {
                 rolloverCalls++
+                lastRecordedArchivedMonths = archivedMonths
                 val next = currentStore.toMutableMap()
                 updatedClosingTasks.forEach { next[it.id] = it }
                 insertedTargetTasks.forEach { target ->
@@ -242,6 +257,9 @@ class FakeTaskRepository(
                     }
                 }
                 store.value = next
+                if (archivedMonths.isNotEmpty()) {
+                    this.archivedMonths.value = this.archivedMonths.value + archivedMonths
+                }
                 if (advanceActiveMonth) {
                     activeMonth.value = targetMonth
                     if (dailyReflectionDate != null) {
@@ -253,14 +271,39 @@ class FakeTaskRepository(
         }
     }
 
-    override fun observeClosedMonthsTasks(beforeMonth: YearMonth): Flow<List<Task>> =
-        flow {
-            if (failNextClosedMonthsStream) {
-                failNextClosedMonthsStream = false
-                throw IOException("Simulated closed months stream failure")
-            }
-            emitAll(store.map { map -> map.values.filter { it.activeMonth.isBefore(beforeMonth) } })
+    override suspend fun getNonEmptyMonthsInRange(
+        startInclusive: YearMonth,
+        endExclusive: YearMonth,
+        knownNonEmptyMonths: Set<YearMonth>,
+    ): Set<YearMonth> {
+        if (!startInclusive.isBefore(endExclusive)) return emptySet()
+        return store.value.values
+            .asSequence()
+            .map { it.activeMonth }
+            .filter { !it.isBefore(startInclusive) && it.isBefore(endExclusive) }
+            .filterNot { it in knownNonEmptyMonths }
+            .toSet()
+    }
+
+    override suspend fun getArchivedMonthsPage(
+        beforeMonth: YearMonth,
+        pageSize: Int,
+    ): ArchivedMonthsPage {
+        require(pageSize > 0) { "pageSize must be positive, was $pageSize" }
+        archivedMonthsPageCalls++
+        if (failNextArchivedMonthsPage) {
+            failNextArchivedMonthsPage = false
+            throw IOException("Simulated archived months page failure")
         }
+        val matching =
+            archivedMonths.value
+                .filter { it.isBefore(beforeMonth) }
+                .sortedDescending()
+        return ArchivedMonthsPage(
+            months = matching.take(pageSize),
+            hasMore = matching.size > pageSize,
+        )
+    }
 
     override fun observeAllTasksForMonth(yearMonth: YearMonth): Flow<List<Task>> =
         flow {
@@ -289,6 +332,7 @@ class FakeTaskRepository(
         return JournalExportData(
             journalMeta = meta,
             tasks = store.value.values.toList(),
+            archivedMonths = archivedMonths.value.sorted(),
         )
     }
 
@@ -299,6 +343,7 @@ class FakeTaskRepository(
         }
         deleteAllUserDataCalls++
         store.value = emptyMap()
+        archivedMonths.value = emptySet()
         lastDailyReflectionDate.value = null
     }
 }

@@ -6,7 +6,6 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
-import com.google.firebase.firestore.FieldPath
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
@@ -34,16 +33,23 @@ import net.neoturbine.seshat.data.remote.buildJournalMetaCreateMap
 import net.neoturbine.seshat.data.remote.buildJournalMetaUpdateMap
 import net.neoturbine.seshat.data.remote.commitFirestoreWrite
 import net.neoturbine.seshat.data.remote.crashOnMainLooper
+import net.neoturbine.seshat.data.remote.deleteCollectionInServerBatches
+import net.neoturbine.seshat.data.remote.fetchArchivedMonthsPage
+import net.neoturbine.seshat.data.remote.fetchNonEmptyMonthsInRange
+import net.neoturbine.seshat.data.remote.fetchPaginatedServerDocuments
 import net.neoturbine.seshat.data.remote.findFirestoreException
 import net.neoturbine.seshat.data.remote.logFirestoreFailure
 import net.neoturbine.seshat.data.remote.lookupFirestoreDocument
+import net.neoturbine.seshat.data.remote.nextUnknownMonth
 import net.neoturbine.seshat.data.remote.requireValidFirestoreDocumentId
 import net.neoturbine.seshat.data.remote.resolveMetaExistence
+import net.neoturbine.seshat.data.remote.toArchivedYearMonthOrNull
 import net.neoturbine.seshat.data.remote.toDomainOrNull
 import net.neoturbine.seshat.data.remote.toDomainTasks
 import net.neoturbine.seshat.data.remote.toFirestoreCreateMap
 import net.neoturbine.seshat.data.remote.toJournalMeta
 import net.neoturbine.seshat.data.remote.toJournalMetaOrNull
+import net.neoturbine.seshat.domain.model.ArchivedMonthsPage
 import net.neoturbine.seshat.domain.model.JournalExportData
 import net.neoturbine.seshat.domain.model.JournalMeta
 import net.neoturbine.seshat.domain.model.ReflectionSnapshot
@@ -105,7 +111,15 @@ class FirestoreTaskRepository(
             .document(uid)
             .collection(COLLECTION_TASKS)
 
+    private fun archivedMonthsCollection(uid: String) =
+        db
+            .collection(COLLECTION_USERS)
+            .document(uid)
+            .collection(COLLECTION_ARCHIVED_MONTHS)
+
     private fun tasksPath(uid: String): String = "$COLLECTION_USERS/$uid/$COLLECTION_TASKS"
+
+    private fun archivedMonthsPath(uid: String): String = "$COLLECTION_USERS/$uid/$COLLECTION_ARCHIVED_MONTHS"
 
     private fun activeMonthTasksQuery(
         uid: String,
@@ -376,6 +390,7 @@ class FirestoreTaskRepository(
         insertedTargetTasks: List<Task>,
         dailyReflectionDate: LocalDate?,
         advanceActiveMonth: Boolean,
+        archivedMonths: Set<YearMonth>,
     ): RolloverCommitResult {
         if (connectivityRepository.isCurrentlyOffline()) {
             return RolloverCommitResult.Offline
@@ -393,11 +408,13 @@ class FirestoreTaskRepository(
                 FirestoreRolloverRequest(
                     metaRef = metaRef,
                     tasksCol = tasksCollection(uid),
+                    archivedMonthsCol = archivedMonthsCollection(uid),
                     targetMonth = targetMonth,
                     updatedClosingTasks = updatedClosingTasks,
                     insertedTargetTasks = insertedTargetTasks,
                     dailyReflectionDate = dailyReflectionDate,
                     advanceActiveMonth = advanceActiveMonth,
+                    archivedMonths = archivedMonths,
                 )
 
             result =
@@ -414,14 +431,42 @@ class FirestoreTaskRepository(
         return result
     }
 
-    override fun observeClosedMonthsTasks(beforeMonth: YearMonth): Flow<List<Task>> =
-        observeUserStream { uid ->
-            tasksPath(uid) to
-                tasksCollection(uid)
-                    .whereLessThan(FIELD_ACTIVE_MONTH, beforeMonth.toString())
-                    .snapshots()
-                    .map { it.toDomainTasks() }
+    override suspend fun getNonEmptyMonthsInRange(
+        startInclusive: YearMonth,
+        endExclusive: YearMonth,
+        knownNonEmptyMonths: Set<YearMonth>,
+    ): Set<YearMonth> {
+        val firstUnknown = nextUnknownMonth(startInclusive, endExclusive, knownNonEmptyMonths) ?: return emptySet()
+        val uid = requireUserId()
+        return runFirestoreRead(tasksPath(uid)) {
+            val source = if (connectivityRepository.isCurrentlyOffline()) Source.CACHE else Source.SERVER
+            fetchNonEmptyMonthsInRange(
+                tasksCol = tasksCollection(uid),
+                startInclusive = firstUnknown,
+                endExclusive = endExclusive,
+                knownNonEmptyMonths = knownNonEmptyMonths,
+                source = source,
+                activeMonthField = FIELD_ACTIVE_MONTH,
+            )
         }
+    }
+
+    override suspend fun getArchivedMonthsPage(
+        beforeMonth: YearMonth,
+        pageSize: Int,
+    ): ArchivedMonthsPage {
+        require(pageSize > 0) { "pageSize must be positive, was $pageSize" }
+        val uid = requireUserId()
+        return runFirestoreRead(archivedMonthsPath(uid)) {
+            val source = if (connectivityRepository.isCurrentlyOffline()) Source.CACHE else Source.SERVER
+            fetchArchivedMonthsPage(
+                archivedMonthsCol = archivedMonthsCollection(uid),
+                beforeMonth = beforeMonth,
+                pageSize = pageSize,
+                source = source,
+            )
+        }
+    }
 
     override fun observeAllTasksForMonth(yearMonth: YearMonth): Flow<List<Task>> =
         observeUserStream { uid ->
@@ -444,37 +489,26 @@ class FirestoreTaskRepository(
                     metaRef.get(Source.SERVER).await()
                 }.toJournalMetaOrNull()
             }
+        val archivedMonths =
+            runFirestoreRead(archivedMonthsPath(uid)) {
+                fetchPaginatedServerDocuments(
+                    collectionRef = archivedMonthsCollection(uid),
+                    pageSize = exportPageSize,
+                    stepTimeoutMillis = exportStepTimeoutMillis,
+                ) { page -> page.documents.mapNotNull { it.toArchivedYearMonthOrNull() } }
+            }
         val tasks =
             runFirestoreRead(tasksPath(uid)) {
-                val orderedTasks = tasksCollection(uid).orderBy(FieldPath.documentId())
-                val collected = mutableListOf<Task>()
-                var lastDoc: DocumentSnapshot? = null
-                var hasMore = true
-                while (hasMore) {
-                    val pageQuery =
-                        if (lastDoc == null) {
-                            orderedTasks.limit(exportPageSize)
-                        } else {
-                            orderedTasks.startAfter(lastDoc).limit(exportPageSize)
-                        }
-                    val page =
-                        withTimeout(exportStepTimeoutMillis) {
-                            pageQuery.get(Source.SERVER).await()
-                        }
-                    val docs = page.documents
-                    if (page.isEmpty) {
-                        hasMore = false
-                    } else {
-                        collected += page.toDomainTasks()
-                        hasMore = docs.size >= exportPageSize
-                        lastDoc = docs.lastOrNull()
-                    }
-                }
-                collected
+                fetchPaginatedServerDocuments(
+                    collectionRef = tasksCollection(uid),
+                    pageSize = exportPageSize,
+                    stepTimeoutMillis = exportStepTimeoutMillis,
+                ) { page -> page.toDomainTasks() }
             }
         return JournalExportData(
             journalMeta = journalMeta,
             tasks = tasks,
+            archivedMonths = archivedMonths,
         )
     }
 
@@ -493,22 +527,20 @@ class FirestoreTaskRepository(
             }
             metaDocKnownToExist = false
 
-            val tasksCol = tasksCollection(uid)
+            setPath(archivedMonthsPath(uid))
+            deleteCollectionInServerBatches(
+                db = db,
+                collectionRef = archivedMonthsCollection(uid),
+                batchSize = DELETE_USER_DATA_BATCH_SIZE,
+                stepTimeoutMillis = deleteUserDataStepTimeoutMillis,
+            )
             setPath(tasksPath(uid))
-            while (true) {
-                val page =
-                    withTimeout(deleteUserDataStepTimeoutMillis) {
-                        tasksCol.limit(DELETE_USER_DATA_BATCH_SIZE).get(Source.SERVER).await()
-                    }
-                if (page.isEmpty) break
-                val batch = db.batch()
-                page.documents.forEach { doc ->
-                    batch.delete(doc.reference)
-                }
-                withTimeout(deleteUserDataStepTimeoutMillis) {
-                    batch.commit().await()
-                }
-            }
+            deleteCollectionInServerBatches(
+                db = db,
+                collectionRef = tasksCollection(uid),
+                batchSize = DELETE_USER_DATA_BATCH_SIZE,
+                stepTimeoutMillis = deleteUserDataStepTimeoutMillis,
+            )
         }
 
     private suspend fun <T> runFirestoreRead(
@@ -657,6 +689,7 @@ class FirestoreTaskRepository(
     private companion object {
         const val COLLECTION_USERS = "users"
         const val COLLECTION_JOURNAL_META = "journal_meta"
+        const val COLLECTION_ARCHIVED_MONTHS = "archived_months"
         const val COLLECTION_TASKS = "tasks"
         const val DOC_META_STATE = "state"
         const val DELETE_USER_DATA_BATCH_SIZE = 450L

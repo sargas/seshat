@@ -129,6 +129,41 @@ class FirestoreRolloverBatchPlannerTest {
         )
     }
 
+    @Test
+    fun `places deduplicated sorted RecordArchivedMonth ops before AdvanceMeta and accounts for them in budget`() {
+        val close = closingTask("close-1", TaskStatus.DONE)
+        val oct = YearMonth.of(2026, 10)
+        val nov = YearMonth.of(2026, 11)
+
+        val batches =
+            planRolloverBatches(
+                updatedClosingTasks = listOf(close),
+                insertedTargetTasks = emptyList(),
+                includeAdvanceMeta = true,
+                archivedMonths = listOf(nov, oct, nov),
+            )
+
+        assertEquals(1, batches.size)
+        assertEquals(
+            listOf(
+                RolloverWriteOp.CloseTask(close),
+                RolloverWriteOp.RecordArchivedMonth(oct),
+                RolloverWriteOp.RecordArchivedMonth(nov),
+                RolloverWriteOp.AdvanceMeta,
+            ),
+            batches.single(),
+        )
+        assertFalse(
+            canExecuteRolloverInSingleTransaction(
+                updatedClosingTasks = (1..224).map { closingTask("c-$it", TaskStatus.MIGRATED) },
+                insertedTargetTasks = (1..224).map { targetTask("t-$it", originTaskId = "c-$it") },
+                includeAdvanceMeta = true,
+                archivedMonthsCount = 2,
+                maxOpsPerBatch = 450,
+            ),
+        )
+    }
+
     private fun closingTask(
         id: String,
         status: TaskStatus,

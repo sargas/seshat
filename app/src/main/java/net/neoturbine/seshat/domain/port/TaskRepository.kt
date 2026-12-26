@@ -1,6 +1,7 @@
 package net.neoturbine.seshat.domain.port
 
 import kotlinx.coroutines.flow.Flow
+import net.neoturbine.seshat.domain.model.ArchivedMonthsPage
 import net.neoturbine.seshat.domain.model.JournalExportData
 import net.neoturbine.seshat.domain.model.JournalMeta
 import net.neoturbine.seshat.domain.model.ReflectionSnapshot
@@ -71,9 +72,10 @@ interface TaskRepository {
     suspend fun deleteTask(id: String)
 
     /**
-     * Atomically applies Monthly Reflection closing updates and carried-over target tasks.
-     * When [advanceActiveMonth] is true, also advances `activeYearMonth` to [targetMonth] and
-     * records [dailyReflectionDate] as covered in the same transaction.
+     * Atomically applies Monthly Reflection closing updates, carried-over target tasks, and newly
+     * archived month index entries. When [advanceActiveMonth] is true, also advances
+     * `activeYearMonth` to [targetMonth] and records [dailyReflectionDate] as covered in the same
+     * transaction.
      */
     suspend fun applyRollover(
         targetMonth: YearMonth,
@@ -81,9 +83,27 @@ interface TaskRepository {
         insertedTargetTasks: List<Task>,
         dailyReflectionDate: LocalDate?,
         advanceActiveMonth: Boolean = true,
+        archivedMonths: Set<YearMonth> = emptySet(),
     ): RolloverCommitResult
 
-    fun observeClosedMonthsTasks(beforeMonth: YearMonth): Flow<List<Task>>
+    /**
+     * Returns distinct months in `[startInclusive, endExclusive)` that contain at least one task
+     * of any status, skipping months already present in [knownNonEmptyMonths].
+     */
+    suspend fun getNonEmptyMonthsInRange(
+        startInclusive: YearMonth,
+        endExclusive: YearMonth,
+        knownNonEmptyMonths: Set<YearMonth> = emptySet(),
+    ): Set<YearMonth>
+
+    /**
+     * Fetches one bounded, reverse-chronological page of closed months strictly earlier than
+     * [beforeMonth] from the synced `archived_months` index.
+     */
+    suspend fun getArchivedMonthsPage(
+        beforeMonth: YearMonth,
+        pageSize: Int = DEFAULT_ARCHIVED_MONTHS_PAGE_SIZE,
+    ): ArchivedMonthsPage
 
     fun observeAllTasksForMonth(yearMonth: YearMonth): Flow<List<Task>>
 
@@ -94,9 +114,13 @@ interface TaskRepository {
     suspend fun fetchJournalExportData(): JournalExportData
 
     /**
-     * Permanently deletes all cloud journal data (`journal_meta/state` and all tasks, including
-     * archived `MIGRATED` snapshots) for the currently signed-in user. Requires online connectivity
-     * and server acknowledgment before returning.
+     * Permanently deletes all cloud journal data (`journal_meta/state`, `archived_months`, and all
+     * tasks, including archived `MIGRATED` snapshots) for the currently signed-in user. Requires
+     * online connectivity and server acknowledgment before returning.
      */
     suspend fun deleteAllUserData()
+
+    companion object {
+        const val DEFAULT_ARCHIVED_MONTHS_PAGE_SIZE: Int = 12
+    }
 }

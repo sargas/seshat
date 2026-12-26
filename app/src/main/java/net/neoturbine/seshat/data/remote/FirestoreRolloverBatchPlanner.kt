@@ -1,6 +1,7 @@
 package net.neoturbine.seshat.data.remote
 
 import net.neoturbine.seshat.domain.model.Task
+import java.time.YearMonth
 
 internal const val DEFAULT_MAX_ROLLOVER_BATCH_OPS = 450
 
@@ -13,6 +14,10 @@ internal sealed interface RolloverWriteOp {
         val task: Task,
     ) : RolloverWriteOp
 
+    data class RecordArchivedMonth(
+        val yearMonth: YearMonth,
+    ) : RolloverWriteOp
+
     data object AdvanceMeta : RolloverWriteOp
 }
 
@@ -23,23 +28,25 @@ internal fun canExecuteRolloverInSingleTransaction(
     updatedClosingTasks: List<Task>,
     insertedTargetTasks: List<Task>,
     includeAdvanceMeta: Boolean = true,
+    archivedMonthsCount: Int = 0,
     maxOpsPerBatch: Int = DEFAULT_MAX_ROLLOVER_BATCH_OPS,
 ): Boolean {
     val metaOps = if (includeAdvanceMeta) 1 else 0
-    return updatedClosingTasks.size + insertedTargetTasks.size + metaOps <= maxOpsPerBatch
+    return updatedClosingTasks.size + insertedTargetTasks.size + archivedMonthsCount + metaOps <= maxOpsPerBatch
 }
 
 /**
  * Plans Firestore `WriteBatch` chunks for Monthly Rollover so that every closing task
  * (`MIGRATED`) and its linked target task(s) (`originTaskId == closingTask.id`) stay in the
- * exact same batch chunk, never exceeding [maxOpsPerBatch], with [RolloverWriteOp.AdvanceMeta]
- * always committed in the final chunk when [includeAdvanceMeta] is true.
+ * exact same batch chunk, never exceeding [maxOpsPerBatch], with archived-month index writes and
+ * [RolloverWriteOp.AdvanceMeta] committed at the tail.
  */
 internal fun planRolloverBatches(
     updatedClosingTasks: List<Task>,
     insertedTargetTasks: List<Task>,
     maxOpsPerBatch: Int = DEFAULT_MAX_ROLLOVER_BATCH_OPS,
     includeAdvanceMeta: Boolean = true,
+    archivedMonths: List<YearMonth> = emptyList(),
 ): List<List<RolloverWriteOp>> {
     require(maxOpsPerBatch >= 2) { "maxOpsPerBatch must be at least 2 to hold a closing/target pair" }
 
@@ -75,6 +82,13 @@ internal fun planRolloverBatches(
         .filter { it.id !in pairedTargetIds }
         .forEach { orphanTarget ->
             atomicUnits.add(listOf(RolloverWriteOp.CreateTargetTask(orphanTarget)))
+        }
+
+    archivedMonths
+        .distinct()
+        .sorted()
+        .forEach { month ->
+            atomicUnits.add(listOf(RolloverWriteOp.RecordArchivedMonth(month)))
         }
 
     if (includeAdvanceMeta) {

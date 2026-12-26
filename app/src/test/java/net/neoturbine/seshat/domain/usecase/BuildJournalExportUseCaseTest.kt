@@ -169,6 +169,10 @@ class BuildJournalExportUseCaseTest {
                 snapshot.journalMeta,
             )
             assertEquals(
+                listOf(YearMonth.of(2026, 10), YearMonth.of(2026, 11)),
+                snapshot.archivedMonths,
+            )
+            assertEquals(
                 listOf("task-oct-1", "task-nov-1", "task-dec-1", "task-dec-2"),
                 snapshot.tasks.map { it.id },
             )
@@ -198,6 +202,7 @@ class BuildJournalExportUseCaseTest {
 
             assertTrue(result is JournalExportResult.Success)
             assertNull(capturedSnapshot?.journalMeta)
+            assertTrue(capturedSnapshot?.archivedMonths?.isEmpty() == true)
             assertTrue(capturedSnapshot?.tasks?.isEmpty() == true)
         }
 

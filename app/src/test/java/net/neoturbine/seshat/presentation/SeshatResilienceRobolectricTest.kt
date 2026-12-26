@@ -440,8 +440,14 @@ class SeshatResilienceRobolectricTest {
         composeTestRule.onNodeWithTag("menu_past_months_archive").performClick()
         composeTestRule.waitForIdle()
 
-        // Newest closed month (2026-10) is visible at the top
+        // Newest closed month (2026-10) is visible at the top; older year loads via bounded pagination
         composeTestRule.onNodeWithTag("archive_month_card_2026-10").assertIsDisplayed()
+        composeTestRule
+            .onNodeWithTag("archive_month_list")
+            .performScrollToKey("archive_pagination_footer")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("archive_load_more_button").performClick()
+        composeTestRule.waitForIdle()
 
         // Scroll across 2026 -> 2025 -> 2024 down to November 2024
         composeTestRule

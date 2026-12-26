@@ -71,6 +71,7 @@ class JsonJournalExportSerializerTest {
                         activeYearMonth = YearMonth.of(2026, 12),
                         lastDailyReflectionDate = LocalDate.of(2026, 12, 24),
                     ),
+                archivedMonths = listOf(YearMonth.of(2026, 10), YearMonth.of(2026, 11)),
                 tasks = listOf(migratedOrigin, carriedTask),
             )
 
@@ -92,6 +93,9 @@ class JsonJournalExportSerializerTest {
         val meta = root.getValue("journalMeta").jsonObject
         assertEquals("2026-12", meta.getValue("activeYearMonth").jsonPrimitive.content)
         assertEquals("2026-12-24", meta.getValue("lastDailyReflectionDate").jsonPrimitive.content)
+
+        val archivedMonths = root.getValue("archivedMonths").jsonArray
+        assertEquals(listOf("2026-10", "2026-11"), archivedMonths.map { it.jsonPrimitive.content })
 
         val tasks = root.getValue("tasks").jsonArray
         assertEquals(2, tasks.size)
@@ -133,6 +137,7 @@ class JsonJournalExportSerializerTest {
         assertEquals(JsonNull, account.getValue("email"))
         assertEquals(JsonNull, account.getValue("displayName"))
         assertEquals(JsonNull, root.getValue("journalMeta"))
+        assertEquals(0, root.getValue("archivedMonths").jsonArray.size)
         assertEquals(0, root.getValue("tasks").jsonArray.size)
     }
 }

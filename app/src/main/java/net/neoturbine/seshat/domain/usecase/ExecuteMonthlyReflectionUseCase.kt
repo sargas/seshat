@@ -67,6 +67,23 @@ class ExecuteMonthlyReflectionUseCase(
         val plan =
             buildRolloverPlan(openQueue = openQueue, decisions = decisions, targetMonth = targetMonth, today = today)
         val advanceActiveMonth = mode == RolloverMode.MONTHLY_ADVANCE
+        val knownArchivedMonths =
+            plan.updatedClosing
+                .asSequence()
+                .map { it.activeMonth }
+                .filter { it.isBefore(targetMonth) }
+                .toSet()
+        val archivedMonths =
+            if (advanceActiveMonth) {
+                knownArchivedMonths +
+                    taskRepository.getNonEmptyMonthsInRange(
+                        startInclusive = currentActiveMonth,
+                        endExclusive = targetMonth,
+                        knownNonEmptyMonths = knownArchivedMonths,
+                    )
+            } else {
+                knownArchivedMonths
+            }
         val commitResult =
             taskRepository.applyRollover(
                 targetMonth = targetMonth,
@@ -74,6 +91,7 @@ class ExecuteMonthlyReflectionUseCase(
                 insertedTargetTasks = plan.insertedTarget,
                 dailyReflectionDate = if (advanceActiveMonth) today else null,
                 advanceActiveMonth = advanceActiveMonth,
+                archivedMonths = archivedMonths,
             )
 
         return mapCommitResult(

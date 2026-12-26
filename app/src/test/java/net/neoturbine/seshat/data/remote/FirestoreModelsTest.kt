@@ -1,6 +1,7 @@
 package net.neoturbine.seshat.data.remote
 
 import com.google.firebase.Timestamp
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
@@ -10,6 +11,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.mockito.Mockito
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -392,5 +394,34 @@ class FirestoreModelsTest {
         assertEquals(TaskStatus.DONE.name, map["status"])
         assertEquals(FieldValue.delete(), map["resolvedAtEpochMillis"])
         assertEquals(FieldValue.serverTimestamp(), map["updatedAt"])
+    }
+
+    // --- buildArchivedMonthCreateMap & toArchivedYearMonthOrNull ---
+
+    @Test
+    fun `buildArchivedMonthCreateMap serializes yearMonth and archivedAt server timestamp`() {
+        val map = buildArchivedMonthCreateMap(YearMonth.of(2026, 11))
+
+        assertEquals(setOf("yearMonth", "archivedAt"), map.keys)
+        assertEquals("2026-11", map["yearMonth"])
+        assertEquals(FieldValue.serverTimestamp(), map["archivedAt"])
+    }
+
+    @Test
+    fun `toArchivedYearMonthOrNull validates document ID and matching yearMonth field`() {
+        fun snap(
+            id: String,
+            yearMonthField: String?,
+        ): DocumentSnapshot =
+            Mockito.mock(DocumentSnapshot::class.java).also {
+                Mockito.`when`(it.id).thenReturn(id)
+                Mockito.`when`(it.getString("yearMonth")).thenReturn(yearMonthField)
+            }
+
+        assertEquals(YearMonth.of(2026, 11), snap("2026-11", "2026-11").toArchivedYearMonthOrNull())
+        assertEquals(YearMonth.of(2026, 11), snap("2026-11", null).toArchivedYearMonthOrNull())
+        assertNull(snap("2026-13", "2026-13").toArchivedYearMonthOrNull())
+        assertNull(snap("bad-id", "bad-id").toArchivedYearMonthOrNull())
+        assertNull(snap("2026-11", "2026-10").toArchivedYearMonthOrNull())
     }
 }

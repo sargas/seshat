@@ -27,11 +27,14 @@ function userRefs(db, uid = ALICE_UID) {
   const userDoc = db.collection("users").doc(uid);
   const metaCol = userDoc.collection("journal_meta");
   const tasksCol = userDoc.collection("tasks");
+  const archivedMonthsCol = userDoc.collection("archived_months");
   return {
     metaRef: metaCol.doc("state"),
     metaDoc: (id) => metaCol.doc(id),
     tasksCol,
     taskRef: (id) => tasksCol.doc(id),
+    archivedMonthsCol,
+    archivedMonthRef: (monthId) => archivedMonthsCol.doc(monthId),
   };
 }
 
@@ -57,6 +60,14 @@ function validMetaPayload(overrides = {}) {
     activeYearMonth: "2026-11",
     createdAt: now,
     updatedAt: now,
+    ...overrides,
+  };
+}
+
+function validArchivedMonthPayload(monthId = "2026-11", overrides = {}) {
+  return {
+    yearMonth: monthId,
+    archivedAt: pastDate(),
     ...overrides,
   };
 }
@@ -885,5 +896,94 @@ describe("Firestore Security Rules", () => {
 
     assert.equal((await metaRef.get()).exists, false);
     assert.equal((await tasksCol.get()).empty, true);
+  });
+
+  // --- ARCHIVED MONTHS INDEX ---
+
+  test("Archived months: unauthenticated and cross-user access are denied across all operations", async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const bob = userRefs(context.firestore(), BOB_UID);
+      await bob.archivedMonthRef("2026-11").set(validArchivedMonthPayload("2026-11"));
+    });
+
+    const unauth = userRefs(testEnv.unauthenticatedContext().firestore(), ALICE_UID);
+    for (const [label, op] of [
+      ["unauth get", () => unauth.archivedMonthRef("2026-11").get()],
+      ["unauth list", () => unauth.archivedMonthsCol.get()],
+      ["unauth create", () => unauth.archivedMonthRef("2026-11").set(validArchivedMonthPayload("2026-11"))],
+      ["unauth delete", () => unauth.archivedMonthRef("2026-11").delete()],
+    ]) {
+      await expectFails(op(), label);
+    }
+
+    const aliceOnBob = userRefs(testEnv.authenticatedContext(ALICE_UID).firestore(), BOB_UID);
+    for (const [label, op] of [
+      ["cross-user get", () => aliceOnBob.archivedMonthRef("2026-11").get()],
+      ["cross-user list", () => aliceOnBob.archivedMonthsCol.get()],
+      ["cross-user create", () => aliceOnBob.archivedMonthRef("2026-10").set(validArchivedMonthPayload("2026-10"))],
+      ["cross-user update", () => aliceOnBob.archivedMonthRef("2026-11").update({ archivedAt: pastDate(500) })],
+      ["cross-user delete", () => aliceOnBob.archivedMonthRef("2026-11").delete()],
+    ]) {
+      await expectFails(op(), label);
+    }
+  });
+
+  test("Archived months: owner can create valid records, paginate descending, and delete, while updates and malformed payloads fail", async () => {
+    const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+    const FieldValue = fieldValue(aliceDb);
+    const { archivedMonthsCol, archivedMonthRef } = userRefs(aliceDb);
+
+    // Valid creates (including serverTimestamp)
+    await assertSucceeds(
+      archivedMonthRef("2026-10").set({
+        yearMonth: "2026-10",
+        archivedAt: FieldValue.serverTimestamp(),
+      })
+    );
+    await assertSucceeds(archivedMonthRef("2026-11").set(validArchivedMonthPayload("2026-11")));
+
+    // Owner get & reverse-chronological paginated list
+    assert.equal((await assertSucceeds(archivedMonthRef("2026-11").get())).data().yearMonth, "2026-11");
+    const pageSnap = await assertSucceeds(
+      archivedMonthsCol
+        .where("yearMonth", "<", "2026-12")
+        .orderBy("yearMonth", "desc")
+        .limit(1)
+        .get()
+    );
+    assert.deepEqual(
+      pageSnap.docs.map((d) => d.id),
+      ["2026-11"]
+    );
+
+    // Immutable: update is denied
+    await expectFails(
+      archivedMonthRef("2026-11").update({ archivedAt: pastDate(200) }),
+      "archived_months update denied"
+    );
+
+    // Malformed IDs, mismatched yearMonth, extra/missing fields, and future timestamps fail
+    const futureDate = new Date(Date.now() + 60_000);
+    for (const [label, monthId, payload] of [
+      ["invalid monthId", "2026-13", validArchivedMonthPayload("2026-13")],
+      ["non-monthId", "bad-id", validArchivedMonthPayload("bad-id")],
+      ["mismatched yearMonth", "2026-09", validArchivedMonthPayload("2026-08")],
+      ["missing archivedAt", "2026-09", { yearMonth: "2026-09" }],
+      ["missing yearMonth", "2026-09", { archivedAt: pastDate() }],
+      ["extra field", "2026-09", { ...validArchivedMonthPayload("2026-09"), taskCount: 5 }],
+      ["future archivedAt", "2026-09", validArchivedMonthPayload("2026-09", { archivedAt: futureDate })],
+      ["non-timestamp archivedAt", "2026-09", validArchivedMonthPayload("2026-09", { archivedAt: "2026-09-01" })],
+    ]) {
+      await expectFails(archivedMonthRef(monthId).set(payload), label);
+    }
+
+    // Invalid doc ID rejected on get & delete
+    await expectFails(archivedMonthRef("invalid").get(), "invalid monthId get");
+    await expectFails(archivedMonthRef("invalid").delete(), "invalid monthId delete");
+
+    // Owner delete succeeds (self-service account deletion)
+    await assertSucceeds(archivedMonthRef("2026-10").delete());
+    await assertSucceeds(archivedMonthRef("2026-11").delete());
+    assert.equal((await archivedMonthsCol.get()).empty, true);
   });
 });

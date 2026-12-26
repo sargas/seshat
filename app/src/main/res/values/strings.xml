@@ -31,6 +31,7 @@
     <string name="loading_journal_cd">Loading journal</string>
     <string name="loading_monthly_reflection_cd">Loading monthly reflection</string>
     <string name="loading_archive_cd">Loading past months</string>
+    <string name="loading_more_archive_cd">Loading earlier months</string>
     <string name="loading_archive_month_cd">Loading %1$s</string>
     <string name="rollover_committing_cd">Completing %1$s rollover</string>
     <string name="rollover_recovery_committing_cd">Finishing review of earlier items</string>
@@ -152,6 +153,8 @@
     <string name="archive_month_empty_body">No entries were recorded for %1$s.</string>
     <string name="archive_error_load_title">Could not load past months</string>
     <string name="archive_error_load_body">Something went wrong while loading your archive. Please try again.</string>
+    <string name="archive_load_earlier_months">Load earlier months</string>
+    <string name="archive_load_more_error">Could not load earlier months.</string>
     <string name="archive_month_error_load_title">Could not load %1$s</string>
     <string name="archive_month_error_load_body">Something went wrong while loading this month. Please try again.</string>
     <string name="archive_task_done_cd">Completed: %1$s</string>

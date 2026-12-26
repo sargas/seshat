@@ -29,6 +29,7 @@ fun ArchiveListDetailScreen(
     onRetry: () -> Unit,
     detailPane: @Composable (yearMonth: YearMonth, showBack: Boolean, onBack: () -> Unit) -> Unit,
     modifier: Modifier = Modifier,
+    onLoadMore: () -> Unit = {},
 ) {
     val navigator = rememberListDetailPaneScaffoldNavigator<String>()
     val coroutineScope = rememberCoroutineScope()
@@ -59,6 +60,7 @@ fun ArchiveListDetailScreen(
                         },
                         onNavigateBack = onNavigateBack,
                         onRetry = onRetry,
+                        onLoadMore = onLoadMore,
                     )
                 }
             }

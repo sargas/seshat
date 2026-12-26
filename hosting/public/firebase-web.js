@@ -21,6 +21,7 @@ import {
 import {
   buildExportFilename,
   buildExportPayload,
+  normalizeArchivedMonthRecord,
   normalizeJournalMeta,
   normalizeTaskRecord,
   serializeExportPayload,
@@ -79,33 +80,48 @@ export function describeFirebaseError(error, fallbackMessage) {
   }
 }
 
-export async function fetchAllJournalExportData(db, uid, onStatus = () => {}) {
-  onStatus("Loading journal metadata…");
-  const metaRef = doc(db, "users", uid, "journal_meta", "state");
-  const metaSnap = await getDoc(metaRef);
-  const journalMeta = metaSnap.exists() ? normalizeJournalMeta(metaSnap.data()) : null;
-
-  onStatus("Loading journal tasks and archives…");
-  const tasksCol = collection(db, "users", uid, "tasks");
-  const tasks = [];
+async function fetchPaginatedCollection(colRef, mapDoc) {
+  const results = [];
   let lastDoc = null;
 
   while (true) {
     const pageQuery = lastDoc
-      ? query(tasksCol, orderBy(documentId()), startAfter(lastDoc), limit(EXPORT_PAGE_SIZE))
-      : query(tasksCol, orderBy(documentId()), limit(EXPORT_PAGE_SIZE));
+      ? query(colRef, orderBy(documentId()), startAfter(lastDoc), limit(EXPORT_PAGE_SIZE))
+      : query(colRef, orderBy(documentId()), limit(EXPORT_PAGE_SIZE));
     const pageSnap = await getDocs(pageQuery);
     if (pageSnap.empty) break;
 
     pageSnap.forEach((docSnap) => {
-      tasks.push(normalizeTaskRecord(docSnap.id, docSnap.data()));
+      const mapped = mapDoc(docSnap);
+      if (mapped !== null) results.push(mapped);
     });
 
     if (pageSnap.size < EXPORT_PAGE_SIZE) break;
     lastDoc = pageSnap.docs[pageSnap.docs.length - 1];
   }
 
-  return { journalMeta, tasks };
+  return results;
+}
+
+export async function fetchAllJournalExportData(db, uid, onStatus = () => {}) {
+  onStatus("Loading journal metadata…");
+  const metaRef = doc(db, "users", uid, "journal_meta", "state");
+  const metaSnap = await getDoc(metaRef);
+  const journalMeta = metaSnap.exists() ? normalizeJournalMeta(metaSnap.data()) : null;
+
+  onStatus("Loading archived months index…");
+  const archivedMonthsCol = collection(db, "users", uid, "archived_months");
+  const archivedMonths = await fetchPaginatedCollection(archivedMonthsCol, (docSnap) =>
+    normalizeArchivedMonthRecord(docSnap.id, docSnap.data())
+  );
+
+  onStatus("Loading journal tasks and archives…");
+  const tasksCol = collection(db, "users", uid, "tasks");
+  const tasks = await fetchPaginatedCollection(tasksCol, (docSnap) =>
+    normalizeTaskRecord(docSnap.id, docSnap.data())
+  );
+
+  return { journalMeta, archivedMonths, tasks };
 }
 
 export function triggerJsonDownload(filename, jsonContent) {
@@ -122,12 +138,13 @@ export function triggerJsonDownload(filename, jsonContent) {
 }
 
 export async function fetchAndDownloadJournalExport(db, user, onStatus = () => {}) {
-  const { journalMeta, tasks } = await fetchAllJournalExportData(db, user.uid, onStatus);
+  const { journalMeta, archivedMonths, tasks } = await fetchAllJournalExportData(db, user.uid, onStatus);
   onStatus("Preparing JSON file…");
   const now = new Date();
   const payload = buildExportPayload({
     user,
     journalMeta,
+    archivedMonths,
     tasks,
     exportedAt: now,
   });

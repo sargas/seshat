@@ -110,28 +110,39 @@ function isRecentLogin(user) {
   return Date.now() - parsedMs < RECENT_LOGIN_MAX_AGE_MS;
 }
 
-async function deleteAllFirestoreUserData(uid) {
-  showStatus("Deleting journal metadata…");
-  const metaRef = doc(db, "users", uid, "journal_meta", "state");
-  await deleteDoc(metaRef);
-
-  const tasksCol = collection(db, "users", uid, "tasks");
+async function deleteCollectionInBatches(colRef, formatStatus) {
   let deletedCount = 0;
   while (true) {
-    const pageSnap = await getDocs(query(tasksCol, limit(DELETE_BATCH_SIZE)));
+    const pageSnap = await getDocs(query(colRef, limit(DELETE_BATCH_SIZE)));
     if (pageSnap.empty) break;
 
-    showStatus(
-      deletedCount === 0
-        ? "Deleting journal tasks and archives…"
-        : `Deleting journal tasks and archives (${deletedCount} removed)…`
-    );
+    showStatus(formatStatus(deletedCount));
 
     const batch = writeBatch(db);
     pageSnap.forEach((docSnap) => batch.delete(docSnap.ref));
     await batch.commit();
     deletedCount += pageSnap.size;
   }
+}
+
+async function deleteAllFirestoreUserData(uid) {
+  showStatus("Deleting journal metadata…");
+  const metaRef = doc(db, "users", uid, "journal_meta", "state");
+  await deleteDoc(metaRef);
+
+  const archivedMonthsCol = collection(db, "users", uid, "archived_months");
+  await deleteCollectionInBatches(archivedMonthsCol, (deletedCount) =>
+    deletedCount === 0
+      ? "Deleting archived months index…"
+      : `Deleting archived months index (${deletedCount} removed)…`
+  );
+
+  const tasksCol = collection(db, "users", uid, "tasks");
+  await deleteCollectionInBatches(tasksCol, (deletedCount) =>
+    deletedCount === 0
+      ? "Deleting journal tasks and archives…"
+      : `Deleting journal tasks and archives (${deletedCount} removed)…`
+  );
 }
 
 async function handleSignIn() {

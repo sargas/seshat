@@ -14,3 +14,14 @@ data class ArchivedMonthDetail(
     val isEmpty: Boolean
         get() = monthlySpread.isEmpty() && dailyLogs.isEmpty()
 }
+
+/**
+ * One bounded, reverse-chronological page of closed months from the synced archive index.
+ */
+data class ArchivedMonthsPage(
+    val months: List<YearMonth>,
+    val hasMore: Boolean,
+) {
+    val nextCursor: YearMonth?
+        get() = months.lastOrNull()
+}

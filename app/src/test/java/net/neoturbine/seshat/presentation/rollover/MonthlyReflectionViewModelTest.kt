@@ -805,6 +805,7 @@ class MonthlyReflectionViewModelTest {
                         insertedTargetTasks: List<Task>,
                         dailyReflectionDate: LocalDate?,
                         advanceActiveMonth: Boolean,
+                        archivedMonths: Set<YearMonth>,
                     ): RolloverCommitResult {
                         repo.updateTask(
                             existing = lateTask,

@@ -8,6 +8,7 @@ import net.neoturbine.seshat.domain.model.JournalMeta
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.UserAccount
 import net.neoturbine.seshat.domain.port.JournalExportSerializer
+import java.time.YearMonth
 
 /**
  * Serializes a [JournalExportSnapshot] to pretty-printed UTF-8 JSON with intuitive field names.
@@ -29,6 +30,7 @@ class JsonJournalExportSerializer : JournalExportSerializer {
                 exportedAt = snapshot.exportedAt.toString(),
                 account = snapshot.account.toExportDto(),
                 journalMeta = snapshot.journalMeta?.toExportDto(),
+                archivedMonths = snapshot.archivedMonths.map(YearMonth::toString),
                 tasks = snapshot.tasks.map(Task::toExportDto),
             )
         return json.encodeToString(document) + "\n"
@@ -45,6 +47,7 @@ private data class JournalExportDocumentDto(
     val exportedAt: String,
     val account: JournalExportAccountDto,
     val journalMeta: JournalExportMetaDto?,
+    val archivedMonths: List<String>,
     val tasks: List<JournalExportTaskDto>,
 )
 

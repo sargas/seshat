@@ -49,6 +49,7 @@ class BuildJournalExportUseCase(
                     account = account,
                     journalMeta = data.journalMeta,
                     tasks = data.tasks.sortedWith(ExportTaskComparator),
+                    archivedMonths = data.archivedMonths.distinct().sorted(),
                 )
             JournalExportResult.Success(
                 suggestedFileName = "seshat-journal-${clockProvider.today()}.json",

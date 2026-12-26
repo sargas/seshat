@@ -1,4 +1,5 @@
 const SCHEMA_VERSION = 1;
+const YEAR_MONTH_PATTERN = /^[0-9]{4}-(0[1-9]|1[0-2])$/;
 
 function padTwo(value) {
   return String(value).padStart(2, "0");
@@ -45,6 +46,16 @@ export function normalizeJournalMeta(data) {
   };
 }
 
+export function normalizeArchivedMonthRecord(id, data = {}) {
+  if (typeof id !== "string" || !YEAR_MONTH_PATTERN.test(id)) {
+    return null;
+  }
+  if (data && typeof data.yearMonth === "string" && data.yearMonth !== id) {
+    return null;
+  }
+  return id;
+}
+
 export function normalizeTaskRecord(id, data = {}) {
   return {
     id,
@@ -73,7 +84,16 @@ export function compareTasksForExport(a, b) {
   );
 }
 
-export function buildExportPayload({ user, journalMeta, tasks, exportedAt = new Date() }) {
+export function buildExportPayload({
+  user,
+  journalMeta,
+  archivedMonths = [],
+  tasks,
+  exportedAt = new Date(),
+}) {
+  const sortedArchivedMonths = [
+    ...new Set((archivedMonths || []).filter((month) => typeof month === "string" && YEAR_MONTH_PATTERN.test(month))),
+  ].sort(compareStrings);
   const sortedTasks = [...(tasks || [])].sort(compareTasksForExport);
   return {
     schemaVersion: SCHEMA_VERSION,
@@ -84,6 +104,7 @@ export function buildExportPayload({ user, journalMeta, tasks, exportedAt = new 
       displayName: user?.displayName ?? null,
     },
     journalMeta: journalMeta ?? null,
+    archivedMonths: sortedArchivedMonths,
     tasks: sortedTasks,
   };
 }

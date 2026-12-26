@@ -4,18 +4,15 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
-import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.usecase.BuildArchiveUseCase
 import net.neoturbine.seshat.testutil.FakeClockProvider
 import net.neoturbine.seshat.testutil.FakeTaskRepository
 import net.neoturbine.seshat.testutil.MainDispatcherRule
-import net.neoturbine.seshat.testutil.testTask
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
-import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -24,38 +21,22 @@ class ArchiveViewModelTest {
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule()
 
+    private val aug = YearMonth.of(2026, 8)
+    private val sep = YearMonth.of(2026, 9)
     private val oct = YearMonth.of(2026, 10)
     private val nov = YearMonth.of(2026, 11)
     private val dec = YearMonth.of(2026, 12)
 
     @Test
-    fun `lists closed months reverse-chronologically`() =
+    fun `lists closed months reverse-chronologically in a single page when within page size`() =
         runTest {
-            val tasks =
-                listOf(
-                    testTask(
-                        id = "oct-1",
-                        title = "October finished item",
-                        status = TaskStatus.DONE,
-                        loggedDate = LocalDate.of(2026, 10, 8),
-                    ),
-                    testTask(
-                        id = "nov-1",
-                        title = "November migrated item",
-                        status = TaskStatus.MIGRATED,
-                        loggedDate = LocalDate.of(2026, 11, 4),
-                        createdAt = Instant.ofEpochMilli(200L),
-                    ),
-                    testTask(
-                        id = "dec-1",
-                        title = "December active item",
-                        loggedDate = LocalDate.of(2026, 12, 1),
-                        createdAt = Instant.ofEpochMilli(300L),
-                    ),
-                )
             val viewModel =
                 ArchiveViewModel(
-                    taskRepository = FakeTaskRepository(initialMonth = dec, initialTasks = tasks),
+                    taskRepository =
+                        FakeTaskRepository(
+                            initialMonth = dec,
+                            initialArchivedMonths = setOf(oct, nov, dec),
+                        ),
                     buildArchiveUseCase = BuildArchiveUseCase(),
                     clockProvider = FakeClockProvider(LocalDate.of(2026, 12, 3)),
                 )
@@ -66,24 +47,96 @@ class ArchiveViewModelTest {
             assertEquals(listOf(nov, oct), viewModel.uiState.value.closedMonths)
             assertFalse(viewModel.uiState.value.isLoadingList)
             assertFalse(viewModel.uiState.value.hasListLoadError)
+            assertFalse(viewModel.uiState.value.hasMoreMonths)
+            assertFalse(viewModel.uiState.value.isLoadingMore)
+            assertFalse(viewModel.uiState.value.hasLoadMoreError)
         }
 
     @Test
-    fun `list stream error surfaces hasListLoadError and recovers on RetryLoad`() =
+    fun `paginates archived months across multiple LoadMore requests until exhausted`() =
         runTest {
             val repo =
                 FakeTaskRepository(
                     initialMonth = dec,
-                    initialTasks =
-                        listOf(
-                            testTask(
-                                id = "nov-1",
-                                title = "Archived November task",
-                                status = TaskStatus.DONE,
-                                loggedDate = LocalDate.of(2026, 11, 10),
-                            ),
-                        ),
-                ).apply { failNextClosedMonthsStream = true }
+                    initialArchivedMonths = setOf(aug, sep, oct, nov),
+                )
+            val viewModel =
+                ArchiveViewModel(
+                    taskRepository = repo,
+                    buildArchiveUseCase = BuildArchiveUseCase(),
+                    clockProvider = FakeClockProvider(LocalDate.of(2026, 12, 3)),
+                    pageSize = 2,
+                )
+
+            backgroundScope.launch { viewModel.uiState.collect {} }
+            advanceUntilIdle()
+
+            assertEquals(listOf(nov, oct), viewModel.uiState.value.closedMonths)
+            assertTrue(viewModel.uiState.value.hasMoreMonths)
+            assertEquals(1, repo.archivedMonthsPageCalls)
+
+            viewModel.onIntent(ArchiveIntent.LoadMore)
+            advanceUntilIdle()
+
+            assertEquals(listOf(nov, oct, sep, aug), viewModel.uiState.value.closedMonths)
+            assertFalse(viewModel.uiState.value.hasMoreMonths)
+            assertFalse(viewModel.uiState.value.isLoadingMore)
+            assertEquals(2, repo.archivedMonthsPageCalls)
+
+            // Further LoadMore calls are ignored once exhausted
+            viewModel.onIntent(ArchiveIntent.LoadMore)
+            advanceUntilIdle()
+            assertEquals(2, repo.archivedMonthsPageCalls)
+        }
+
+    @Test
+    fun `page 2 error preserves already-loaded months and recovers on LoadMore retry`() =
+        runTest {
+            val repo =
+                FakeTaskRepository(
+                    initialMonth = dec,
+                    initialArchivedMonths = setOf(sep, oct, nov),
+                )
+            val viewModel =
+                ArchiveViewModel(
+                    taskRepository = repo,
+                    buildArchiveUseCase = BuildArchiveUseCase(),
+                    clockProvider = FakeClockProvider(LocalDate.of(2026, 12, 3)),
+                    pageSize = 2,
+                )
+
+            backgroundScope.launch { viewModel.uiState.collect {} }
+            advanceUntilIdle()
+
+            assertEquals(listOf(nov, oct), viewModel.uiState.value.closedMonths)
+            assertTrue(viewModel.uiState.value.hasMoreMonths)
+
+            repo.failNextArchivedMonthsPage = true
+            viewModel.onIntent(ArchiveIntent.LoadMore)
+            advanceUntilIdle()
+
+            assertEquals(listOf(nov, oct), viewModel.uiState.value.closedMonths)
+            assertTrue(viewModel.uiState.value.hasMoreMonths)
+            assertTrue(viewModel.uiState.value.hasLoadMoreError)
+            assertFalse(viewModel.uiState.value.isLoadingMore)
+
+            viewModel.onIntent(ArchiveIntent.LoadMore)
+            advanceUntilIdle()
+
+            assertEquals(listOf(nov, oct, sep), viewModel.uiState.value.closedMonths)
+            assertFalse(viewModel.uiState.value.hasMoreMonths)
+            assertFalse(viewModel.uiState.value.hasLoadMoreError)
+            assertFalse(viewModel.uiState.value.isLoadingMore)
+        }
+
+    @Test
+    fun `first page error surfaces hasListLoadError and recovers on RetryLoad`() =
+        runTest {
+            val repo =
+                FakeTaskRepository(
+                    initialMonth = dec,
+                    initialArchivedMonths = setOf(nov),
+                ).apply { failNextArchivedMonthsPage = true }
             val viewModel =
                 ArchiveViewModel(
                     taskRepository = repo,
@@ -110,15 +163,7 @@ class ArchiveViewModelTest {
             val repo =
                 FakeTaskRepository(
                     initialMonth = dec,
-                    initialTasks =
-                        listOf(
-                            testTask(
-                                id = "nov-1",
-                                title = "Archived November task",
-                                status = TaskStatus.DONE,
-                                loggedDate = LocalDate.of(2026, 11, 10),
-                            ),
-                        ),
+                    initialArchivedMonths = setOf(nov),
                 ).apply { failNextMetaStream = true }
             val viewModel =
                 ArchiveViewModel(
@@ -138,5 +183,33 @@ class ArchiveViewModelTest {
 
             assertFalse(viewModel.uiState.value.hasListLoadError)
             assertEquals(listOf(nov), viewModel.uiState.value.closedMonths)
+        }
+
+    @Test
+    fun `reloads first page cleanly when activeYearMonth advances`() =
+        runTest {
+            val repo =
+                FakeTaskRepository(
+                    initialMonth = dec,
+                    initialArchivedMonths = setOf(nov),
+                )
+            val viewModel =
+                ArchiveViewModel(
+                    taskRepository = repo,
+                    buildArchiveUseCase = BuildArchiveUseCase(),
+                    clockProvider = FakeClockProvider(LocalDate.of(2026, 12, 3)),
+                )
+
+            backgroundScope.launch { viewModel.uiState.collect {} }
+            advanceUntilIdle()
+            assertEquals(listOf(nov), viewModel.uiState.value.closedMonths)
+
+            val jan2027 = YearMonth.of(2027, 1)
+            repo.archivedMonths.value = setOf(nov, dec)
+            repo.setActiveMonth(jan2027)
+            advanceUntilIdle()
+
+            assertEquals(jan2027, viewModel.uiState.value.activeYearMonth)
+            assertEquals(listOf(dec, nov), viewModel.uiState.value.closedMonths)
         }
 }

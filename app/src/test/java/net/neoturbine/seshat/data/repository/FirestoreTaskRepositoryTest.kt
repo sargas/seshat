@@ -68,6 +68,7 @@ class FirestoreTaskRepositoryTest {
     private val userDocument = Mockito.mock(DocumentReference::class.java)
     private val tasksCollection = Mockito.mock(CollectionReference::class.java)
     private val metaCollection = Mockito.mock(CollectionReference::class.java)
+    private val archivedMonthsCollection = Mockito.mock(CollectionReference::class.java)
     private val taskDocument = Mockito.mock(DocumentReference::class.java)
     private val metaDocument = Mockito.mock(DocumentReference::class.java)
     private val offlineConnectivity = FakeConnectivityRepository(initialOffline = true)
@@ -90,6 +91,7 @@ class FirestoreTaskRepositoryTest {
         Mockito.`when`(usersCollection.document(uid)).thenReturn(userDocument)
         Mockito.`when`(userDocument.collection("tasks")).thenReturn(tasksCollection)
         Mockito.`when`(userDocument.collection("journal_meta")).thenReturn(metaCollection)
+        Mockito.`when`(userDocument.collection("archived_months")).thenReturn(archivedMonthsCollection)
         Mockito.`when`(metaCollection.document("state")).thenReturn(metaDocument)
         Mockito.`when`(tasksCollection.document(task.id)).thenReturn(taskDocument)
         Mockito.`when`(taskDocument.path).thenReturn("users/$uid/tasks/${task.id}")
@@ -477,6 +479,20 @@ class FirestoreTaskRepositoryTest {
             Mockito.`when`(taskDoc1.reference).thenReturn(ref1)
             Mockito.`when`(taskDoc2.reference).thenReturn(ref2)
 
+            val archivedLimitQuery = Mockito.mock(Query::class.java)
+            val archivedDoc = Mockito.mock(DocumentSnapshot::class.java)
+            val archivedRef = Mockito.mock(DocumentReference::class.java)
+            Mockito.`when`(archivedDoc.reference).thenReturn(archivedRef)
+            val archivedPage = Mockito.mock(QuerySnapshot::class.java)
+            Mockito.`when`(archivedPage.isEmpty).thenReturn(false)
+            Mockito.`when`(archivedPage.documents).thenReturn(listOf(archivedDoc))
+            val archivedEmptyPage = Mockito.mock(QuerySnapshot::class.java)
+            Mockito.`when`(archivedEmptyPage.isEmpty).thenReturn(true)
+            Mockito.`when`(archivedMonthsCollection.limit(450L)).thenReturn(archivedLimitQuery)
+            Mockito
+                .`when`(archivedLimitQuery.get(Source.SERVER))
+                .thenReturn(Tasks.forResult(archivedPage), Tasks.forResult(archivedEmptyPage))
+
             val firstPage = Mockito.mock(QuerySnapshot::class.java)
             Mockito.`when`(firstPage.isEmpty).thenReturn(false)
             Mockito.`when`(firstPage.documents).thenReturn(listOf(taskDoc1, taskDoc2))
@@ -487,14 +503,18 @@ class FirestoreTaskRepositoryTest {
                 .`when`(limitedQuery.get(Source.SERVER))
                 .thenReturn(Tasks.forResult(firstPage), Tasks.forResult(emptyPage))
 
+            val archivedBatch = Mockito.mock(WriteBatch::class.java)
             val batch = Mockito.mock(WriteBatch::class.java)
-            Mockito.`when`(db.batch()).thenReturn(batch)
+            Mockito.`when`(db.batch()).thenReturn(archivedBatch, batch)
+            Mockito.`when`(archivedBatch.commit()).thenReturn(successfulWrite())
             Mockito.`when`(batch.commit()).thenReturn(successfulWrite())
 
             repository(connectivityRepository = onlineConnectivity).deleteAllUserData()
 
-            val inOrder = Mockito.inOrder(metaDocument, batch)
+            val inOrder = Mockito.inOrder(metaDocument, archivedBatch, batch)
             inOrder.verify(metaDocument).delete()
+            inOrder.verify(archivedBatch).delete(archivedRef)
+            inOrder.verify(archivedBatch).commit()
             inOrder.verify(batch).delete(ref1)
             inOrder.verify(batch).delete(ref2)
             inOrder.verify(batch).commit()
@@ -508,9 +528,12 @@ class FirestoreTaskRepositoryTest {
             assertEquals(IllegalStateException::class.java, offlineError?.javaClass)
 
             Mockito.`when`(metaDocument.delete()).thenReturn(successfulWrite())
+            val archivedLimitedQuery = Mockito.mock(Query::class.java)
             val limitedQuery = Mockito.mock(Query::class.java)
             val emptyPage = Mockito.mock(QuerySnapshot::class.java)
             Mockito.`when`(emptyPage.isEmpty).thenReturn(true)
+            Mockito.`when`(archivedMonthsCollection.limit(450L)).thenReturn(archivedLimitedQuery)
+            Mockito.`when`(archivedLimitedQuery.get(Source.SERVER)).thenReturn(Tasks.forResult(emptyPage))
             Mockito.`when`(tasksCollection.limit(450L)).thenReturn(limitedQuery)
             Mockito.`when`(limitedQuery.get(Source.SERVER)).thenReturn(Tasks.forResult(emptyPage))
 
@@ -597,6 +620,24 @@ class FirestoreTaskRepositoryTest {
             val metaSnapshot = stubMetaSnapshot(activeYearMonth = "2026-12", lastDailyReflectionDate = "2026-12-24")
             Mockito.`when`(metaDocument.get(Source.SERVER)).thenReturn(Tasks.forResult(metaSnapshot))
 
+            val archivedOrdered = Mockito.mock(Query::class.java)
+            val archivedPage1Query = Mockito.mock(Query::class.java)
+            val archivedPage2Start = Mockito.mock(Query::class.java)
+            val archivedPage2Query = Mockito.mock(Query::class.java)
+            val archivedOctDoc = stubArchivedMonthSnapshot("2026-10")
+            val archivedPage1 = Mockito.mock(QuerySnapshot::class.java)
+            Mockito.`when`(archivedPage1.isEmpty).thenReturn(false)
+            Mockito.`when`(archivedPage1.documents).thenReturn(listOf(archivedOctDoc))
+            val archivedEmptyPage = Mockito.mock(QuerySnapshot::class.java)
+            Mockito.`when`(archivedEmptyPage.isEmpty).thenReturn(true)
+            Mockito.`when`(archivedEmptyPage.documents).thenReturn(emptyList())
+            Mockito.`when`(archivedMonthsCollection.orderBy(FieldPath.documentId())).thenReturn(archivedOrdered)
+            Mockito.`when`(archivedOrdered.limit(1L)).thenReturn(archivedPage1Query)
+            Mockito.`when`(archivedPage1Query.get(Source.SERVER)).thenReturn(Tasks.forResult(archivedPage1))
+            Mockito.`when`(archivedOrdered.startAfter(archivedOctDoc)).thenReturn(archivedPage2Start)
+            Mockito.`when`(archivedPage2Start.limit(1L)).thenReturn(archivedPage2Query)
+            Mockito.`when`(archivedPage2Query.get(Source.SERVER)).thenReturn(Tasks.forResult(archivedEmptyPage))
+
             val orderedQuery = Mockito.mock(Query::class.java)
             val firstPageQuery = Mockito.mock(Query::class.java)
             val secondPageStartQuery = Mockito.mock(Query::class.java)
@@ -657,6 +698,7 @@ class FirestoreTaskRepositoryTest {
 
             assertEquals(YearMonth.of(2026, 12), data.journalMeta?.activeYearMonth)
             assertEquals(LocalDate.of(2026, 12, 24), data.journalMeta?.lastDailyReflectionDate)
+            assertEquals(listOf(YearMonth.of(2026, 10)), data.archivedMonths)
             assertEquals(listOf("task_1", "task_2"), data.tasks.map { it.id })
             Mockito.verify(metaDocument).get(Source.SERVER)
             Mockito.verify(firstPageQuery).get(Source.SERVER)
@@ -672,18 +714,24 @@ class FirestoreTaskRepositoryTest {
 
             val missingMeta = stubMetaSnapshot(exists = false)
             Mockito.`when`(metaDocument.get(Source.SERVER)).thenReturn(Tasks.forResult(missingMeta))
+            val archivedOrdered = Mockito.mock(Query::class.java)
+            val archivedPageQuery = Mockito.mock(Query::class.java)
             val orderedQuery = Mockito.mock(Query::class.java)
             val pageQuery = Mockito.mock(Query::class.java)
             val emptyPage = stubQuerySnapshot()
             Mockito.`when`(emptyPage.size()).thenReturn(0)
             Mockito.`when`(emptyPage.isEmpty).thenReturn(true)
             Mockito.`when`(emptyPage.documents).thenReturn(emptyList())
+            Mockito.`when`(archivedMonthsCollection.orderBy(FieldPath.documentId())).thenReturn(archivedOrdered)
+            Mockito.`when`(archivedOrdered.limit(500L)).thenReturn(archivedPageQuery)
+            Mockito.`when`(archivedPageQuery.get(Source.SERVER)).thenReturn(Tasks.forResult(emptyPage))
             Mockito.`when`(tasksCollection.orderBy(FieldPath.documentId())).thenReturn(orderedQuery)
             Mockito.`when`(orderedQuery.limit(500L)).thenReturn(pageQuery)
             Mockito.`when`(pageQuery.get(Source.SERVER)).thenReturn(Tasks.forResult(emptyPage))
 
             val emptyData = repository(connectivityRepository = onlineConnectivity).fetchJournalExportData()
             assertEquals(null, emptyData.journalMeta)
+            assertTrue(emptyData.archivedMonths.isEmpty())
             assertTrue(emptyData.tasks.isEmpty())
 
             val hangingMeta = TaskCompletionSource<DocumentSnapshot>()
@@ -1002,6 +1050,152 @@ class FirestoreTaskRepositoryTest {
             assertEquals("2026-12-01", updateMetaPayload["lastDailyReflectionDate"])
             assertFalse(updateMetaPayload.containsKey("createdAt"))
             Mockito.verify(batchUnknown2, Mockito.never()).set(Mockito.eq(metaDocument), Mockito.anyMap<String, Any>())
+        }
+
+    @Test
+    fun `getArchivedMonthsPage queries descending with limit plus one and respects online vs offline source`() =
+        runTest {
+            val whereQuery = Mockito.mock(Query::class.java)
+            val orderedQuery = Mockito.mock(Query::class.java)
+            val limitedQuery = Mockito.mock(Query::class.java)
+            val snap = Mockito.mock(QuerySnapshot::class.java)
+            val snapDocs =
+                listOf(
+                    stubArchivedMonthSnapshot("2026-11"),
+                    stubArchivedMonthSnapshot("2026-10"),
+                    stubArchivedMonthSnapshot("2026-09"),
+                )
+            Mockito.`when`(snap.documents).thenReturn(snapDocs)
+            Mockito
+                .`when`(archivedMonthsCollection.whereLessThan("yearMonth", "2026-12"))
+                .thenReturn(whereQuery)
+            Mockito
+                .`when`(whereQuery.orderBy("yearMonth", Query.Direction.DESCENDING))
+                .thenReturn(orderedQuery)
+            Mockito.`when`(orderedQuery.limit(3L)).thenReturn(limitedQuery)
+            Mockito.`when`(limitedQuery.get(Source.SERVER)).thenReturn(Tasks.forResult(snap))
+
+            val onlinePage =
+                repository(connectivityRepository = onlineConnectivity).getArchivedMonthsPage(
+                    beforeMonth = YearMonth.of(2026, 12),
+                    pageSize = 2,
+                )
+
+            assertEquals(listOf(YearMonth.of(2026, 11), YearMonth.of(2026, 10)), onlinePage.months)
+            assertTrue(onlinePage.hasMore)
+            Mockito.verify(limitedQuery).get(Source.SERVER)
+
+            val offlineSnap = Mockito.mock(QuerySnapshot::class.java)
+            val offlineDocs = listOf(stubArchivedMonthSnapshot("2026-09"))
+            Mockito.`when`(offlineSnap.documents).thenReturn(offlineDocs)
+            Mockito.`when`(limitedQuery.get(Source.CACHE)).thenReturn(Tasks.forResult(offlineSnap))
+
+            val offlinePage =
+                repository(connectivityRepository = offlineConnectivity).getArchivedMonthsPage(
+                    beforeMonth = YearMonth.of(2026, 12),
+                    pageSize = 2,
+                )
+
+            assertEquals(listOf(YearMonth.of(2026, 9)), offlinePage.months)
+            assertFalse(offlinePage.hasMore)
+            Mockito.verify(limitedQuery).get(Source.CACHE)
+        }
+
+    @Test
+    fun `getNonEmptyMonthsInRange skips known months and steps with bounded limit 1 probes`() =
+        runTest {
+            // Known month covers the whole single-month range -> zero Firestore queries
+            val zeroProbeResult =
+                repository(connectivityRepository = onlineConnectivity).getNonEmptyMonthsInRange(
+                    startInclusive = YearMonth.of(2026, 11),
+                    endExclusive = YearMonth.of(2026, 12),
+                    knownNonEmptyMonths = setOf(YearMonth.of(2026, 11)),
+                )
+            assertTrue(zeroProbeResult.isEmpty())
+            Mockito.verifyNoInteractions(tasksCollection)
+
+            // Multi-month gap [2026-09, 2026-12) where 2026-09 has a task and 2026-10..11 are empty
+            val q1Gte = Mockito.mock(Query::class.java)
+            val q1Lt = Mockito.mock(Query::class.java)
+            val q1Order = Mockito.mock(Query::class.java)
+            val q1Limit = Mockito.mock(Query::class.java)
+            val sepDoc = Mockito.mock(DocumentSnapshot::class.java)
+            Mockito.`when`(sepDoc.getString("activeMonth")).thenReturn("2026-09")
+            val sepSnap = Mockito.mock(QuerySnapshot::class.java)
+            Mockito.`when`(sepSnap.documents).thenReturn(listOf(sepDoc))
+
+            Mockito.`when`(tasksCollection.whereGreaterThanOrEqualTo("activeMonth", "2026-09")).thenReturn(q1Gte)
+            Mockito.`when`(q1Gte.whereLessThan("activeMonth", "2026-12")).thenReturn(q1Lt)
+            Mockito.`when`(q1Lt.orderBy("activeMonth", Query.Direction.ASCENDING)).thenReturn(q1Order)
+            Mockito.`when`(q1Order.limit(1L)).thenReturn(q1Limit)
+            Mockito.`when`(q1Limit.get(Source.SERVER)).thenReturn(Tasks.forResult(sepSnap))
+
+            val q2Gte = Mockito.mock(Query::class.java)
+            val q2Lt = Mockito.mock(Query::class.java)
+            val q2Order = Mockito.mock(Query::class.java)
+            val q2Limit = Mockito.mock(Query::class.java)
+            val emptySnap = Mockito.mock(QuerySnapshot::class.java)
+            Mockito.`when`(emptySnap.documents).thenReturn(emptyList())
+
+            Mockito.`when`(tasksCollection.whereGreaterThanOrEqualTo("activeMonth", "2026-10")).thenReturn(q2Gte)
+            Mockito.`when`(q2Gte.whereLessThan("activeMonth", "2026-12")).thenReturn(q2Lt)
+            Mockito.`when`(q2Lt.orderBy("activeMonth", Query.Direction.ASCENDING)).thenReturn(q2Order)
+            Mockito.`when`(q2Order.limit(1L)).thenReturn(q2Limit)
+            Mockito.`when`(q2Limit.get(Source.SERVER)).thenReturn(Tasks.forResult(emptySnap))
+
+            val discovered =
+                repository(connectivityRepository = onlineConnectivity).getNonEmptyMonthsInRange(
+                    startInclusive = YearMonth.of(2026, 9),
+                    endExclusive = YearMonth.of(2026, 12),
+                )
+
+            assertEquals(setOf(YearMonth.of(2026, 9)), discovered)
+        }
+
+    @Test
+    fun `applyRollover transaction creates missing archived_months records and skips existing ones`() =
+        runTest {
+            val octDocRef = Mockito.mock(DocumentReference::class.java)
+            val novDocRef = Mockito.mock(DocumentReference::class.java)
+            Mockito.`when`(archivedMonthsCollection.document("2026-10")).thenReturn(octDocRef)
+            Mockito.`when`(archivedMonthsCollection.document("2026-11")).thenReturn(novDocRef)
+
+            val transaction =
+                stubTransaction(
+                    metaSnap = stubMetaSnapshot(exists = true, activeYearMonth = "2026-11"),
+                    closingStatus = TaskStatus.OPEN,
+                )
+            val octExistingSnap = Mockito.mock(DocumentSnapshot::class.java)
+            Mockito.`when`(octExistingSnap.exists()).thenReturn(true)
+            val novMissingSnap = Mockito.mock(DocumentSnapshot::class.java)
+            Mockito.`when`(novMissingSnap.exists()).thenReturn(false)
+            Mockito.`when`(transaction.get(octDocRef)).thenReturn(octExistingSnap)
+            Mockito.`when`(transaction.get(novDocRef)).thenReturn(novMissingSnap)
+
+            val result =
+                repository(connectivityRepository = onlineConnectivity).applyRollover(
+                    targetMonth = YearMonth.of(2026, 12),
+                    updatedClosingTasks = listOf(migratedClosingTask()),
+                    insertedTargetTasks = emptyList(),
+                    dailyReflectionDate = LocalDate.of(2026, 12, 1),
+                    advanceActiveMonth = true,
+                    archivedMonths = setOf(YearMonth.of(2026, 10), YearMonth.of(2026, 11)),
+                )
+
+            assertEquals(RolloverCommitResult.Committed, result)
+            val novPayload =
+                captureMap { captor ->
+                    Mockito.verify(transaction).set(Mockito.eq(novDocRef), captor.capture())
+                }
+            assertEquals("2026-11", novPayload["yearMonth"])
+            assertEquals(FieldValue.serverTimestamp(), novPayload["archivedAt"])
+            Mockito.verify(transaction, Mockito.never()).set(Mockito.eq(octDocRef), Mockito.anyMap<String, Any>())
+        }
+
+    private fun stubArchivedMonthSnapshot(monthId: String): DocumentSnapshot =
+        Mockito.mock(DocumentSnapshot::class.java).also { snap ->
+            Mockito.`when`(snap.id).thenReturn(monthId)
+            Mockito.`when`(snap.getString("yearMonth")).thenReturn(monthId)
         }
 
     private fun repository(

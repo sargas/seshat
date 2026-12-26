@@ -104,6 +104,15 @@ service cloud.firestore {
              data.updatedAt <= request.time;
     }
 
+    function isValidArchivedMonth(data, monthId) {
+      return data.keys().hasAll(['yearMonth', 'archivedAt']) &&
+             data.keys().hasOnly(['yearMonth', 'archivedAt']) &&
+             isValidYearMonth(monthId) &&
+             data.yearMonth == monthId &&
+             data.archivedAt is timestamp &&
+             data.archivedAt <= request.time;
+    }
+
     // --- USER-SCOPED JOURNAL METADATA ---
 
     match /users/{userId}/journal_meta/state {
@@ -155,6 +164,25 @@ service cloud.firestore {
                          existing().status != 'MIGRATED' ||
                          !exists(/databases/$(database)/documents/users/$(userId)/journal_meta/state)
                        );
+    }
+
+    // --- USER-SCOPED ARCHIVED MONTHS INDEX ---
+
+    match /users/{userId}/archived_months/{monthId} {
+      allow get: if isOwner(userId) && isValidYearMonth(monthId);
+
+      // Ownership isolated strictly by {userId} path wildcard; no existing() reference on subcollection list
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidYearMonth(monthId) &&
+                       isValidArchivedMonth(incoming(), monthId);
+
+      // Archived month index records are immutable once created
+      allow update: if false;
+
+      // Allows self-service account deletion to permanently wipe all archived_months documents
+      allow delete: if isOwner(userId) && isValidYearMonth(monthId);
     }
   }
 }

@@ -10,10 +10,15 @@ data class ArchiveUiState(
     val closedMonths: List<YearMonth> = emptyList(),
     val isLoadingList: Boolean = true,
     val hasListLoadError: Boolean = false,
+    val hasMoreMonths: Boolean = false,
+    val isLoadingMore: Boolean = false,
+    val hasLoadMoreError: Boolean = false,
 )
 
 sealed interface ArchiveIntent {
     data object RetryLoad : ArchiveIntent
+
+    data object LoadMore : ArchiveIntent
 }
 
 @Immutable

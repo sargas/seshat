@@ -167,6 +167,7 @@ class SeshatScreenshotFlowRobolectricTest {
                 initialTheme = themePreference,
                 initialDynamicColor = false,
                 initialSignedIn = false,
+                archivePageSize = 2,
             )
 
         composeTestRule.setContent {
@@ -869,7 +870,7 @@ class SeshatScreenshotFlowRobolectricTest {
         composeTestRule.waitForIdle()
         dismissTransientSnackbars()
 
-        // Read-Only Past Months Archive
+        // Read-Only Past Months Archive (paginated page 1 -> Load earlier months -> all 3 closed months)
         scrollFeedToTopIfCompactHeight()
         composeTestRule.onNodeWithTag("header_overflow_menu_button").performClick()
         composeTestRule.waitForIdle()
@@ -877,10 +878,29 @@ class SeshatScreenshotFlowRobolectricTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("archive_month_card_2027-01").assertIsDisplayed()
         composeTestRule.onNodeWithTag("archive_month_card_2026-11").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("archive_month_card_2026-10").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("archive_month_card_2026-10").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("archive_month_list").performScrollToKey("archive_pagination_footer")
+        composeTestRule.onNodeWithTag("archive_load_more_button").assertIsDisplayed()
         if (device.isTwoPaneArchive) {
             composeTestRule.onNodeWithTag("archive_detail_placeholder").assertIsDisplayed()
         }
+        snap(
+            section = sectionAllClear,
+            stepKey = "archive_list_paginated",
+            title = "Past Months Archive — Paginated Index",
+            description =
+                "Bounded archive pagination loads closed months in reverse-chronological pages with a calm " +
+                    "'Load earlier months' footer action.",
+        )
+
+        composeTestRule.onNodeWithTag("archive_load_more_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("archive_month_list").performScrollToKey("archive_summary_2027-01")
+        composeTestRule.onNodeWithTag("archive_month_card_2027-01").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("archive_month_card_2026-11").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("archive_month_list").performScrollToKey("archive_summary_2026-10")
+        composeTestRule.onNodeWithTag("archive_month_card_2026-10").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("archive_load_more_button").assertDoesNotExist()
         snap(
             section = sectionAllClear,
             stepKey = "archive_list_multiple_months",

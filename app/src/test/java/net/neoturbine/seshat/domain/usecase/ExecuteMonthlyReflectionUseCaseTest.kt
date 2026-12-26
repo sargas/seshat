@@ -114,6 +114,8 @@ class ExecuteMonthlyReflectionUseCaseTest {
             assertEquals(dec, repo.currentMonth)
             assertEquals(LocalDate.of(2026, 12, 1), repo.lastDailyReflectionDateValue)
             assertEquals(1, repo.rolloverCalls)
+            assertEquals(setOf(nov), repo.lastRecordedArchivedMonths)
+            assertEquals(setOf(nov), repo.archivedMonths.value)
 
             // Closing month snapshots preserved faithfully
             val closedCarry = repo.getTaskById("t-carry")!!
@@ -289,6 +291,7 @@ class ExecuteMonthlyReflectionUseCaseTest {
             // No tasks created for September or October
             assertTrue(repo.allTasksFor(YearMonth.of(2026, 9)).isEmpty())
             assertTrue(repo.allTasksFor(YearMonth.of(2026, 10)).isEmpty())
+            assertEquals(setOf(aug), repo.archivedMonths.value)
 
             val novTasks = repo.allTasksFor(nov)
             assertEquals(1, novTasks.size)
@@ -568,6 +571,40 @@ class ExecuteMonthlyReflectionUseCaseTest {
             assertEquals(dec, carried.activeMonth)
             assertEquals("late-1", carried.originTaskId)
             assertEquals(1, carried.carryoverCount)
+            assertEquals(setOf(nov), repo.lastRecordedArchivedMonths)
+            assertEquals(setOf(nov), repo.archivedMonths.value)
+        }
+
+    @Test
+    fun `all-clear rollover records closing month with only resolved tasks and omits empty skipped months`() =
+        runTest {
+            val oct = YearMonth.of(2026, 10)
+            val jan = YearMonth.of(2027, 1)
+            val repo =
+                FakeTaskRepository(
+                    initialMonth = oct,
+                    initialTasks =
+                        listOf(
+                            testTask(
+                                id = "oct-done",
+                                title = "Already done in October",
+                                status = TaskStatus.DONE,
+                                loggedDate = LocalDate.of(2026, 10, 15),
+                                activeMonth = oct,
+                            ),
+                        ),
+                )
+
+            val result =
+                createUseCase(repo = repo, today = LocalDate.of(2027, 1, 5))(
+                    closingMonth = oct,
+                    targetMonth = jan,
+                    decisions = emptyMap(),
+                )
+
+            assertTrue(result is RolloverExecutionResult.Completed)
+            assertEquals(setOf(oct), repo.lastRecordedArchivedMonths)
+            assertEquals(setOf(oct), repo.archivedMonths.value)
         }
 
     @Test

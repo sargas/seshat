@@ -1,6 +1,7 @@
 package net.neoturbine.seshat.domain.model
 
 import java.time.Instant
+import java.time.YearMonth
 
 /**
  * Raw server-confirmed journal data fetched for self-service export.
@@ -10,6 +11,7 @@ import java.time.Instant
 data class JournalExportData(
     val journalMeta: JournalMeta?,
     val tasks: List<Task>,
+    val archivedMonths: List<YearMonth> = emptyList(),
 )
 
 /**
@@ -20,6 +22,7 @@ data class JournalExportSnapshot(
     val account: UserAccount,
     val journalMeta: JournalMeta?,
     val tasks: List<Task>,
+    val archivedMonths: List<YearMonth> = emptyList(),
 )
 
 /**

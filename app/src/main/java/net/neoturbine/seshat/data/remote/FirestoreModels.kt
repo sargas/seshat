@@ -245,6 +245,19 @@ fun buildRolloverCloseUpdateMap(closingTask: Task): Map<String, Any> {
     return map
 }
 
+fun buildArchivedMonthCreateMap(yearMonth: YearMonth): Map<String, Any> =
+    mapOf(
+        "yearMonth" to yearMonth.toString(),
+        "archivedAt" to FieldValue.serverTimestamp(),
+    )
+
+internal fun DocumentSnapshot.toArchivedYearMonthOrNull(): YearMonth? {
+    val parsedId = runCatching { YearMonth.parse(id) }.getOrNull() ?: return null
+    val fieldValue = getString("yearMonth")
+    if (fieldValue != null && fieldValue != id) return null
+    return parsedId
+}
+
 private fun Instant.toFirestoreEpochMillis(fieldName: String): Long =
     toEpochMilli().also { epochMillis ->
         require(epochMillis >= 0L) { "$fieldName must not be before the Unix epoch" }

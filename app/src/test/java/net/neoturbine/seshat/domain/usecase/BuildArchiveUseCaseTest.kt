@@ -12,56 +12,21 @@ class BuildArchiveUseCaseTest {
     private val useCase = BuildArchiveUseCase()
 
     @Test
-    fun `builds reverse-chronological closed months strictly earlier than active month`() {
+    fun `merges deduplicates and sorts closed months strictly earlier than active month`() {
         val activeMonth = YearMonth.of(2027, 1)
         val oct = YearMonth.of(2026, 10)
+        val nov = YearMonth.of(2026, 11)
         val dec = YearMonth.of(2026, 12)
+        val feb = YearMonth.of(2027, 2)
 
         val closedMonths =
-            useCase.buildClosedMonths(
+            useCase.mergeClosedMonths(
                 activeMonth = activeMonth,
-                closedTasks =
-                    listOf(
-                        testTask(
-                            id = "oct-done",
-                            activeMonth = oct,
-                            loggedDate = oct.atDay(1),
-                            status = TaskStatus.DONE,
-                        ),
-                        testTask(
-                            id = "oct-cross",
-                            activeMonth = oct,
-                            loggedDate = oct.atDay(1),
-                            status = TaskStatus.CROSSED_OUT,
-                        ),
-                        testTask(
-                            id = "dec-done-1",
-                            activeMonth = dec,
-                            loggedDate = dec.atDay(1),
-                            status = TaskStatus.DONE,
-                        ),
-                        testTask(
-                            id = "dec-done-2",
-                            activeMonth = dec,
-                            loggedDate = dec.atDay(1),
-                            status = TaskStatus.DONE,
-                        ),
-                        testTask(
-                            id = "dec-mig",
-                            activeMonth = dec,
-                            loggedDate = dec.atDay(1),
-                            status = TaskStatus.MIGRATED,
-                        ),
-                        testTask(
-                            id = "jan-active",
-                            activeMonth = activeMonth,
-                            loggedDate = activeMonth.atDay(1),
-                            status = TaskStatus.OPEN,
-                        ),
-                    ),
+                existingMonths = listOf(dec, nov),
+                nextPageMonths = listOf(nov, oct, activeMonth, feb),
             )
 
-        assertEquals(listOf(dec, oct), closedMonths)
+        assertEquals(listOf(dec, nov, oct), closedMonths)
     }
 
     @Test

@@ -11,13 +11,12 @@ import java.time.YearMonth
  * Includes DONE, CROSSED_OUT, and MIGRATED records to preserve full paper-journal fidelity.
  */
 class BuildArchiveUseCase {
-    fun buildClosedMonths(
+    fun mergeClosedMonths(
         activeMonth: YearMonth,
-        closedTasks: List<Task>,
+        existingMonths: List<YearMonth>,
+        nextPageMonths: List<YearMonth>,
     ): List<YearMonth> =
-        closedTasks
-            .asSequence()
-            .map { it.activeMonth }
+        (existingMonths.asSequence() + nextPageMonths.asSequence())
             .filter { it.isBefore(activeMonth) }
             .distinct()
             .sortedDescending()

@@ -849,7 +849,7 @@ class SeshatUiRobolectricTest {
         setAppContent(harness)
 
         // Fail archive list load on first open, then recover via Retry
-        harness.taskRepository.failNextClosedMonthsStream = true
+        harness.taskRepository.failNextArchivedMonthsPage = true
         composeTestRule.onNodeWithTag("header_overflow_menu_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("menu_past_months_archive").performClick()
@@ -881,6 +881,63 @@ class SeshatUiRobolectricTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("feed_screen").assertIsDisplayed()
         assertEquals(0, harness.taskRepository.activeMonthDetailSubscriptions)
+    }
+
+    @Test
+    fun `archive list paginates earlier months and preserves loaded items across load-more error retry`() {
+        val harness =
+            SeshatUiTestHarness(
+                initialActiveMonth = YearMonth.of(2027, 1),
+                today = LocalDate.of(2027, 1, 5),
+                initialTasks =
+                    listOf(
+                        testTask(
+                            id = "dec-1",
+                            title = "December task",
+                            status = TaskStatus.DONE,
+                            loggedDate = LocalDate.of(2026, 12, 10),
+                        ),
+                        testTask(
+                            id = "nov-1",
+                            title = "November task",
+                            status = TaskStatus.DONE,
+                            loggedDate = LocalDate.of(2026, 11, 10),
+                        ),
+                        testTask(
+                            id = "oct-1",
+                            title = "October task",
+                            status = TaskStatus.DONE,
+                            loggedDate = LocalDate.of(2026, 10, 10),
+                        ),
+                    ),
+                archivePageSize = 2,
+            )
+        setAppContent(harness)
+
+        composeTestRule.onNodeWithTag("header_overflow_menu_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("menu_past_months_archive").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("archive_month_card_2026-12").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("archive_month_card_2026-11").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("archive_month_card_2026-10").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("archive_load_more_button").assertIsDisplayed()
+
+        // Fail page 2 load -> page 1 cards remain visible and inline retry recovers cleanly
+        harness.taskRepository.failNextArchivedMonthsPage = true
+        composeTestRule.onNodeWithTag("archive_load_more_button").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("archive_month_card_2026-12").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("archive_month_card_2026-11").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("archive_load_more_error").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("archive_load_more_retry_button").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("archive_month_card_2026-10").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("archive_load_more_button").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("archive_load_more_error").assertDoesNotExist()
     }
 
     @Test

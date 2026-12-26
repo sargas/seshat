@@ -19,6 +19,7 @@ import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -49,6 +50,7 @@ fun ArchiveListScreen(
     modifier: Modifier = Modifier,
     selectedMonth: YearMonth? = null,
     onRetry: () -> Unit = {},
+    onLoadMore: () -> Unit = {},
 ) {
     val colorScheme = MaterialTheme.colorScheme
 
@@ -101,31 +103,127 @@ fun ArchiveListScreen(
             }
 
             else -> {
-                LazyColumn(
+                ArchiveMonthList(
+                    uiState = uiState,
+                    selectedMonth = selectedMonth,
+                    onSelectMonth = onSelectMonth,
+                    onLoadMore = onLoadMore,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArchiveMonthList(
+    uiState: ArchiveUiState,
+    selectedMonth: YearMonth?,
+    onSelectMonth: (YearMonth) -> Unit,
+    onLoadMore: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LazyColumn(
+        modifier =
+            modifier
+                .fillMaxSize()
+                .testTag("archive_month_list"),
+        contentPadding =
+            PaddingValues(
+                start = 20.dp,
+                end = 20.dp,
+                top = 16.dp,
+                bottom = 32.dp,
+            ),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        items(
+            items = uiState.closedMonths,
+            key = { yearMonth -> "archive_summary_$yearMonth" },
+            contentType = { "archive_summary" },
+        ) { yearMonth ->
+            ArchivedMonthCard(
+                yearMonth = yearMonth,
+                isSelected = yearMonth == selectedMonth,
+                onClick = { onSelectMonth(yearMonth) },
+            )
+        }
+
+        if (uiState.isLoadingMore || uiState.hasLoadMoreError || uiState.hasMoreMonths) {
+            item(
+                key = "archive_pagination_footer",
+                contentType = "archive_pagination_footer",
+            ) {
+                ArchivePaginationFooter(
+                    isLoadingMore = uiState.isLoadingMore,
+                    hasLoadMoreError = uiState.hasLoadMoreError,
+                    onLoadMore = onLoadMore,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArchivePaginationFooter(
+    isLoadingMore: Boolean,
+    hasLoadMoreError: Boolean,
+    onLoadMore: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Box(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp, bottom = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        when {
+            isLoadingMore -> {
+                val loadingCd = stringResource(R.string.loading_more_archive_cd)
+                CircularProgressIndicator(
+                    color = colorScheme.primary,
+                    strokeWidth = 2.dp,
                     modifier =
                         Modifier
-                            .fillMaxSize()
-                            .testTag("archive_month_list"),
-                    contentPadding =
-                        PaddingValues(
-                            start = 20.dp,
-                            end = 20.dp,
-                            top = 16.dp,
-                            bottom = 32.dp,
-                        ),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                            .size(24.dp)
+                            .semantics { contentDescription = loadingCd }
+                            .testTag("archive_load_more_loading"),
+                )
+            }
+
+            hasLoadMoreError -> {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.testTag("archive_load_more_error"),
                 ) {
-                    items(
-                        items = uiState.closedMonths,
-                        key = { yearMonth -> "archive_summary_$yearMonth" },
-                        contentType = { "archive_summary" },
-                    ) { yearMonth ->
-                        ArchivedMonthCard(
-                            yearMonth = yearMonth,
-                            isSelected = yearMonth == selectedMonth,
-                            onClick = { onSelectMonth(yearMonth) },
-                        )
+                    Text(
+                        text = stringResource(R.string.archive_load_more_error),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedButton(
+                        onClick = onLoadMore,
+                        modifier =
+                            Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("archive_load_more_retry_button"),
+                    ) {
+                        Text(text = stringResource(R.string.action_retry))
                     }
+                }
+            }
+
+            else -> {
+                OutlinedButton(
+                    onClick = onLoadMore,
+                    modifier =
+                        Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("archive_load_more_button"),
+                ) {
+                    Text(text = stringResource(R.string.archive_load_earlier_months))
                 }
             }
         }

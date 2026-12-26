@@ -251,6 +251,7 @@ private fun ArchiveDestination(
         uiState = archiveState,
         onNavigateBack = navigator::navigateBack,
         onRetry = { archiveViewModel.onIntent(ArchiveIntent.RetryLoad) },
+        onLoadMore = { archiveViewModel.onIntent(ArchiveIntent.LoadMore) },
         detailPane = { yearMonth, showBack, onBack ->
             ArchiveMonthPane(
                 entry = entry,

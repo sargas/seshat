@@ -47,6 +47,7 @@ class SeshatUiTestHarness(
     initialSignedIn: Boolean = true,
     initialSavedStateHandle: SavedStateHandle = SavedStateHandle(),
     monotonicIncrementSeconds: Long = 60L,
+    private val archivePageSize: Int = ArchiveViewModel.DEFAULT_PAGE_SIZE,
 ) {
     val defaultAccount =
         UserAccount(
@@ -147,6 +148,7 @@ class SeshatUiTestHarness(
                     taskRepository = taskRepository,
                     buildArchiveUseCase = BuildArchiveUseCase(),
                     clockProvider = clock,
+                    pageSize = archivePageSize,
                 )
             }
             initializer {

@@ -4,6 +4,7 @@ import {
   buildExportFilename,
   buildExportPayload,
   compareTasksForExport,
+  normalizeArchivedMonthRecord,
   normalizeJournalMeta,
   normalizeTaskRecord,
   serializeExportPayload,
@@ -35,6 +36,15 @@ test("normalizeJournalMeta returns null when missing or invalid and extracts kno
       lastDailyReflectionDate: null,
     }
   );
+});
+
+test("normalizeArchivedMonthRecord validates YYYY-MM ids and matching yearMonth field", () => {
+  assert.equal(normalizeArchivedMonthRecord("2026-11", { yearMonth: "2026-11" }), "2026-11");
+  assert.equal(normalizeArchivedMonthRecord("2026-01", {}), "2026-01");
+  assert.equal(normalizeArchivedMonthRecord("2026-13", { yearMonth: "2026-13" }), null);
+  assert.equal(normalizeArchivedMonthRecord("bad-id", { yearMonth: "bad-id" }), null);
+  assert.equal(normalizeArchivedMonthRecord("2026-11", { yearMonth: "2026-10" }), null);
+  assert.equal(normalizeArchivedMonthRecord(null, {}), null);
 });
 
 test("normalizeTaskRecord maps Firestore fields, timestamps, explicit nulls, and special characters", () => {
@@ -134,6 +144,7 @@ test("buildExportPayload and serializeExportPayload produce valid pretty-printed
       activeYearMonth: "2026-12",
       lastDailyReflectionDate: "2026-12-24",
     },
+    archivedMonths: ["2026-11", "2026-10", "2026-11"],
     tasks: [
       normalizeTaskRecord("task-2", {
         title: "Second",
@@ -174,6 +185,7 @@ test("buildExportPayload and serializeExportPayload produce valid pretty-printed
     activeYearMonth: "2026-12",
     lastDailyReflectionDate: "2026-12-24",
   });
+  assert.deepEqual(parsed.archivedMonths, ["2026-10", "2026-11"]);
   assert.deepEqual(
     parsed.tasks.map((t) => t.id),
     ["task-1", "task-2"]
@@ -194,5 +206,6 @@ test("buildExportPayload handles empty account metadata and null journalMeta cle
     displayName: null,
   });
   assert.equal(payload.journalMeta, null);
+  assert.deepEqual(payload.archivedMonths, []);
   assert.deepEqual(payload.tasks, []);
 });
