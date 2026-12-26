@@ -127,11 +127,12 @@ fun AuthScreen(
     modifier: Modifier = Modifier,
     statusMessage: String? = null,
     onDismissStatus: () -> Unit = {},
-    onOpenPrivacyPolicy: (() -> Unit)? = null,
+    onOpenExternalUrl: ((String) -> Unit)? = null,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val ruleColor = colorScheme.outlineVariant.copy(alpha = 0.35f)
     val privacyPolicyUrl = stringResource(R.string.privacy_policy_url)
+    val termsOfUseUrl = stringResource(R.string.terms_of_use_url)
 
     Box(
         modifier =
@@ -188,7 +189,11 @@ fun AuthScreen(
                 leadingIconRes = R.drawable.ic_error_outline,
             )
             GoogleSignInButton(isLoading = isLoading, onClick = onContinueWithGoogle)
-            AuthPrivacyActions(privacyPolicyUrl = privacyPolicyUrl, onOpenPrivacyPolicy = onOpenPrivacyPolicy)
+            AuthLegalActions(
+                privacyPolicyUrl = privacyPolicyUrl,
+                termsOfUseUrl = termsOfUseUrl,
+                onOpenExternalUrl = onOpenExternalUrl,
+            )
 
             Spacer(modifier = Modifier.height(8.dp))
         }
@@ -340,10 +345,12 @@ private fun GoogleSignInButton(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AuthPrivacyActions(
+private fun AuthLegalActions(
     privacyPolicyUrl: String,
-    onOpenPrivacyPolicy: (() -> Unit)?,
+    termsOfUseUrl: String,
+    onOpenExternalUrl: ((String) -> Unit)?,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val uriHandler = LocalUriHandler.current
@@ -353,16 +360,39 @@ private fun AuthPrivacyActions(
             style = MaterialTheme.typography.bodySmall,
             color = colorScheme.onSurfaceVariant,
         )
-        TextButton(
-            onClick = { openExternalUri(uriHandler, privacyPolicyUrl, onOpenPrivacyPolicy) },
-            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
-            modifier = Modifier.minimumInteractiveComponentSize().testTag("auth_privacy_policy_button"),
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Text(
-                text = stringResource(R.string.privacy_policy_label),
-                style = MaterialTheme.typography.labelLarge,
-                color = colorScheme.primary,
+            AuthLegalLinkButton(
+                label = stringResource(R.string.privacy_policy_label),
+                testTag = "auth_privacy_policy_button",
+                onClick = { openExternalUrl(uriHandler, privacyPolicyUrl, onOpenExternalUrl) },
+            )
+            AuthLegalLinkButton(
+                label = stringResource(R.string.terms_of_use_label),
+                testTag = "auth_terms_of_use_button",
+                onClick = { openExternalUrl(uriHandler, termsOfUseUrl, onOpenExternalUrl) },
             )
         }
+    }
+}
+
+@Composable
+private fun AuthLegalLinkButton(
+    label: String,
+    testTag: String,
+    onClick: () -> Unit,
+) {
+    TextButton(
+        onClick = onClick,
+        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
+        modifier = Modifier.minimumInteractiveComponentSize().testTag(testTag),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+        )
     }
 }

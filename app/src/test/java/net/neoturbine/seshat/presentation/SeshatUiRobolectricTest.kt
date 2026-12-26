@@ -354,10 +354,11 @@ class SeshatUiRobolectricTest {
         composeTestRule.onNodeWithTag("settings_source_code_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("settings_feedback_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("settings_privacy_policy_button").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("settings_open_source_licenses_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_terms_of_use_button").assertIsDisplayed()
 
         composeTestRule.onNodeWithTag("settings_list").performScrollToKey("section_attribution")
         composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_open_source_licenses_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("settings_about_inspiration").assertIsDisplayed()
         composeTestRule.onNodeWithTag("settings_bullet_journal_link_button").assertIsDisplayed()
 
@@ -370,7 +371,7 @@ class SeshatUiRobolectricTest {
     @Test
     fun `welcome and session restore screens display three-mark brand emblem`() {
         var showWelcome by mutableStateOf(false)
-        var privacyPolicyOpened by mutableStateOf(false)
+        val openedUrls = mutableListOf<String>()
         composeTestRule.setContent {
             SeshatTheme {
                 if (showWelcome) {
@@ -379,7 +380,7 @@ class SeshatUiRobolectricTest {
                         errorMessage = null,
                         onContinueWithGoogle = {},
                         onDismissError = {},
-                        onOpenPrivacyPolicy = { privacyPolicyOpened = true },
+                        onOpenExternalUrl = { openedUrls += it },
                     )
                 } else {
                     AuthCheckingScreen()
@@ -395,9 +396,17 @@ class SeshatUiRobolectricTest {
         composeTestRule.onNodeWithTag("auth_screen").assertIsDisplayed()
         composeTestRule.onNodeWithTag("auth_brand_mark").assertIsDisplayed()
         composeTestRule.onNodeWithTag("auth_privacy_policy_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("auth_terms_of_use_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("auth_privacy_policy_button").performClick()
+        composeTestRule.onNodeWithTag("auth_terms_of_use_button").performClick()
         composeTestRule.waitForIdle()
-        assertTrue(privacyPolicyOpened)
+        assertEquals(
+            listOf(
+                "https://seshat-neoturbine.web.app/privacy",
+                "https://seshat-neoturbine.web.app/terms",
+            ),
+            openedUrls,
+        )
     }
 
     @Test
@@ -905,10 +914,11 @@ class SeshatUiRobolectricTest {
         composeTestRule.onNodeWithTag("settings_source_code_button").performClick()
         composeTestRule.onNodeWithTag("settings_feedback_button").performClick()
         composeTestRule.onNodeWithTag("settings_privacy_policy_button").performClick()
-        composeTestRule.onNodeWithTag("settings_open_source_licenses_button").performClick()
+        composeTestRule.onNodeWithTag("settings_terms_of_use_button").performClick()
 
         composeTestRule.onNodeWithTag("settings_list").performScrollToKey("section_attribution")
         composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_open_source_licenses_button").performClick()
         composeTestRule
             .onNodeWithTag("settings_about_inspiration")
             .assertIsDisplayed()
@@ -921,6 +931,7 @@ class SeshatUiRobolectricTest {
                 "https://github.com/sargas/seshat",
                 "https://github.com/sargas/seshat/issues",
                 "https://seshat-neoturbine.web.app/privacy",
+                "https://seshat-neoturbine.web.app/terms",
                 "https://bulletjournal.com",
             ),
             openedUrls,

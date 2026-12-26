@@ -576,6 +576,11 @@ class SeshatAccessibilityRobolectricTest {
             .performScrollTo()
             .assertIsDisplayed()
             .assertTouchTargetAtLeast48dp()
+        composeTestRule
+            .onNodeWithTag("auth_terms_of_use_button")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertTouchTargetAtLeast48dp()
 
         composeTestRule.onRoot().tryPerformAccessibilityChecks()
     }
@@ -694,6 +699,10 @@ class SeshatAccessibilityRobolectricTest {
         composeTestRule.onNodeWithTag("settings_feedback_button").assertIsDisplayed().assertTouchTargetAtLeast48dp()
         composeTestRule
             .onNodeWithTag("settings_privacy_policy_button")
+            .assertIsDisplayed()
+            .assertTouchTargetAtLeast48dp()
+        composeTestRule
+            .onNodeWithTag("settings_terms_of_use_button")
             .assertIsDisplayed()
             .assertTouchTargetAtLeast48dp()
         composeTestRule

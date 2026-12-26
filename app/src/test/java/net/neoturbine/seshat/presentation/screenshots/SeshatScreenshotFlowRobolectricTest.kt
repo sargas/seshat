@@ -212,6 +212,7 @@ class SeshatScreenshotFlowRobolectricTest {
         composeTestRule.onNodeWithTag("auth_screen").assertIsDisplayed()
         composeTestRule.onNodeWithTag("auth_google_sign_in_button").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("auth_privacy_policy_button").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("auth_terms_of_use_button").performScrollTo().assertIsDisplayed()
         snap(
             section = sectionAuth,
             stepKey = "auth_welcome",
@@ -988,6 +989,7 @@ class SeshatScreenshotFlowRobolectricTest {
         composeTestRule.onNodeWithTag("settings_source_code_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("settings_feedback_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("settings_privacy_policy_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_terms_of_use_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("settings_open_source_licenses_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("settings_list").performScrollToKey("section_attribution")
         composeTestRule.waitForIdle()
@@ -998,7 +1000,7 @@ class SeshatScreenshotFlowRobolectricTest {
             stepKey = "settings_about",
             title = "Settings — About & Attribution",
             description =
-                "About card with app version, Source code, Feedback & issues, Privacy Policy, and " +
+                "About card with app version, Source code, Feedback & issues, Privacy Policy, Terms of Use, and " +
                     "Open-source licenses rows, visually separated from the Bullet Journal® attribution note below.",
         )
 
@@ -1065,6 +1067,7 @@ class SeshatScreenshotFlowRobolectricTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("auth_screen").assertIsDisplayed()
         composeTestRule.onNodeWithTag("auth_privacy_policy_button").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("auth_terms_of_use_button").performScrollTo().assertIsDisplayed()
 
         // =====================================================================
         // Journey 8: Home-Screen Reflection Status Widget (Phone Light / Dark / 2×)

@@ -458,6 +458,7 @@ private fun AboutSettingsSection(
     val sourceCodeUrl = stringResource(R.string.source_code_url)
     val feedbackIssuesUrl = stringResource(R.string.feedback_issues_url)
     val privacyPolicyUrl = stringResource(R.string.privacy_policy_url)
+    val termsOfUseUrl = stringResource(R.string.terms_of_use_url)
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SettingsSectionHeading(title = stringResource(R.string.settings_section_about))
@@ -492,6 +493,13 @@ private fun AboutSettingsSection(
                     trailingIcon = openInNewIcon,
                     testTag = "settings_privacy_policy_button",
                     onClick = { openExternalUrl(uriHandler, privacyPolicyUrl, onOpenExternalUrl) },
+                )
+                AboutCardRowDivider()
+                AboutActionRow(
+                    label = stringResource(R.string.terms_of_use_label),
+                    trailingIcon = openInNewIcon,
+                    testTag = "settings_terms_of_use_button",
+                    onClick = { openExternalUrl(uriHandler, termsOfUseUrl, onOpenExternalUrl) },
                 )
                 AboutCardRowDivider()
                 AboutActionRow(
@@ -617,7 +625,7 @@ private fun BulletJournalAttributionSection(onOpenExternalUrl: ((String) -> Unit
     }
 }
 
-private fun openExternalUrl(
+internal fun openExternalUrl(
     uriHandler: androidx.compose.ui.platform.UriHandler,
     url: String,
     onOpenExternalUrl: ((String) -> Unit)?,

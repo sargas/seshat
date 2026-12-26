@@ -228,9 +228,11 @@
     <string name="licenses_error_load_title">Could not load licenses</string>
     <string name="licenses_error_load_body">Something went wrong while reading bundled license notices. Please try again.</string>
 
-    <!-- Privacy Policy -->
+    <!-- Legal & Policy Links -->
     <string name="privacy_policy_label">Privacy Policy</string>
     <string name="privacy_policy_url" translatable="false">https://seshat-neoturbine.web.app/privacy</string>
+    <string name="terms_of_use_label">Terms of Use</string>
+    <string name="terms_of_use_url" translatable="false">https://seshat-neoturbine.web.app/terms</string>
 
     <!-- Offline Indicator -->
     <string name="sync_offline_pill">Offline · changes saved locally</string>
@@ -242,7 +244,7 @@
     <string name="auth_continue_with_google">Continue with Google</string>
     <string name="auth_signing_in">Signing in…</string>
     <string name="auth_checking_session">Opening your journal…</string>
-    <string name="auth_privacy_note">Stored privately under your Google account with full offline support.</string>
+    <string name="auth_privacy_note">Stored privately under your Google account with full offline support. By signing in, you agree to the Terms of Use.</string>
     <string name="auth_error_generic">Could not sign in with Google. Please try again.</string>
     <string name="auth_error_missing_config">Google Sign-In configuration is missing for this build.</string>
     <string name="auth_account_deleted_confirmation">Your Seshat account and cloud journal have been permanently deleted.</string>
