@@ -684,6 +684,30 @@ class SeshatAccessibilityRobolectricTest {
             .performScrollTo()
             .assertIsDisplayed()
             .assertTouchTargetAtLeast48dp()
+        composeTestRule.onNodeWithTag("settings_delete_account_cancel_button").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("settings_list").performScrollToKey("section_about")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_about_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_source_code_button").assertIsDisplayed().assertTouchTargetAtLeast48dp()
+        composeTestRule.onNodeWithTag("settings_feedback_button").assertIsDisplayed().assertTouchTargetAtLeast48dp()
+        composeTestRule
+            .onNodeWithTag("settings_privacy_policy_button")
+            .assertIsDisplayed()
+            .assertTouchTargetAtLeast48dp()
+        composeTestRule
+            .onNodeWithTag("settings_open_source_licenses_button")
+            .assertIsDisplayed()
+            .assertTouchTargetAtLeast48dp()
+
+        composeTestRule.onNodeWithTag("settings_list").performScrollToKey("section_attribution")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_about_inspiration").assertIsDisplayed()
+        composeTestRule
+            .onNodeWithTag("settings_bullet_journal_link_button")
+            .assertIsDisplayed()
+            .assertTouchTargetAtLeast48dp()
 
         composeTestRule.onRoot().tryPerformAccessibilityChecks()
     }

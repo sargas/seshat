@@ -348,11 +348,18 @@ class SeshatUiRobolectricTest {
 
         composeTestRule.onNodeWithTag("settings_list").performScrollToKey("section_about")
         composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_about_card").assertIsDisplayed()
         composeTestRule.onNodeWithTag("settings_about_brand_mark").assertIsDisplayed()
         composeTestRule.onNodeWithTag("settings_about_version").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_source_code_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_feedback_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_privacy_policy_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_open_source_licenses_button").assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("settings_list").performScrollToKey("section_attribution")
+        composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("settings_about_inspiration").assertIsDisplayed()
         composeTestRule.onNodeWithTag("settings_bullet_journal_link_button").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("settings_privacy_policy_button").assertIsDisplayed()
 
         // 5. Navigate back to Feed
         composeTestRule.onNodeWithTag("settings_back_button").performClick()
@@ -868,9 +875,9 @@ class SeshatUiRobolectricTest {
     }
 
     @Test
-    fun `settings about section displays attribution and opens bullet journal website`() {
-        var bulletJournalOpened = false
-        var privacyPolicyOpened = false
+    fun `settings about section displays links and separated bullet journal attribution`() {
+        val openedUrls = mutableListOf<String>()
+        var licensesOpened = false
         composeTestRule.setContent {
             SeshatTheme {
                 SettingsScreen(
@@ -885,8 +892,8 @@ class SeshatUiRobolectricTest {
                         ),
                     onIntent = {},
                     onNavigateBack = {},
-                    onOpenPrivacyPolicy = { privacyPolicyOpened = true },
-                    onOpenBulletJournalWebsite = { bulletJournalOpened = true },
+                    onOpenExternalUrl = { openedUrls += it },
+                    onOpenLicenses = { licensesOpened = true },
                 )
             }
         }
@@ -894,16 +901,31 @@ class SeshatUiRobolectricTest {
 
         composeTestRule.onNodeWithTag("settings_list").performScrollToKey("section_about")
         composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_about_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_source_code_button").performClick()
+        composeTestRule.onNodeWithTag("settings_feedback_button").performClick()
+        composeTestRule.onNodeWithTag("settings_privacy_policy_button").performClick()
+        composeTestRule.onNodeWithTag("settings_open_source_licenses_button").performClick()
+
+        composeTestRule.onNodeWithTag("settings_list").performScrollToKey("section_attribution")
+        composeTestRule.waitForIdle()
         composeTestRule
             .onNodeWithTag("settings_about_inspiration")
             .assertIsDisplayed()
             .assertTextContains("Bullet Journal®", substring = true)
         composeTestRule.onNodeWithTag("settings_bullet_journal_link_button").performClick()
-        composeTestRule.onNodeWithTag("settings_privacy_policy_button").performClick()
         composeTestRule.waitForIdle()
 
-        assertTrue(bulletJournalOpened)
-        assertTrue(privacyPolicyOpened)
+        assertEquals(
+            listOf(
+                "https://github.com/sargas/seshat",
+                "https://github.com/sargas/seshat/issues",
+                "https://seshat-neoturbine.web.app/privacy",
+                "https://bulletjournal.com",
+            ),
+            openedUrls,
+        )
+        assertTrue(licensesOpened)
     }
 
     @Test
@@ -931,17 +953,22 @@ class SeshatUiRobolectricTest {
         }
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithTag("settings_list").performScrollToKey("section_about")
+        composeTestRule.onNodeWithTag("settings_list").performScrollToKey("section_durability")
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("settings_export_data_button").assertIsNotEnabled()
-        composeTestRule.onNodeWithTag("settings_delete_account_button").assertIsNotEnabled()
-        composeTestRule.onNodeWithTag("settings_delete_account_offline_note").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_export_data_button").performScrollTo().assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("settings_delete_account_button").performScrollTo().assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("settings_delete_account_offline_note").performScrollTo().assertIsDisplayed()
 
         // Go online -> export and delete buttons enable; delete dialog offers Export data first
         isOffline = false
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("settings_export_data_button").assertIsEnabled()
-        composeTestRule.onNodeWithTag("settings_delete_account_button").assertIsEnabled().performClick()
+        composeTestRule.onNodeWithTag("settings_export_data_button").performScrollTo().assertIsEnabled()
+        composeTestRule
+            .onNodeWithTag(
+                "settings_delete_account_button",
+            ).performScrollTo()
+            .assertIsEnabled()
+            .performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("settings_delete_account_dialog").assertIsDisplayed()
         composeTestRule.onNodeWithTag("settings_delete_account_export_button").assertIsDisplayed().assertIsEnabled()
@@ -953,9 +980,10 @@ class SeshatUiRobolectricTest {
         // Show in-progress state -> export, sign-out and delete buttons disabled, progress indicator visible
         deletionState = AccountDeletionUiState(isDeleting = true)
         composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_delete_account_button").performScrollTo()
         composeTestRule.onNodeWithTag("settings_delete_account_progress", useUnmergedTree = true).assertIsDisplayed()
-        composeTestRule.onNodeWithTag("settings_export_data_button").assertIsNotEnabled()
-        composeTestRule.onNodeWithTag("settings_sign_out_button").assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("settings_export_data_button").performScrollTo().assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("settings_sign_out_button").performScrollTo().assertIsNotEnabled()
 
         // Show error dialog and dismiss
         deletionState = AccountDeletionUiState(error = AccountDeletionError.WRONG_ACCOUNT)

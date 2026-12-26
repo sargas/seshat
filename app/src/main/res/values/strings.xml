@@ -205,12 +205,17 @@
     <string name="settings_delete_account_error_offline">You are offline. Reconnect to the internet and try again.</string>
     <string name="settings_delete_account_error_wrong_account">Please choose the same Google account you are currently signed into.</string>
     <string name="settings_delete_account_error_generic">Something went wrong while deleting your account. Please try again, or visit seshat-neoturbine.web.app/delete-account.</string>
+    <string name="settings_section_about">About</string>
     <string name="settings_about_version">Seshat v%1$s</string>
     <string name="settings_about_note">A calm rolling monthly journal synced with your Google account.</string>
+    <string name="settings_about_source_code">Source code</string>
+    <string name="source_code_url" translatable="false">https://github.com/sargas/seshat</string>
+    <string name="settings_about_feedback">Feedback &amp; issues</string>
+    <string name="feedback_issues_url" translatable="false">https://github.com/sargas/seshat/issues</string>
+    <string name="settings_about_open_source_licenses">Open-source licenses</string>
     <string name="settings_about_inspiration">Inspired by ideas from Bullet Journal®. Seshat is an independent app and is not affiliated with or endorsed by Bullet Journal®.</string>
     <string name="settings_about_bullet_journal_link">Visit bulletjournal.com</string>
     <string name="bullet_journal_url" translatable="false">https://bulletjournal.com</string>
-    <string name="settings_about_open_source_licenses">Open-source licenses</string>
 
     <!-- Open-Source Licenses -->
     <string name="licenses_title">Open-source licenses</string>

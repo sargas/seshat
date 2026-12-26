@@ -2,11 +2,10 @@ package net.neoturbine.seshat.presentation.screens
 
 import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,6 +24,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -57,6 +57,7 @@ import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import net.neoturbine.seshat.BuildConfig
 import net.neoturbine.seshat.R
@@ -80,8 +81,7 @@ fun SettingsScreen(
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
     accountManagement: AccountManagementActions = AccountManagementActions(),
-    onOpenPrivacyPolicy: (() -> Unit)? = null,
-    onOpenBulletJournalWebsite: (() -> Unit)? = null,
+    onOpenExternalUrl: ((String) -> Unit)? = null,
     onOpenLicenses: () -> Unit = {},
 ) {
     val isLargeFont = LocalDensity.current.fontScale >= LARGE_FONT_SCALE_THRESHOLD
@@ -115,8 +115,7 @@ fun SettingsScreen(
                 onIntent = onIntent,
                 onSignOutRequest = { showSignOutConfirm = true },
                 onDeleteAccountRequest = { showDeleteAccountConfirm = true },
-                onOpenPrivacyPolicy = onOpenPrivacyPolicy,
-                onOpenBulletJournalWebsite = onOpenBulletJournalWebsite,
+                onOpenExternalUrl = onOpenExternalUrl,
                 onOpenLicenses = onOpenLicenses,
             )
         }
@@ -154,8 +153,7 @@ private fun SettingsContentList(
     onIntent: (SettingsIntent) -> Unit,
     onSignOutRequest: () -> Unit,
     onDeleteAccountRequest: () -> Unit,
-    onOpenPrivacyPolicy: (() -> Unit)? = null,
-    onOpenBulletJournalWebsite: (() -> Unit)? = null,
+    onOpenExternalUrl: ((String) -> Unit)? = null,
     onOpenLicenses: () -> Unit = {},
 ) {
     LazyColumn(
@@ -184,9 +182,13 @@ private fun SettingsContentList(
         }
         item(key = "section_about") {
             AboutSettingsSection(
-                onOpenPrivacyPolicy = onOpenPrivacyPolicy,
-                onOpenBulletJournalWebsite = onOpenBulletJournalWebsite,
+                onOpenExternalUrl = onOpenExternalUrl,
                 onOpenLicenses = onOpenLicenses,
+            )
+        }
+        item(key = "section_attribution") {
+            BulletJournalAttributionSection(
+                onOpenExternalUrl = onOpenExternalUrl,
             )
         }
     }
@@ -445,86 +447,186 @@ private fun AccountSettingsSection(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AboutSettingsSection(
-    onOpenPrivacyPolicy: (() -> Unit)?,
-    onOpenBulletJournalWebsite: (() -> Unit)?,
+    onOpenExternalUrl: ((String) -> Unit)?,
     onOpenLicenses: () -> Unit,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val uriHandler = LocalUriHandler.current
+    val openInNewIcon = ImageVector.vectorResource(R.drawable.ic_open_in_new)
+    val sourceCodeUrl = stringResource(R.string.source_code_url)
+    val feedbackIssuesUrl = stringResource(R.string.feedback_issues_url)
     val privacyPolicyUrl = stringResource(R.string.privacy_policy_url)
-    val bulletJournalUrl = stringResource(R.string.bullet_journal_url)
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        HorizontalDivider(color = colorScheme.outlineVariant, thickness = 1.dp)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            SeshatBrandBadge(markTestTag = "settings_about_brand_mark")
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = stringResource(R.string.settings_about_version, BuildConfig.VERSION_NAME),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("settings_about_version"),
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SettingsSectionHeading(title = stringResource(R.string.settings_section_about))
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = colorScheme.surfaceContainerLow,
+            border = BorderStroke(1.dp, colorScheme.outlineVariant),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_about_card"),
+        ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                AboutCardHeader()
+                HorizontalDivider(color = colorScheme.outlineVariant, thickness = 1.dp)
+                AboutActionRow(
+                    label = stringResource(R.string.settings_about_source_code),
+                    trailingIcon = openInNewIcon,
+                    testTag = "settings_source_code_button",
+                    onClick = { openExternalUrl(uriHandler, sourceCodeUrl, onOpenExternalUrl) },
                 )
-                Text(
-                    text = stringResource(R.string.settings_about_note),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colorScheme.onSurfaceVariant,
+                AboutCardRowDivider()
+                AboutActionRow(
+                    label = stringResource(R.string.settings_about_feedback),
+                    trailingIcon = openInNewIcon,
+                    testTag = "settings_feedback_button",
+                    onClick = { openExternalUrl(uriHandler, feedbackIssuesUrl, onOpenExternalUrl) },
+                )
+                AboutCardRowDivider()
+                AboutActionRow(
+                    label = stringResource(R.string.privacy_policy_label),
+                    trailingIcon = openInNewIcon,
+                    testTag = "settings_privacy_policy_button",
+                    onClick = { openExternalUrl(uriHandler, privacyPolicyUrl, onOpenExternalUrl) },
+                )
+                AboutCardRowDivider()
+                AboutActionRow(
+                    label = stringResource(R.string.settings_about_open_source_licenses),
+                    trailingIcon = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                    testTag = "settings_open_source_licenses_button",
+                    trailingIconSize = 20.dp,
+                    onClick = onOpenLicenses,
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun AboutCardHeader() {
+    val colorScheme = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        SeshatBrandBadge(markTestTag = "settings_about_brand_mark")
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = stringResource(R.string.settings_about_version, BuildConfig.VERSION_NAME),
+                style = MaterialTheme.typography.labelMedium,
+                color = colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("settings_about_version"),
+            )
+            Text(
+                text = stringResource(R.string.settings_about_note),
+                style = MaterialTheme.typography.bodySmall,
+                color = colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun AboutCardRowDivider() {
+    HorizontalDivider(
+        color = MaterialTheme.colorScheme.outlineVariant,
+        thickness = 1.dp,
+        modifier = Modifier.padding(horizontal = 16.dp),
+    )
+}
+
+@Composable
+private fun AboutActionRow(
+    label: String,
+    trailingIcon: ImageVector,
+    testTag: String,
+    onClick: () -> Unit,
+    trailingIconSize: Dp = 18.dp,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .minimumInteractiveComponentSize()
+                .clickable(role = Role.Button, onClick = onClick)
+                .testTag(testTag)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.titleSmall,
+            color = colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        Icon(
+            imageVector = trailingIcon,
+            contentDescription = null,
+            tint = colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(trailingIconSize),
+        )
+    }
+}
+
+@Composable
+private fun BulletJournalAttributionSection(onOpenExternalUrl: ((String) -> Unit)?) {
+    val colorScheme = MaterialTheme.colorScheme
+    val uriHandler = LocalUriHandler.current
+    val bulletJournalUrl = stringResource(R.string.bullet_journal_url)
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 2.dp)
+                .padding(bottom = 12.dp)
+                .testTag("settings_about_attribution"),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
         Text(
             text = stringResource(R.string.settings_about_inspiration),
             style = MaterialTheme.typography.bodySmall,
             color = colorScheme.onSurfaceVariant,
             modifier = Modifier.testTag("settings_about_inspiration"),
         )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+        TextButton(
+            onClick = { openExternalUrl(uriHandler, bulletJournalUrl, onOpenExternalUrl) },
+            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
+            modifier = Modifier.minimumInteractiveComponentSize().testTag("settings_bullet_journal_link_button"),
         ) {
-            TextButton(
-                onClick = { openExternalUri(uriHandler, bulletJournalUrl, onOpenBulletJournalWebsite) },
-                contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
-                modifier = Modifier.minimumInteractiveComponentSize().testTag("settings_bullet_journal_link_button"),
-            ) {
-                Text(
-                    text = stringResource(R.string.settings_about_bullet_journal_link),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = colorScheme.primary,
-                )
-            }
-            TextButton(
-                onClick = { openExternalUri(uriHandler, privacyPolicyUrl, onOpenPrivacyPolicy) },
-                contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
-                modifier = Modifier.minimumInteractiveComponentSize().testTag("settings_privacy_policy_button"),
-            ) {
-                Text(
-                    text = stringResource(R.string.privacy_policy_label),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = colorScheme.primary,
-                )
-            }
-            TextButton(
-                onClick = onOpenLicenses,
-                contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
-                modifier =
-                    Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("settings_open_source_licenses_button"),
-            ) {
-                Text(
-                    text = stringResource(R.string.settings_about_open_source_licenses),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = colorScheme.primary,
-                )
-            }
+            Text(
+                text = stringResource(R.string.settings_about_bullet_journal_link),
+                style = MaterialTheme.typography.labelLarge,
+                color = colorScheme.primary,
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Icon(
+                imageVector = ImageVector.vectorResource(R.drawable.ic_open_in_new),
+                contentDescription = null,
+                tint = colorScheme.primary,
+                modifier = Modifier.size(16.dp),
+            )
         }
     }
+}
+
+private fun openExternalUrl(
+    uriHandler: androidx.compose.ui.platform.UriHandler,
+    url: String,
+    onOpenExternalUrl: ((String) -> Unit)?,
+) {
+    openExternalUri(
+        uriHandler = uriHandler,
+        url = url,
+        onOpenOverride = onOpenExternalUrl?.let { handler -> { handler(url) } },
+    )
 }
 
 internal fun openExternalUri(

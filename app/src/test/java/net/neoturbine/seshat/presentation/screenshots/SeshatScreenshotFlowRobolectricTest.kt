@@ -984,20 +984,27 @@ class SeshatScreenshotFlowRobolectricTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("settings_list").performScrollToKey("section_about")
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("settings_about_inspiration").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("settings_bullet_journal_link_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_about_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_source_code_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_feedback_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("settings_privacy_policy_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("settings_open_source_licenses_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_list").performScrollToKey("section_attribution")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_about_inspiration").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_bullet_journal_link_button").assertIsDisplayed()
         snap(
             section = sectionSettings,
             stepKey = "settings_about",
             title = "Settings — About & Attribution",
             description =
-                "App version, Bullet Journal® inspiration and non-affiliation note, external website link, " +
-                    "Privacy Policy, and Open-source licenses link.",
+                "About card with app version, Source code, Feedback & issues, Privacy Policy, and " +
+                    "Open-source licenses rows, visually separated from the Bullet Journal® attribution note below.",
         )
 
         // Open-Source Licenses drill-down screen and full license text dialog
+        composeTestRule.onNodeWithTag("settings_list").performScrollToKey("section_about")
+        composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("settings_open_source_licenses_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("licenses_screen").assertIsDisplayed()
