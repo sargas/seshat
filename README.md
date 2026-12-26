@@ -114,7 +114,6 @@ Single unified todo list (unprioritized; engineering work includes dedicated uni
 - **Quick Target-Date Chips in Task Editor**: Add one-tap relative date presets (e.g., *Tomorrow*, *This weekend*, *Next week*) in the task editor flow alongside the calendar date picker.
 - **Quick Capture Home-Screen Widget**: Add a dedicated home-screen widget for quickly capturing a new entry straight into Today.
 - **Android Share Target**: Support Android's share sheet (`ACTION_SEND`) so text or links shared from other apps can be captured directly into Today.
-- **Visually Distinct Monthly Rollover Selections**: Differentiate selected Monthly Reflection triage actions without relying on color alone—for example, striking through the task text when crossed out, or striking it through with a prefixing `x` when marked done.
 - **Daily Focus Anchor**: Explore a calm, guilt-free way to anchor or highlight a small set of important tasks for today (exact presentation and interaction model TBD).
 
 ---

@@ -571,12 +571,18 @@ class SeshatScreenshotFlowRobolectricTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("rollover_choice_done_task-1").performClick()
         composeTestRule.waitForIdle()
+        composeTestRule
+            .onNodeWithTag("rollover_task_glyph_task-1", useUnmergedTree = true)
+            .assertTextContains("x")
 
         // Scroll back to show the expanded Edit & Carry card with preserved upcoming target date & enabled commit CTA
         composeTestRule
             .onNodeWithTag("rollover_checklist")
             .performScrollToKey("rollover_item_task-2")
         composeTestRule.waitForIdle()
+        composeTestRule
+            .onNodeWithTag("rollover_task_glyph_task-2", useUnmergedTree = true)
+            .assertTextContains(">")
         composeTestRule.onNodeWithTag("rollover_commit_button").assertIsEnabled()
         snap(
             section = sectionFirstRollover,
@@ -619,6 +625,9 @@ class SeshatScreenshotFlowRobolectricTest {
         // Decide the newly synced task (cross out so November carryovers stay unchanged)
         composeTestRule.onNodeWithTag("rollover_choice_cross_task-late-sync").performClick()
         composeTestRule.waitForIdle()
+        composeTestRule
+            .onNodeWithTag("rollover_task_glyph_task-late-sync", useUnmergedTree = true)
+            .assertTextContains("•")
         composeTestRule.onNodeWithTag("rollover_commit_button").assertIsEnabled()
 
         // Capture calm offline notice on Monthly Reflection when disconnected before commit
@@ -782,6 +791,10 @@ class SeshatScreenshotFlowRobolectricTest {
             .performScrollToKey("rollover_item_$findingsCarriedId")
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("rollover_choice_carry_$findingsCarriedId").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule
+            .onNodeWithTag("rollover_task_glyph_$findingsCarriedId", useUnmergedTree = true)
+            .assertTextContains(">")
 
         composeTestRule
             .onNodeWithTag("rollover_checklist")
@@ -789,6 +802,22 @@ class SeshatScreenshotFlowRobolectricTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("rollover_choice_cross_task-6").performClick()
         composeTestRule.waitForIdle()
+        composeTestRule
+            .onNodeWithTag("rollover_task_glyph_task-6", useUnmergedTree = true)
+            .assertTextContains("•")
+
+        composeTestRule
+            .onNodeWithTag("rollover_checklist")
+            .performScrollToKey("rollover_item_$findingsCarriedId")
+        composeTestRule.waitForIdle()
+        snap(
+            section = sectionMultiMonth,
+            stepKey = "monthly_reflection_carry_and_cross_out",
+            title = "Monthly Reflection — Carry Over vs. Cross Out Styling",
+            description =
+                "Selected Carry over ('>' with primary accent) sits clearly apart from Cross out " +
+                    "('•' with strikethrough and settled surface) without relying on color alone.",
+        )
 
         composeTestRule.onNodeWithTag("rollover_commit_button").performClick()
         composeTestRule.waitForIdle()

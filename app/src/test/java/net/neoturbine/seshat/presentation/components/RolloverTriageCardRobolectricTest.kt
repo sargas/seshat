@@ -4,21 +4,29 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.presentation.rollover.RolloverDraftChoice
 import net.neoturbine.seshat.presentation.rollover.RolloverTriageItem
 import net.neoturbine.seshat.ui.theme.SeshatTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -161,5 +169,107 @@ class RolloverTriageCardRobolectricTest {
 
         composeTestRule.onNodeWithTag("rollover_history_badge_roll-past").assertDoesNotExist()
         composeTestRule.onNodeWithText("by Nov 20").assertDoesNotExist()
+    }
+
+    @Test
+    fun `renders distinct glyphs and title styling for every rollover selection without leaking glyphs to TalkBack`() {
+        var item by mutableStateOf(
+            RolloverTriageItem(
+                task = sampleTask(),
+                selectedChoice = null,
+                editedTitle = "Review annual insurance",
+                editedTargetDate = LocalDate.of(2026, 12, 15),
+            ),
+        )
+
+        composeTestRule.setContent {
+            SeshatTheme(darkTheme = false) {
+                RolloverTriageCard(
+                    item = item,
+                    today = today,
+                    onSelectChoice = { choice -> item = item.copy(selectedChoice = choice) },
+                    onEditedTitleChange = { text -> item = item.copy(editedTitle = text) },
+                    onOpenDatePicker = {},
+                    onClearTargetDate = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Undecided: open bullet glyph (hidden from merged TalkBack tree), crisp medium ink, no strikethrough
+        composeTestRule.onNodeWithTag("rollover_task_glyph_roll-1").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("rollover_task_glyph_roll-1", useUnmergedTree = true).assertTextEquals("•")
+        val undecidedStyle =
+            composeTestRule
+                .onNodeWithTag(
+                    "rollover_task_title_roll-1",
+                ).textLayoutResult()
+                .layoutInput.style
+        assertEquals(TextDecoration.None, undecidedStyle.textDecoration)
+        assertEquals(FontWeight.Medium, undecidedStyle.fontWeight)
+
+        // Carry over: migrated chevron glyph, crisp medium ink, no strikethrough
+        composeTestRule.onNodeWithTag("rollover_choice_carry_roll-1").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("rollover_task_glyph_roll-1").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("rollover_task_glyph_roll-1", useUnmergedTree = true).assertTextEquals(">")
+        val carryStyle =
+            composeTestRule
+                .onNodeWithTag(
+                    "rollover_task_title_roll-1",
+                ).textLayoutResult()
+                .layoutInput.style
+        assertEquals(TextDecoration.None, carryStyle.textDecoration)
+        assertEquals(FontWeight.Medium, carryStyle.fontWeight)
+        assertEquals(undecidedStyle.color, carryStyle.color)
+
+        // Edit & carry: migrated chevron glyph, crisp medium ink, no strikethrough
+        composeTestRule.onNodeWithTag("rollover_choice_edit_roll-1").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("rollover_task_glyph_roll-1", useUnmergedTree = true).assertTextEquals(">")
+        val editStyle =
+            composeTestRule
+                .onNodeWithTag("rollover_task_title_roll-1")
+                .textLayoutResult()
+                .layoutInput.style
+        assertEquals(TextDecoration.None, editStyle.textDecoration)
+        assertEquals(FontWeight.Medium, editStyle.fontWeight)
+        assertEquals(undecidedStyle.color, editStyle.color)
+
+        // Mark done: 'x' glyph, faded normal ink with strikethrough
+        composeTestRule.onNodeWithTag("rollover_choice_done_roll-1").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("rollover_task_glyph_roll-1").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("rollover_task_glyph_roll-1", useUnmergedTree = true).assertTextEquals("x")
+        val doneStyle =
+            composeTestRule
+                .onNodeWithTag("rollover_task_title_roll-1")
+                .textLayoutResult()
+                .layoutInput.style
+        assertEquals(TextDecoration.LineThrough, doneStyle.textDecoration)
+        assertEquals(FontWeight.Normal, doneStyle.fontWeight)
+        assertNotEquals(undecidedStyle.color, doneStyle.color)
+
+        // Cross out: '•' glyph, faded normal ink with strikethrough matching Mark done ink
+        composeTestRule.onNodeWithTag("rollover_choice_cross_roll-1").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("rollover_task_glyph_roll-1").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("rollover_task_glyph_roll-1", useUnmergedTree = true).assertTextEquals("•")
+        val crossStyle =
+            composeTestRule
+                .onNodeWithTag(
+                    "rollover_task_title_roll-1",
+                ).textLayoutResult()
+                .layoutInput.style
+        assertEquals(TextDecoration.LineThrough, crossStyle.textDecoration)
+        assertEquals(FontWeight.Normal, crossStyle.fontWeight)
+        assertEquals(doneStyle.color, crossStyle.color)
+    }
+
+    private fun SemanticsNodeInteraction.textLayoutResult(): TextLayoutResult {
+        val results = mutableListOf<TextLayoutResult>()
+        val action = fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult]
+        assertTrue(action.action?.invoke(results) == true)
+        return results.single()
     }
 }

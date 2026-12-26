@@ -147,6 +147,7 @@ class ThemeContrastTest {
                 "outline on surfaceContainerLow" to (colorScheme.outline to colorScheme.surfaceContainerLow),
                 "outline on surfaceContainer" to (colorScheme.outline to colorScheme.surfaceContainer),
                 "primary border on surfaceContainerLow" to (colorScheme.primary to colorScheme.surfaceContainerLow),
+                "secondary border on surface" to (colorScheme.secondary to colorScheme.surface),
                 "error border on surfaceContainerLow" to (colorScheme.error to colorScheme.surfaceContainerLow),
                 "mutedActionIcon on surface" to (extendedColors.mutedActionIcon to colorScheme.surface),
             )

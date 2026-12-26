@@ -754,11 +754,35 @@ class SeshatAccessibilityRobolectricTest {
     @Test
     @Config(qualifiers = "w360dp-h780dp-xxhdpi", fontScale = 2.0f)
     fun `monthly reflection and archive month screens remain accessible at narrow 2x font scale`() {
-        val triageTask =
+        val undecidedTask =
             sampleTask(
-                id = "roll-2x",
+                id = "roll-undecided-2x",
+                title = "Organize seasonal utility bills",
+            )
+        val carryTask =
+            sampleTask(
+                id = "roll-carry-2x",
+                title = "Renew neighborhood library card",
+                targetDate = LocalDate.of(2026, 12, 5),
+                carryoverCount = 2,
+            )
+        val editTask =
+            sampleTask(
+                id = "roll-edit-2x",
                 title = "Schedule annual physical appointment",
                 targetDate = LocalDate.of(2026, 12, 10),
+                carryoverCount = 1,
+            )
+        val doneTask =
+            sampleTask(
+                id = "roll-done-2x",
+                title = "Order winter windshield wipers",
+                targetDate = LocalDate.of(2026, 12, 4),
+            )
+        val crossOutTask =
+            sampleTask(
+                id = "roll-cross-2x",
+                title = "Compare unused streaming bundles",
                 carryoverCount = 1,
             )
         composeTestRule.enableAccessibilityChecks()
@@ -773,11 +797,24 @@ class SeshatAccessibilityRobolectricTest {
                             isLoading = false,
                             items =
                                 listOf(
+                                    RolloverTriageItem(task = undecidedTask, selectedChoice = null),
                                     RolloverTriageItem(
-                                        task = triageTask,
+                                        task = carryTask,
+                                        selectedChoice = RolloverDraftChoice.CARRY_OVER,
+                                    ),
+                                    RolloverTriageItem(
+                                        task = editTask,
                                         selectedChoice = RolloverDraftChoice.EDIT_AND_CARRY,
-                                        editedTitle = triageTask.title,
-                                        editedTargetDate = triageTask.targetDate,
+                                        editedTitle = editTask.title,
+                                        editedTargetDate = editTask.targetDate,
+                                    ),
+                                    RolloverTriageItem(
+                                        task = doneTask,
+                                        selectedChoice = RolloverDraftChoice.MARK_DONE,
+                                    ),
+                                    RolloverTriageItem(
+                                        task = crossOutTask,
+                                        selectedChoice = RolloverDraftChoice.CROSS_OUT,
                                     ),
                                 ),
                             error = RolloverError.COMMIT_FAILED,
@@ -793,6 +830,19 @@ class SeshatAccessibilityRobolectricTest {
         composeTestRule.onNodeWithTag("rollover_month_header").assertIsDisplayed()
         composeTestRule.onNodeWithTag("rollover_commit_button").assertIsDisplayed().assertTouchTargetAtLeast48dp()
         composeTestRule.onRoot().tryPerformAccessibilityChecks()
+
+        listOf(
+            "roll-carry-2x",
+            "roll-edit-2x",
+            "roll-done-2x",
+            "roll-cross-2x",
+        ).forEach { id ->
+            composeTestRule.onNodeWithTag("rollover_checklist").performScrollToKey("rollover_item_$id")
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("rollover_card_$id").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("rollover_task_glyph_$id").assertDoesNotExist()
+            composeTestRule.onRoot().tryPerformAccessibilityChecks()
+        }
     }
 
     @Test
