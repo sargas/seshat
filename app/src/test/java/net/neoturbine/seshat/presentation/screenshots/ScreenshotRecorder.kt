@@ -371,19 +371,7 @@ object ScreenshotRecorder {
 
         val sectionAnchors =
             sections.keys.mapIndexed { idx, sectionName ->
-                val anchorId = "section-${idx + 1}"
-                val shortLabel = sectionName.substringBefore("&").trim()
-                Triple(anchorId, sectionName, shortLabel)
-            }
-
-        val jumpPillsHtml =
-            buildString {
-                sectionAnchors.forEach { (anchorId, _, shortLabel) ->
-                    appendLine(
-                        """        <a class="jump-pill" href="#$anchorId" """ +
-                            """data-section-target="$anchorId">${escapeHtml(shortLabel)}</a>""",
-                    )
-                }
+                "section-${idx + 1}" to sectionName
             }
 
         val deviceTabsHtml =
@@ -401,7 +389,7 @@ object ScreenshotRecorder {
 
         val sectionsHtml =
             buildString {
-                sectionAnchors.forEach { (anchorId, sectionName, _) ->
+                sectionAnchors.forEach { (anchorId, sectionName) ->
                     val steps = sections[sectionName].orEmpty()
                     val totalShots = steps.sumOf { (_, variants) -> variants.size }
                     val statesLabel = if (steps.size == 1) "1 state" else "${steps.size} states"
@@ -415,11 +403,9 @@ object ScreenshotRecorder {
                     steps.forEach { (_, variants) ->
                         val primary = primaryVariant(variants)
                         val formattedDate = primary.simulatedDate.format(dateFormatter)
-                        val seqLabel = "%02d".format(Locale.US, primary.sequence)
                         appendLine("""        <article class="step-card">""")
                         appendLine("""          <header class="step-header">""")
                         appendLine("""            <div class="step-title-row">""")
-                        appendLine("""              <span class="step-seq">$seqLabel</span>""")
                         appendLine("""              <h3>${escapeHtml(primary.title)}</h3>""")
                         appendLine("""              <span class="date-pill">${escapeHtml(formattedDate)}</span>""")
                         appendLine("""            </div>""")
@@ -428,7 +414,7 @@ object ScreenshotRecorder {
                         appendLine("""          <div class="pair-grid">""")
                         variants.forEach { shot ->
                             val caption =
-                                "$seqLabel · ${shot.title} — ${shot.device.label} · ${shot.theme.label} ($formattedDate)"
+                                "${shot.title} — ${shot.device.label} · ${shot.theme.label} ($formattedDate)"
                             val wideClass = if (shot.device.isLandscape) " wide" else ""
                             val frameClasses = "${shot.theme.dirName} ${shot.device.dirName}$wideClass"
                             val figLabel = "${shot.device.label} · ${shot.theme.label}"
@@ -465,7 +451,6 @@ object ScreenshotRecorder {
         return loadGalleryResource("gallery.html")
             .replace("{{SUMMARY}}", escapeHtml(summary))
             .replace("{{DEVICE_TABS}}", deviceTabsHtml)
-            .replace("{{JUMP_PILLS}}", jumpPillsHtml)
             .replace("{{SECTIONS}}", sectionsHtml)
     }
 

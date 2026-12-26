@@ -91,15 +91,48 @@ class ScreenshotRecorderTest {
         assertTrue(html.contains("""data-src="light/40_widget_clear.png""""))
         assertTrue(html.contains("""data-width="1233" data-height="2745""""))
 
-        // External gallery assets and expand/collapse-all control are wired cleanly
+        // External gallery assets and separate expand/collapse-all controls are wired cleanly
         assertTrue(html.contains("""<link rel="stylesheet" href="gallery.css" />"""))
         assertTrue(html.contains("""<script src="gallery.js" defer></script>"""))
-        assertTrue(html.contains("""id="toggle-all-sections""""))
-        assertTrue(html.contains("""aria-expanded="false""""))
+        assertTrue(html.contains("""id="expand-all-sections""""))
+        assertTrue(html.contains("""id="collapse-all-sections""""))
+        assertTrue(
+            "Collapse all button should start disabled when all sections start collapsed",
+            Regex("""<button\b[^>]*id="collapse-all-sections"[^>]*\bdisabled\b""").containsMatchIn(html),
+        )
+        assertFalse(
+            "Legacy single toggle-all-sections button should be removed",
+            html.contains("""id="toggle-all-sections""""),
+        )
+
+        // Section jump pills are removed
+        assertFalse("Jump bar should be removed from gallery HTML", html.contains("jump-bar"))
+        assertFalse("Jump pills should be removed from gallery HTML", html.contains("jump-pill"))
+
+        // Per-screenshot numbering is omitted from cards and lightbox captions
+        assertFalse("Per-screenshot step-seq badges should be removed", html.contains("step-seq"))
+        assertFalse(
+            "Lightbox captions must not include global sequence prefix",
+            html.contains("""data-caption="01 ·"""),
+        )
+        assertFalse(
+            "Lightbox captions must not include global sequence prefix",
+            html.contains("""data-caption="40 ·"""),
+        )
+        assertTrue(
+            html.contains(
+                """data-caption="Welcome &amp; Google Sign-In — Phone · Light — Warm Paper &amp; Ink (Nov 15, 2026)"""",
+            ),
+        )
+
+        // Empty filter state and native dialog lightbox are present
+        assertTrue(html.contains("""id="empty-filter-state""""))
+        assertTrue(html.contains("""id="reset-filters""""))
+        assertTrue(html.contains("""<dialog id="lightbox""""))
     }
 
     @Test
-    fun `writeHtmlGallery emits index, manifest, stylesheet, and toggle script`() {
+    fun `writeHtmlGallery emits index, manifest, stylesheet, and gallery script`() {
         val outputDir = tempFolder.newFolder("gallery-out")
         val previousDir = System.getProperty("seshat.screenshotDir")
         System.setProperty("seshat.screenshotDir", outputDir.absolutePath)
@@ -108,8 +141,16 @@ class ScreenshotRecorderTest {
             val indexFile = ScreenshotRecorder.writeHtmlGallery()
             assertTrue(indexFile.isFile)
             assertTrue(File(outputDir, "manifest.json").isFile)
-            assertTrue(File(outputDir, "gallery.css").readText().contains(".journey-section"))
-            assertTrue(File(outputDir, "gallery.js").readText().contains("document.addEventListener('toggle'"))
+            val css = File(outputDir, "gallery.css").readText()
+            val js = File(outputDir, "gallery.js").readText()
+            assertTrue(css.contains(".journey-section[open]"))
+            assertFalse("Jump pill styles should be removed", css.contains(".jump-pill"))
+            assertFalse("Step sequence styles should be removed", css.contains(".step-seq"))
+            assertTrue(js.contains("document.addEventListener('toggle'"))
+            assertTrue(js.contains("expand-all-sections"))
+            assertTrue(js.contains("collapse-all-sections"))
+            assertTrue(js.contains("empty-filter-state"))
+            assertTrue(js.contains("showModal"))
         } finally {
             ScreenshotRecorder.resetSession()
             if (previousDir == null) {

@@ -20,9 +20,13 @@
   let activeIndex = -1;
   let touchStartX = null;
 
-  const toggleAllBtn = document.getElementById('toggle-all-sections');
+  const expandAllBtn = document.getElementById('expand-all-sections');
+  const collapseAllBtn = document.getElementById('collapse-all-sections');
+  const emptyFilterState = document.getElementById('empty-filter-state');
+  const resetFiltersBtn = document.getElementById('reset-filters');
   const sectionsRoot = document.getElementById('gallery-sections');
   const lightbox = document.getElementById('lightbox');
+  const lightboxStage = lightbox?.querySelector('.lightbox-stage');
   const lightboxImg = document.getElementById('lightbox-img');
   const lightboxCaption = document.getElementById('lightbox-caption');
 
@@ -63,15 +67,26 @@
     }
   }
 
-  function syncToggleAllButton() {
-    if (!toggleAllBtn) return;
+  function syncSectionActionButtons() {
     const visibleSections = [...document.querySelectorAll('.journey-section:not(.empty-filter)')];
-    const allOpen = visibleSections.length > 0 && visibleSections.every((s) => s.open);
-    toggleAllBtn.setAttribute('aria-expanded', String(allOpen));
+    const allOpen = visibleSections.length === 0 || visibleSections.every((s) => s.open);
+    const allClosed = visibleSections.length === 0 || visibleSections.every((s) => !s.open);
+    if (expandAllBtn) expandAllBtn.disabled = allOpen;
+    if (collapseAllBtn) collapseAllBtn.disabled = allClosed;
+  }
+
+  function setAllSectionsOpen(open) {
+    for (const section of document.querySelectorAll('.journey-section:not(.empty-filter)')) {
+      section.open = open;
+      syncSectionImages(section);
+    }
+    syncSectionActionButtons();
   }
 
   function updateFilterVisibility() {
-    for (const section of document.querySelectorAll('.journey-section')) {
+    const sections = [...document.querySelectorAll('.journey-section')];
+    let visibleSectionsCount = 0;
+    for (const section of sections) {
       let visibleSteps = 0;
       let visibleFrames = 0;
       for (const card of section.querySelectorAll('.step-card')) {
@@ -85,17 +100,19 @@
       }
       const sectionEmpty = visibleSteps === 0;
       section.classList.toggle('empty-filter', sectionEmpty);
+      if (!sectionEmpty) visibleSectionsCount += 1;
       const meta = section.querySelector('.section-meta');
       if (meta) {
         const states = visibleSteps === 1 ? '1 state' : `${visibleSteps} states`;
         const shots = visibleFrames === 1 ? '1 PNG' : `${visibleFrames} PNGs`;
         meta.textContent = `${states} · ${shots}`;
       }
-      const pill = document.querySelector(`.jump-pill[data-section-target="${section.id}"]`);
-      if (pill) pill.classList.toggle('empty-filter', sectionEmpty);
       syncSectionImages(section);
     }
-    syncToggleAllButton();
+    if (emptyFilterState) {
+      emptyFilterState.hidden = sections.length === 0 || visibleSectionsCount > 0;
+    }
+    syncSectionActionButtons();
   }
 
   function setFilter(kind, value) {
@@ -119,7 +136,7 @@
     if (section && !section.open) {
       section.open = true;
       syncSectionImages(section);
-      syncToggleAllButton();
+      syncSectionActionButtons();
     }
   }
 
@@ -130,7 +147,13 @@
     lightboxCaption.textContent = `${activeIndex + 1} / ${activeShots.length} · ${img.dataset.caption || ''}`;
   }
 
+  function cleanupLightbox() {
+    lightboxImg.removeAttribute('src');
+    document.body.style.overflow = '';
+  }
+
   function openLightboxFor(imgEl) {
+    if (!lightbox) return;
     activeShots = [...document.querySelectorAll('.shot-img')].filter((img) => {
       const section = img.closest('.journey-section');
       return (!section || section.open) && frameMatchesFilters(img.closest('.shot-frame'));
@@ -138,7 +161,11 @@
     activeIndex = activeShots.indexOf(imgEl);
     if (activeIndex < 0) return;
     renderLightbox();
-    lightbox.classList.add('open');
+    if (typeof lightbox.showModal === 'function') {
+      if (!lightbox.open) lightbox.showModal();
+    } else {
+      lightbox.setAttribute('open', '');
+    }
     document.body.style.overflow = 'hidden';
   }
 
@@ -149,9 +176,13 @@
   }
 
   function closeLightbox() {
-    lightbox.classList.remove('open');
-    lightboxImg.removeAttribute('src');
-    document.body.style.overflow = '';
+    if (!lightbox) return;
+    if (typeof lightbox.close === 'function' && lightbox.open) {
+      lightbox.close();
+    } else {
+      lightbox.removeAttribute('open');
+      cleanupLightbox();
+    }
   }
 
   document.querySelector('.theme-tabs')?.addEventListener('click', (e) => {
@@ -164,19 +195,17 @@
     if (btn) setFilter('device', btn.dataset.device);
   });
 
-  toggleAllBtn?.addEventListener('click', () => {
-    const expand = toggleAllBtn.getAttribute('aria-expanded') !== 'true';
-    for (const section of document.querySelectorAll('.journey-section:not(.empty-filter)')) {
-      section.open = expand;
-      syncSectionImages(section);
-    }
-    syncToggleAllButton();
+  expandAllBtn?.addEventListener('click', () => setAllSectionsOpen(true));
+  collapseAllBtn?.addEventListener('click', () => setAllSectionsOpen(false));
+  resetFiltersBtn?.addEventListener('click', () => {
+    setFilter('theme', 'all');
+    setFilter('device', 'all');
   });
 
   document.addEventListener('toggle', (event) => {
     if (!event.target?.matches('.journey-section')) return;
     syncSectionImages(event.target);
-    syncToggleAllButton();
+    syncSectionActionButtons();
   }, true);
 
   sectionsRoot?.addEventListener('click', (e) => {
@@ -184,31 +213,27 @@
     if (img) openLightboxFor(img);
   });
 
-  document.querySelector('.jump-bar')?.addEventListener('click', (e) => {
-    const pill = e.target.closest('.jump-pill');
-    if (pill) openSectionForHash(pill.getAttribute('href'));
-  });
-
   window.addEventListener('hashchange', () => openSectionForHash(location.hash));
 
-  lightbox.addEventListener('click', (e) => {
-    if (e.target === lightbox) closeLightbox();
+  lightbox?.addEventListener('close', cleanupLightbox);
+  lightbox?.addEventListener('click', (e) => {
+    if (e.target === lightbox || e.target === lightboxStage) closeLightbox();
   });
   document.getElementById('lb-close')?.addEventListener('click', closeLightbox);
   document.getElementById('lb-prev')?.addEventListener('click', () => stepLightbox(-1));
   document.getElementById('lb-next')?.addEventListener('click', () => stepLightbox(1));
 
   document.addEventListener('keydown', (e) => {
-    if (!lightbox.classList.contains('open')) return;
-    if (e.key === 'Escape') closeLightbox();
+    if (!lightbox?.open) return;
+    if (e.key === 'Escape' && typeof lightbox.close !== 'function') closeLightbox();
     if (e.key === 'ArrowRight') stepLightbox(1);
     if (e.key === 'ArrowLeft') stepLightbox(-1);
   });
 
-  lightbox.addEventListener('touchstart', (e) => {
+  lightbox?.addEventListener('touchstart', (e) => {
     if (e.touches?.length === 1) touchStartX = e.touches[0].clientX;
   }, { passive: true });
-  lightbox.addEventListener('touchend', (e) => {
+  lightbox?.addEventListener('touchend', (e) => {
     if (touchStartX === null || !e.changedTouches?.length) return;
     const dx = e.changedTouches[0].clientX - touchStartX;
     touchStartX = null;
@@ -227,6 +252,7 @@
   }
 
   openSectionForHash(location.hash);
+  syncSectionActionButtons();
 
   if (location.protocol === 'http:' || location.protocol === 'https:') {
     (async () => {
@@ -241,10 +267,16 @@
           meta.shortSha && `commit: ${meta.shortSha}`,
           meta.publishedAt,
         ].filter(Boolean);
-        el.textContent = parts.join(' · ');
+        el.replaceChildren();
+        for (const text of parts) {
+          const item = document.createElement('span');
+          item.className = 'build-meta-item';
+          item.textContent = text;
+          el.appendChild(item);
+        }
         if (meta.runUrl) {
-          el.append(' · ');
           const link = document.createElement('a');
+          link.className = 'build-meta-item';
           link.href = meta.runUrl;
           link.target = '_blank';
           link.rel = 'noopener noreferrer';

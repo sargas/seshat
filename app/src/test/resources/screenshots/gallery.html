@@ -23,17 +23,19 @@
       </div>
       <div class="device-tabs" role="tablist" aria-label="Device filter">
 {{DEVICE_TABS}}      </div>
-      <button type="button" id="toggle-all-sections" class="action-btn" aria-expanded="false">
-        <span class="expand">Expand all</span>
-        <span class="collapse">Collapse all</span>
-      </button>
+      <div class="section-actions">
+        <button type="button" id="expand-all-sections" class="action-btn">Expand all</button>
+        <button type="button" id="collapse-all-sections" class="action-btn" disabled>Collapse all</button>
+      </div>
     </div>
-    <div class="jump-bar">
-{{JUMP_PILLS}}    </div>
   </nav>
   <main id="gallery-sections">
-{{SECTIONS}}  </main>
-  <div id="lightbox">
+{{SECTIONS}}    <div id="empty-filter-state" class="empty-state" hidden>
+      <p>No screenshots match the selected theme and device.</p>
+      <button type="button" id="reset-filters" class="action-btn">Reset filters</button>
+    </div>
+  </main>
+  <dialog id="lightbox" aria-label="Screenshot preview">
     <button type="button" id="lb-close" class="lb-btn" aria-label="Close">×</button>
     <div class="lightbox-stage">
       <img id="lightbox-img" alt="" />
@@ -43,6 +45,6 @@
       <div id="lightbox-caption"></div>
       <button type="button" id="lb-next" class="lb-btn" aria-label="Next screenshot">›</button>
     </div>
-  </div>
+  </dialog>
 </body>
 </html>
