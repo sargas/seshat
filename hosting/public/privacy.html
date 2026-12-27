@@ -12,61 +12,71 @@
     <a class="back" href="/">&larr; Seshat</a>
     <h1>Privacy Policy</h1>
     <p class="meta">
-      Applies to: <strong>Seshat</strong> (Android app, package <code>net.neoturbine.seshat</code>)<br>
-      Developer: Joseph Booker &middot; Last updated: December 27, 2026
+      Applies to: <strong>Seshat</strong> (Android app, package <code>net.neoturbine.seshat</code>,
+      and companion website <code>seshat-neoturbine.web.app</code>)<br>
+      Developer: Joseph Booker (United States) &middot; Last updated: December 27, 2026
     </p>
 
     <div class="callout">
       <p>
-        <strong>Summary:</strong> Seshat uses Google Sign-In and Google Cloud Firestore to
-        authenticate you and privately sync your journal across your devices. Optional error and
-        crash diagnostics (via Firebase Crashlytics) are <strong>off by default</strong> and are
-        only collected if you explicitly opt in during setup or in Settings. We do not run ads,
-        usage analytics, or third-party trackers, and we never sell or share your personal data.
+        <strong>Summary:</strong> Seshat uses Google Sign-In to authenticate you and privately sync
+        your journal across your devices. Optional error and crash diagnostics are
+        <strong>off by default</strong> and are only collected if you explicitly opt in during setup
+        or in Settings. We do not run ads, usage analytics, or third-party trackers, and we never
+        sell or share your personal data.
       </p>
     </div>
 
     <h2>1. Information We Collect</h2>
     <ul>
       <li>
-        <strong>Google Account Information:</strong> When you sign in with Google via Android
-        Credential Manager and Firebase Authentication, Seshat receives your Firebase user ID,
-        email address, and display name. This information is used only to identify your account,
-        display your signed-in status in Settings, and isolate your private journal data.
+        <strong>Google Account Information:</strong> Signing in with a Google account is required to
+        use the hosted Seshat cloud-sync service. When you sign in, Seshat receives an account
+        identifier, your email address, and your display name. This information is used only to
+        identify your account, display your signed-in status in Settings, and isolate your private
+        journal data.
       </li>
       <li>
         <strong>Journal Entries and Metadata:</strong> The tasks and journal data you create in
-        Seshat—including task text, completion/migration status, logged dates, active months,
-        archived month index entries, optional target dates, rollover history, sort order,
-        timestamps, and daily reflection dates—are stored in Google Cloud Firestore under your user
-        account and cached locally on your device for offline access.
+        Seshat&mdash;including entry text, dates, completion and carryover status, optional target
+        dates, past-month archives, and sync metadata&mdash;are stored in our cloud backend under
+        your account and cached locally on your device for offline access.
       </li>
       <li>
         <strong>Local Device Preferences:</strong> Your display preferences (theme choice and
-        Material You dynamic color setting) are stored locally on your device using Android
-        DataStore and may be included in encrypted Android Auto Backup if enabled on your device.
-        Your diagnostic reporting consent choice is stored locally in a separate file excluded from
+        Dynamic Color setting) are stored locally on your device and may be included in encrypted
+        Android Auto Backup and Android device-to-device transfers if enabled on your device. Your
+        diagnostic reporting consent choice is stored locally in a separate file excluded from
         Android Auto Backup and device-to-device transfers so consent stays specific to each device.
       </li>
       <li>
         <strong>Error and Crash Diagnostics (Optional, Opt-In):</strong> Diagnostic reporting is
-        <strong>off by default</strong>. If you are already signed in and have not made an explicit
-        choice, it remains off. Only if you explicitly opt in during initial setup or in
-        <strong>Settings &rarr; Privacy &amp; Diagnostics</strong>, Seshat uses Firebase Crashlytics
-        to collect technical crash and error details, device and Android OS metadata, an anonymous
-        installation identifier, and redacted technical error codes (such as sync, widget, or
-        sign-in error types). Diagnostic reports never include your journal entries, your name,
-        email address, or account ID. Turning diagnostics on or off clears any unsent local reports
-        on your device so nothing recorded prior to your consent is sent.
+        <strong>off by default</strong> and is only collected if you explicitly opt in during setup
+        or in <strong>Settings &rarr; Privacy &amp; Diagnostics</strong>. When enabled, Seshat
+        collects technical crash and error details, device and Android OS metadata, an anonymous
+        installation identifier, and technical error categories. Diagnostic reports never include
+        your journal entries, your name, email address, or account ID. Turning diagnostics on or off
+        clears any unsent local reports on your device so nothing recorded prior to your consent is
+        sent.
+      </li>
+      <li>
+        <strong>Website Usage and Support Correspondence:</strong> Our companion website
+        (<code>seshat-neoturbine.web.app</code>) does not run analytics or set cookies of its own.
+        When you use the self-service <a href="/export">/export</a> or
+        <a href="/delete-account">/delete-account</a> pages, Seshat holds your sign-in session only
+        in temporary browser memory and does not save it to cookies or browser storage (Google's
+        sign-in window is governed by Google's own privacy policy). Standard web requests to this
+        website are processed by our hosting provider. If you email us for support or manual data
+        requests, we use your email address and message only to verify your request and respond to
+        you.
       </li>
     </ul>
 
     <h2>2. Information We Do Not Collect</h2>
     <p>
-      Seshat does <strong>not</strong> include advertising SDKs, usage analytics frameworks (such as
-      Firebase Analytics), or third-party trackers. Seshat requests only network permissions
-      (<code>INTERNET</code> and <code>ACCESS_NETWORK_STATE</code>) to sync your journal, send
-      diagnostic reports if you opt in, and display an offline indicator.
+      Seshat does <strong>not</strong> include advertising SDKs, usage analytics, or third-party
+      trackers, and requests only the minimal device permissions needed for network connectivity and
+      cloud syncing. We do not perform automated decision-making or profiling.
     </p>
 
     <h2>3. How We Use Information</h2>
@@ -74,43 +84,59 @@
       <li>Authenticate your Google account and keep you signed in across sessions.</li>
       <li>Store and sync your journal entries and archives across devices signed into your account.</li>
       <li>Keep your journal usable offline and reconcile edits when connectivity returns.</li>
-      <li>If you opt in, diagnose crashes, stability issues, and technical sync, sign-in, or widget errors.</li>
+      <li>Respond to support, data export, or account deletion requests you send us.</li>
+      <li>Protect the security and integrity of the service, prevent abuse, enforce our <a href="/terms">Terms of Use</a>, and comply with applicable law.</li>
+      <li>If you opt in, diagnose crashes, stability issues, and technical errors.</li>
     </ul>
     <p>
       For users in the European Economic Area, the United Kingdom, and Switzerland, our legal basis
       for processing account and journal data under the GDPR is performance of a contract
-      (Art. 6(1)(b))—to provide the cloud-sync service you request when you sign in. Our legal
+      (Art. 6(1)(b))&mdash;to provide the cloud-sync service you request when you sign in. Our legal
       basis for processing optional error and crash diagnostics is your explicit consent
       (Art. 6(1)(a)), which is off by default and can be granted or withdrawn at any time in
       <strong>Settings &rarr; Privacy &amp; Diagnostics</strong> without affecting your ability to
-      use Seshat.
+      use Seshat. Our legal basis for responding to support requests, protecting service security
+      and preventing abuse, and meeting legal requirements is our legitimate interests
+      (Art. 6(1)(f)) or compliance with a legal obligation (Art. 6(1)(c)).
     </p>
 
     <h2>4. Third-Party Service Providers</h2>
     <p>
-      Seshat relies solely on <strong>Google LLC (Firebase Authentication, Cloud Firestore, and, if
-      you opt in to error and crash diagnostics, Firebase Crashlytics)</strong> as its cloud
-      infrastructure provider to authenticate accounts, store your journal data, and diagnose
-      technical errors. We do not sell your data or share it with advertisers, data brokers, or any
-      other third parties. Your account, journal, and—if opted in—diagnostic data may be processed
-      and stored internationally on Google Cloud and Firebase infrastructure, subject to Google's
-      data-protection safeguards. You can review Google's Privacy Policy at
+      Seshat relies solely on <strong>Google LLC</strong>&mdash;specifically
+      <strong>Firebase Authentication</strong>, <strong>Cloud Firestore</strong>,
+      <strong>Firebase Hosting</strong>, and (only if you opt in to error and crash diagnostics)
+      <strong>Firebase Crashlytics</strong>&mdash;as its cloud infrastructure provider to host the
+      website, authenticate accounts, store your journal data, and diagnose technical errors. We do
+      not sell your data or share it with advertisers, data brokers, or any other third parties,
+      except where required by applicable law.
+    </p>
+    <p>
+      Seshat is operated from the United States (Illinois), and your account, journal, and&mdash;if
+      opted in&mdash;diagnostic data may be processed and stored in the United States or other
+      countries where Google operates infrastructure. Where required by law, international transfers
+      rely on recognized safeguards such as Google's Standard Contractual Clauses and Data Privacy
+      Framework certifications (as described in Google's data processing terms). You can review
+      Google's Privacy Policy at
       <a href="https://policies.google.com/privacy" rel="noopener noreferrer">https://policies.google.com/privacy</a>.
     </p>
 
     <h2>5. Data Security</h2>
     <p>
-      All data transmitted between Seshat and Firebase is encrypted in transit using HTTPS/TLS.
-      Cloud Firestore access is restricted by per-user security rules so that only your
-      authenticated account can read or modify your journal entries.
+      All data transmitted between Seshat and our cloud infrastructure is encrypted in transit using
+      HTTPS/TLS, and stored cloud data is encrypted at rest. Access controls isolate each user's
+      cloud data to their authenticated account. The developer does not read your journal entries in
+      the normal course of operating the app, and accesses cloud records only when strictly
+      necessary to fulfill a verified support, export, or deletion request, troubleshoot a technical
+      issue you report, prevent abuse, or comply with applicable law. No method of electronic
+      transmission or storage is 100% secure, so we cannot guarantee absolute security.
     </p>
 
     <h2 id="data-deletion">6. Data Retention and Deletion</h2>
     <p>
-      Your journal data is retained in Cloud Firestore while your account remains active so it
-      stays available across your devices. If you opt in to error and crash diagnostics, reports sent
-      to Firebase Crashlytics are not tied to your account ID, name, or email address and are
-      automatically retained by Firebase for up to 90 days before expiring.
+      Your cloud journal data is retained while your account remains active so it stays available
+      across your devices. If you opt in to error and crash diagnostics, reports are not tied to
+      your account ID, name, or email address and expire automatically after up to 90 days. Support
+      emails are retained only as long as needed to resolve your request or meet legal obligations.
     </p>
     <ul>
       <li>
@@ -128,19 +154,24 @@
       </li>
       <li>
         <strong>Export your data (self-service):</strong> You can download a copy of your account
-        identity, sync metadata, and all cloud journal tasks and past-month archives in JSON format
-        at any time inside the Seshat Android app (<strong>Settings &rarr; Export journal data</strong>,
-        as well as inside the <strong>Delete account</strong> confirmation dialog) or on the web at
+        identity, sync metadata, and all cloud journal entries and past-month archives in JSON
+        format at any time inside the Seshat Android app
+        (<strong>Settings &rarr; Export journal data</strong>, as well as inside the
+        <strong>Delete account</strong> confirmation dialog) or on the web at
         <a href="/export">https://seshat-neoturbine.web.app/export</a> (and prior to deletion on
         <a href="/delete-account">/delete-account</a>).
       </li>
       <li>
         <strong>Delete your account and all cloud data (self-service):</strong> You can permanently
-        delete your Firebase Authentication account and all associated Cloud Firestore journal
-        entries and metadata at any time either directly inside the Seshat Android app
-        (<strong>Settings &rarr; Delete account</strong>) or on the web at
-        <a href="/delete-account">https://seshat-neoturbine.web.app/delete-account</a>. Deletion is
-        immediate, and no cloud copies of your journal data are retained.
+        delete your Seshat account and all associated cloud journal entries and metadata at any time
+        either directly inside the Seshat Android app (<strong>Settings &rarr; Delete account</strong>)
+        or on the web at
+        <a href="/delete-account">https://seshat-neoturbine.web.app/delete-account</a>. Active cloud
+        records are deleted immediately, and no developer-maintained backups or logs of your journal
+        text are retained (subject to our cloud provider's standard automated infrastructure purge
+        cycles). If you delete your account from the web while still signed in on an Android device,
+        locally cached offline copies stay on that device until the app signs out, or until you
+        uninstall Seshat or clear app storage.
       </li>
       <li>
         <strong>Manual deletion fallback:</strong> If you are unable to sign in, email
@@ -152,8 +183,9 @@
 
     <h2>7. Your Privacy Rights</h2>
     <p>
-      Depending on where you live—including under the GDPR, California's CCPA/CPRA, and similar
-      privacy laws—you have the right to access, correct, export, and delete your personal data.
+      Depending on where you live&mdash;including under the GDPR, UK GDPR, California's CCPA/CPRA,
+      and similar privacy laws&mdash;you have the right to access, correct, export, delete,
+      restrict, or object to processing of your personal data, and to withdraw consent at any time.
     </p>
     <ul>
       <li>
@@ -171,10 +203,18 @@
         <a href="/delete-account">/delete-account</a>.
       </li>
       <li>
-        <strong>Access, correct, or request manual assistance:</strong> You can view and edit your
-        journal entries directly in Seshat, or email
+        <strong>Access, correct, restrict, object, or request manual assistance:</strong> You can
+        view and edit your journal entries directly in Seshat, or email
         <a href="mailto:joe@neoturbine.net">joe@neoturbine.net</a> from your account's Google email
-        address if you are unable to sign in or need help accessing or correcting your data.
+        address if you are unable to sign in or wish to request access, correction, restriction, or
+        an objection to processing. We respond within 14 days (and no later than 30 days as required
+        by applicable law). Because Seshat is a cloud-synced journal, restricting or stopping core
+        cloud processing means cloud sync cannot continue for your account.
+      </li>
+      <li>
+        <strong>Right to lodge a complaint:</strong> If you live in the European Economic Area, the
+        United Kingdom, or Switzerland, you also have the right to lodge a complaint with your local
+        data protection supervisory authority.
       </li>
       <li>
         <strong>No sale, sharing, or discrimination:</strong> Seshat never sells or shares your
@@ -186,7 +226,10 @@
     <h2>8. Children's Privacy</h2>
     <p>
       Seshat is not directed to children under 13 (or the applicable age of digital consent in your
-      jurisdiction), and we do not knowingly collect personal information from children.
+      jurisdiction), and we do not knowingly collect personal information from children. If you are
+      a parent or guardian and believe a child has created an account or provided personal
+      information, please contact us at <a href="mailto:joe@neoturbine.net">joe@neoturbine.net</a>
+      and we will promptly delete the account and associated data.
     </p>
 
     <h2>9. Changes to This Policy</h2>

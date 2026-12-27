@@ -12,7 +12,8 @@
     <a class="back" href="/">&larr; Seshat</a>
     <h1>Export Your Journal Data</h1>
     <p class="meta">
-      Applies to: <strong>Seshat</strong> (Android app, package <code>net.neoturbine.seshat</code>)<br>
+      Applies to: <strong>Seshat</strong> (Android app, package <code>net.neoturbine.seshat</code>,
+      and companion website <code>seshat-neoturbine.web.app</code>)<br>
       Developer: Joseph Booker &middot; <a href="/privacy">Privacy Policy</a> &middot; <a href="/terms">Terms of Use</a>
     </p>
 
@@ -20,8 +21,9 @@
       <h2 id="self-service-export-heading">Self-Service Data Export</h2>
       <p class="muted">
         Sign in with the Google account you use in Seshat to download a complete JSON copy of your
-        cloud journal directly in your browser. Your session on this page is held only in temporary
-        browser memory and is never saved to local storage or cookies.
+        cloud journal directly in your browser. Seshat does not set cookies or save your session in
+        browser storage; your sign-in state on this page stays only in temporary memory until you
+        sign out, reload, or close the tab.
       </p>
 
       <div id="state-loading" class="banner banner-status" role="status" aria-live="polite">
@@ -59,26 +61,26 @@
     <h2>What Is Included</h2>
     <ul>
       <li>
-        <strong>Account identity:</strong> Your Seshat Firebase user ID, email address, and display
-        name as stored in Firebase Authentication.
+        <strong>Account identity:</strong> Your Seshat account ID, email address, and display name.
       </li>
       <li>
-        <strong>Journal sync metadata &amp; archived months index:</strong> Your active rolling
-        month, most recent daily reflection date (if initialized), and list of closed archive
-        months.
+        <strong>Journal sync metadata &amp; archive list:</strong> Your active rolling month, most
+        recent daily reflection date (if set), and list of archived months.
       </li>
       <li>
-        <strong>All journal tasks &amp; past-month archives:</strong> Every task document stored
-        under your account in Google Cloud Firestore, including open, completed, crossed-out, and
-        migrated archive snapshots with their dates, target dates, carryover history, and timestamps.
+        <strong>All journal entries &amp; past-month archives:</strong> Every entry stored in your
+        cloud journal, including open, completed, crossed-out, and carried-over archive entries
+        along with their dates, optional target dates, carryover history, and timestamps.
       </li>
     </ul>
 
-    <h2>Local Device Data</h2>
+    <h2>Local Device Data &amp; Diagnostics</h2>
     <p>
-      Appearance preferences (theme choice and Material You dynamic color) stay local on each
-      Android device and are not stored in Google Cloud Firestore. You can also export your journal
-      directly inside the Seshat Android app under <strong>Settings &rarr; Export journal data</strong>.
+      Display preferences (theme choice and Dynamic Color) stay local on each Android device and
+      are not stored in the cloud. Optional error and crash diagnostics (if enabled) are anonymous
+      and not linked to your account, so they are not included in your journal export. You can also
+      export your journal directly inside the Seshat Android app under
+      <strong>Settings &rarr; Export journal data</strong>.
     </p>
 
     <h2>Unable to Sign In?</h2>
@@ -86,7 +88,7 @@
       If you cannot sign in using the button above, email
       <a href="mailto:joe@neoturbine.net?subject=Seshat%20Data%20Export%20Request">joe@neoturbine.net</a>
       from the Google account email address associated with your Seshat journal to request a copy
-      of your cloud data.
+      of your cloud data. After verifying account ownership, we will send you a copy within 14 days.
     </p>
 
     <footer>

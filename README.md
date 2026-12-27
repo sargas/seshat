@@ -114,6 +114,7 @@ Single unified todo list (unprioritized; engineering work includes dedicated uni
 - **Quick Capture Home-Screen Widget**: Add a dedicated home-screen widget for quickly capturing a new entry straight into Today.
 - **Android Share Target**: Support Android's share sheet (`ACTION_SEND`) so text or links shared from other apps can be captured directly into Today.
 - **Daily Focus Anchor**: Explore a calm, guilt-free way to anchor or highlight a small set of important tasks for today (exact presentation and interaction model TBD).
+- **Prominent Notice for Material Policy & Terms Changes**: Before public (non-testing) release, add a prominent notice mechanism (e.g., an in-app banner or website notice) and update `hosting/public/privacy.html` and `hosting/public/terms.html` to commit to providing advance notice for material changes.
 
 ---
 

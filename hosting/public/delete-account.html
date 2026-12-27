@@ -12,7 +12,8 @@
     <a class="back" href="/">&larr; Seshat</a>
     <h1>Delete Your Account &amp; Data</h1>
     <p class="meta">
-      Applies to: <strong>Seshat</strong> (Android app, package <code>net.neoturbine.seshat</code>)<br>
+      Applies to: <strong>Seshat</strong> (Android app, package <code>net.neoturbine.seshat</code>,
+      and companion website <code>seshat-neoturbine.web.app</code>)<br>
       Developer: Joseph Booker &middot; <a href="/privacy">Privacy Policy</a> &middot; <a href="/terms">Terms of Use</a>
     </p>
 
@@ -20,8 +21,9 @@
       <h2 id="self-service-heading">Self-Service Account Deletion</h2>
       <p class="muted">
         Sign in with the Google account you use in Seshat to permanently erase your cloud
-        journal and delete your Seshat account immediately. Your session on this page is held only
-        in temporary browser memory and is never saved to local storage or cookies.
+        journal and delete your Seshat account immediately. Seshat does not set cookies or save
+        your session in browser storage; your sign-in state on this page stays only in temporary
+        memory until you sign out, reload, or close the tab.
       </p>
 
       <div id="state-loading" class="banner banner-status" role="status" aria-live="polite">
@@ -76,37 +78,43 @@
       <div id="status-banner" class="banner banner-status" role="status" aria-live="polite" hidden></div>
       <div id="error-banner" class="banner banner-error" role="alert" hidden></div>
       <div id="success-banner" class="banner banner-success" role="status" aria-live="polite" hidden>
-        <strong>Account permanently deleted.</strong> Your Seshat Firebase Authentication account
-        and all associated Cloud Firestore journal entries and metadata have been erased. Your
-        Google account itself is unaffected.
+        <strong>Account permanently deleted.</strong> Your Seshat account and all associated cloud
+        journal entries, archives, and sync metadata have been erased. Your Google account itself
+        is unaffected.
       </div>
     </section>
 
     <h2>What Gets Deleted</h2>
     <ul>
       <li>
-        <strong>All journal tasks &amp; past-month archives:</strong> Every task document stored
-        under your account in Google Cloud Firestore, including completed, crossed-out, and
-        migrated archive entries.
+        <strong>All journal entries &amp; past-month archives:</strong> Every entry stored under
+        your account in the cloud, including completed, crossed-out, and carried-over archive
+        entries.
       </li>
       <li>
-        <strong>Journal sync metadata &amp; archived months index:</strong> Your active rolling
-        month, daily reflection state document, and closed-months index records.
+        <strong>Journal sync metadata &amp; archive list:</strong> Your active rolling month, daily
+        reflection date, and list of archived months.
       </li>
       <li>
-        <strong>Seshat authentication record:</strong> Your Firebase Authentication user record
-        (user ID, email address, and display name). Deleting this does <strong>not</strong> delete
-        or modify your underlying Google account.
+        <strong>Seshat account record:</strong> Your account identifier, email address, and display
+        name stored by Seshat. Deleting this does <strong>not</strong> delete or modify your
+        underlying Google account.
       </li>
     </ul>
 
     <h2>Data Retention &amp; Local Device Data</h2>
     <ul>
       <li>
-        <strong>Cloud retention:</strong> Zero days. All cloud records are deleted immediately when
-        you complete deletion above (or in the Seshat Android app under
-        <strong>Settings &rarr; Delete account</strong>). No backups or logs of your journal text
-        are retained by Seshat.
+        <strong>Cloud retention:</strong> Active cloud records are deleted immediately when you
+        complete deletion above (or in the Seshat Android app under
+        <strong>Settings &rarr; Delete account</strong>). No developer-maintained backups or logs of
+        your journal text are retained (subject to our cloud provider's standard automated
+        infrastructure purge cycles).
+      </li>
+      <li>
+        <strong>Optional error &amp; crash diagnostics:</strong> If you opted in to diagnostics,
+        those reports are anonymous (not linked to your account ID, name, or email address) and
+        expire automatically after up to 90 days.
       </li>
       <li>
         <strong>On-device offline cache:</strong> If you delete your account from the web while
@@ -114,9 +122,9 @@
         that device until the app signs out, or until you uninstall Seshat or clear app storage.
       </li>
       <li>
-        <strong>On-device preferences:</strong> Local appearance preferences (theme choice and
-        Dynamic color) live only on your Android device and can be removed by uninstalling Seshat
-        or clearing app storage.
+        <strong>On-device preferences &amp; consent:</strong> Local display preferences (theme
+        choice and Dynamic Color) and your per-device diagnostic consent choice live only on your
+        Android device and can be removed by uninstalling Seshat or clearing app storage.
       </li>
     </ul>
 
@@ -125,8 +133,8 @@
       If you cannot sign in using the button above, email
       <a href="mailto:joe@neoturbine.net?subject=Seshat%20Account%20and%20Data%20Deletion%20Request">joe@neoturbine.net</a>
       from the Google account email address associated with your Seshat journal. After verifying
-      account ownership, we will manually delete your Firebase Authentication account and all
-      Cloud Firestore data within 14 days.
+      account ownership, we will manually delete your Seshat account and all associated cloud
+      journal data within 14 days.
     </p>
 
     <footer>
