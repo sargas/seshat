@@ -42,70 +42,47 @@ class SeshatAdaptiveLayoutRobolectricTest {
     val composeTestRule = createAndroidComposeRule<ComponentActivity>()
 
     @Test
-    @Config(qualifiers = "w411dp-h915dp-xxhdpi")
-    fun `compact width renders bottom navigation bar and hides on drill-down screens`() {
-        val harness = createHarnessWithArchivedAndPendingTasks()
-        composeTestRule.setContent {
-            harness.AppContent(defaultDarkTheme = false)
-        }
-        composeTestRule.waitForIdle()
-
-        val feedBounds = composeTestRule.onNodeWithTag("nav_tab_feed").getUnclippedBoundsInRoot()
-        val reflectionBounds = composeTestRule.onNodeWithTag("nav_tab_reflection").getUnclippedBoundsInRoot()
-        assertTrue(
-            "Expected horizontal bottom bar items (feed.left=${feedBounds.left}, reflection.left=${reflectionBounds.left})",
-            feedBounds.left < reflectionBounds.left && feedBounds.top == reflectionBounds.top,
-        )
-
-        composeTestRule.onNodeWithTag("header_overflow_menu_button").performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("menu_settings").performClick()
-        composeTestRule.waitForIdle()
-
-        composeTestRule.onNodeWithTag("nav_tab_feed").assertDoesNotExist()
-        composeTestRule.onNodeWithTag("nav_tab_reflection").assertDoesNotExist()
-    }
-
-    @Test
     @Config(qualifiers = "w915dp-h411dp-xxhdpi")
-    fun `phone landscape renders side navigation rail`() {
-        val harness = createHarnessWithArchivedAndPendingTasks()
+    fun `compact height daily reflection pins back button and hides subtitle while scrolling`() {
+        val tasks =
+            (1..12).map { index ->
+                Task(
+                    id = "compact-reflection-$index",
+                    title = "Landscape reflection entry $index",
+                    status = TaskStatus.OPEN,
+                    loggedDate = LocalDate.of(2026, 11, 14),
+                    activeMonth = YearMonth.of(2026, 11),
+                    createdAt = Instant.parse("2026-11-14T09:00:00Z").plusSeconds(index * 60L),
+                )
+            }
+        val harness =
+            SeshatUiTestHarness(
+                today = LocalDate.of(2026, 11, 15),
+                initialActiveMonth = YearMonth.of(2026, 11),
+                initialTasks = tasks,
+                initialTheme = ThemePreference.LIGHT,
+            )
         composeTestRule.setContent {
             harness.AppContent(defaultDarkTheme = false)
         }
         composeTestRule.waitForIdle()
 
-        val feedBounds = composeTestRule.onNodeWithTag("nav_tab_feed").getUnclippedBoundsInRoot()
-        val reflectionBounds = composeTestRule.onNodeWithTag("nav_tab_reflection").getUnclippedBoundsInRoot()
-        assertTrue(
-            "Expected vertical navigation rail items (feed.bottom=${feedBounds.bottom}, reflection.top=${reflectionBounds.top})",
-            feedBounds.bottom <= reflectionBounds.top,
-        )
-    }
-
-    @Test
-    @Config(qualifiers = "w1280dp-h800dp-xhdpi")
-    fun `tablet landscape renders side navigation rail and hides on drill-down screens`() {
-        val harness = createHarnessWithArchivedAndPendingTasks()
-        composeTestRule.setContent {
-            harness.AppContent(defaultDarkTheme = false)
-        }
+        composeTestRule.onNodeWithTag("daily_reflection_banner").performClick()
         composeTestRule.waitForIdle()
 
-        val feedBounds = composeTestRule.onNodeWithTag("nav_tab_feed").getUnclippedBoundsInRoot()
-        val reflectionBounds = composeTestRule.onNodeWithTag("nav_tab_reflection").getUnclippedBoundsInRoot()
-        assertTrue(
-            "Expected vertical navigation rail items",
-            feedBounds.bottom <= reflectionBounds.top,
-        )
+        composeTestRule.onNodeWithTag("reflection_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("reflection_back_button").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Daily Reflection · Oldest to newest").assertDoesNotExist()
 
-        composeTestRule.onNodeWithTag("header_overflow_menu_button").performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("menu_past_months_archive").performClick()
+        composeTestRule.onNodeWithTag("reflection_list").performScrollToKey("reflection_completion_footer")
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithTag("nav_tab_feed").assertDoesNotExist()
-        composeTestRule.onNodeWithTag("nav_tab_reflection").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("reflection_back_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("daily_reflection_complete_button").assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("reflection_back_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("feed_screen").assertIsDisplayed()
     }
 
     @Test

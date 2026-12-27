@@ -53,13 +53,12 @@ internal fun rememberJournalTaskActions(onIntent: (JournalIntent) -> Unit): Jour
     }
 
 @Composable
-internal fun JournalTabHeader(
+internal fun JournalHeader(
     monthTitle: String,
     titleTestTag: String,
     onOpenArchive: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
-    subtitle: String? = null,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     Row(
@@ -67,21 +66,12 @@ internal fun JournalTabHeader(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = monthTitle,
-                style = MaterialTheme.typography.headlineMedium,
-                color = colorScheme.onSurface,
-                modifier = Modifier.semantics { heading() }.testTag(titleTestTag),
-            )
-            if (subtitle != null) {
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colorScheme.onSurfaceVariant,
-                )
-            }
-        }
+        Text(
+            text = monthTitle,
+            style = MaterialTheme.typography.headlineMedium,
+            color = colorScheme.onSurface,
+            modifier = Modifier.weight(1f).semantics { heading() }.testTag(titleTestTag),
+        )
         JournalHeaderOverflowMenu(onOpenArchive = onOpenArchive, onOpenSettings = onOpenSettings)
     }
 }

@@ -7,7 +7,6 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -27,7 +26,6 @@ import androidx.lifecycle.viewmodel.MutableCreationExtras
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination.Companion.hasRoute
-import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -69,20 +67,16 @@ import java.util.Locale
 internal class SeshatNavigator(
     private val navController: NavHostController,
 ) {
-    fun openTopLevelTab(route: SeshatRoute) {
-        navController.navigate(route) {
-            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-            launchSingleTop = true
-            restoreState = true
-        }
-    }
-
     fun openDrillDown(route: SeshatRoute) {
         navController.navigate(route) { launchSingleTop = true }
     }
 
     fun navigateBack() {
         navController.popBackStackIfResumed()
+    }
+
+    fun popDailyReflection() {
+        navController.popBackStack<SeshatRoute.DailyReflection>(inclusive = true)
     }
 
     fun popMonthlyReflection() {
@@ -104,7 +98,7 @@ internal class SeshatNavigator(
             LaunchRoutingAction.OPEN_DAILY_REFLECTION -> {
                 if (navController.currentDestination?.hasRoute<SeshatRoute.DailyReflection>() != true) {
                     navController.popBackStack<SeshatRoute.Feed>(inclusive = false)
-                    openTopLevelTab(SeshatRoute.DailyReflection)
+                    openDrillDown(SeshatRoute.DailyReflection)
                 }
             }
 
@@ -128,8 +122,6 @@ internal data class JournalNavigationContent(
     val journalUiState: JournalUiState,
     val captureTextFlow: StateFlow<String>,
     val onJournalIntent: (JournalIntent) -> Unit,
-    val feedListState: LazyListState,
-    val reflectionListState: LazyListState,
     val windowLayout: SeshatWindowLayout,
 )
 
@@ -145,10 +137,10 @@ internal fun SeshatNavigationGraph(
     NavHost(
         navController = navController,
         startDestination = SeshatRoute.Feed,
-        enterTransition = { SeshatNavTransitions.enterTransition(this) },
-        exitTransition = { SeshatNavTransitions.exitTransition(this) },
-        popEnterTransition = { SeshatNavTransitions.popEnterTransition(this) },
-        popExitTransition = { SeshatNavTransitions.popExitTransition(this) },
+        enterTransition = { SeshatNavTransitions.enterTransition() },
+        exitTransition = { SeshatNavTransitions.exitTransition() },
+        popEnterTransition = { SeshatNavTransitions.popEnterTransition() },
+        popExitTransition = { SeshatNavTransitions.popExitTransition() },
         modifier = Modifier.fillMaxSize(),
     ) {
         composable<SeshatRoute.Feed> {
@@ -157,10 +149,9 @@ internal fun SeshatNavigationGraph(
                 captureTextFlow = content.captureTextFlow,
                 onIntent = content.onJournalIntent,
                 onOpenRollover = { navigator.openDrillDown(SeshatRoute.MonthlyReflection) },
-                onOpenDailyReflection = { navigator.openTopLevelTab(SeshatRoute.DailyReflection) },
+                onOpenDailyReflection = { navigator.openDrillDown(SeshatRoute.DailyReflection) },
                 onOpenArchive = { navigator.openDrillDown(SeshatRoute.Archive) },
                 onOpenSettings = { navigator.openDrillDown(SeshatRoute.Settings) },
-                listState = content.feedListState,
                 windowLayout = content.windowLayout,
             )
         }
@@ -168,9 +159,7 @@ internal fun SeshatNavigationGraph(
             DailyReflectionScreen(
                 uiState = content.journalUiState,
                 onIntent = content.onJournalIntent,
-                onOpenArchive = { navigator.openDrillDown(SeshatRoute.Archive) },
-                onOpenSettings = { navigator.openDrillDown(SeshatRoute.Settings) },
-                listState = content.reflectionListState,
+                onNavigateBack = navigator::navigateBack,
                 windowLayout = content.windowLayout,
             )
         }

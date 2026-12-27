@@ -14,14 +14,12 @@ internal const val LARGE_FONT_SCALE_THRESHOLD = 1.5f
  */
 @Immutable
 data class SeshatWindowLayout(
-    val isWidthMediumOrWider: Boolean,
     val isWidthExpanded: Boolean,
     val isHeightCompact: Boolean,
 ) {
     companion object {
         val CompactPortrait =
             SeshatWindowLayout(
-                isWidthMediumOrWider = false,
                 isWidthExpanded = false,
                 isHeightCompact = false,
             )
@@ -33,7 +31,6 @@ fun rememberSeshatWindowLayout(): SeshatWindowLayout {
     val sizeClass = currentWindowAdaptiveInfoV2().windowSizeClass
     return remember(sizeClass) {
         SeshatWindowLayout(
-            isWidthMediumOrWider = sizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND),
             isWidthExpanded = sizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_EXPANDED_LOWER_BOUND),
             isHeightCompact = !sizeClass.isHeightAtLeastBreakpoint(WindowSizeClass.HEIGHT_DP_MEDIUM_LOWER_BOUND),
         )

@@ -2,7 +2,6 @@ package net.neoturbine.seshat.presentation.screens
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -28,8 +27,8 @@ import androidx.compose.ui.unit.dp
 import net.neoturbine.seshat.R
 import net.neoturbine.seshat.presentation.adaptive.SeshatWindowLayout
 import net.neoturbine.seshat.presentation.components.DailyReflectionCompletionFooter
+import net.neoturbine.seshat.presentation.components.EditorialTopBar
 import net.neoturbine.seshat.presentation.components.EmptyJournalState
-import net.neoturbine.seshat.presentation.components.JournalTabHeader
 import net.neoturbine.seshat.presentation.components.LoadErrorState
 import net.neoturbine.seshat.presentation.components.OfflineIndicatorPill
 import net.neoturbine.seshat.presentation.components.dailyLogSections
@@ -40,13 +39,10 @@ import net.neoturbine.seshat.presentation.journal.JournalIntent
 import net.neoturbine.seshat.presentation.journal.JournalTaskActions
 import net.neoturbine.seshat.presentation.journal.JournalUiState
 
-private enum class ReflectionPlaceholderState(
-    val compactKey: String,
-    val contentType: String,
-) {
-    LOAD_ERROR("reflection_compact_error", "error_state"),
-    LOADING("reflection_compact_loading", "loading_state"),
-    EMPTY("reflection_compact_empty", "empty_state"),
+private enum class ReflectionPlaceholderState {
+    LOAD_ERROR,
+    LOADING,
+    EMPTY,
 }
 
 private fun JournalUiState.reflectionPlaceholderState(): ReflectionPlaceholderState? =
@@ -61,8 +57,7 @@ private fun JournalUiState.reflectionPlaceholderState(): ReflectionPlaceholderSt
 fun DailyReflectionScreen(
     uiState: JournalUiState,
     onIntent: (JournalIntent) -> Unit,
-    onOpenArchive: () -> Unit,
-    onOpenSettings: () -> Unit,
+    onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
     windowLayout: SeshatWindowLayout = SeshatWindowLayout.CompactPortrait,
@@ -74,7 +69,7 @@ fun DailyReflectionScreen(
         }
     val taskActions = rememberJournalTaskActions(onIntent)
     val onCompleteReflection = remember(onIntent) { { onIntent(JournalIntent.CompleteDailyReflection) } }
-    val subtitle = stringResource(R.string.reflection_subtitle)
+    val subtitle = if (!windowLayout.isHeightCompact) stringResource(R.string.reflection_subtitle) else null
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -87,131 +82,43 @@ fun DailyReflectionScreen(
                     .fillMaxSize()
                     .testTag("reflection_screen"),
         ) {
-            if (windowLayout.isHeightCompact) {
-                CompactHeightDailyReflectionList(
-                    uiState = uiState,
-                    taskActions = taskActions,
-                    onIntent = onIntent,
-                    onCompleteReflection = onCompleteReflection,
-                    listState = listState,
-                    header = {
-                        JournalTabHeader(
-                            monthTitle = monthTitle,
-                            subtitle = subtitle,
-                            titleTestTag = "reflection_month_header",
-                            onOpenArchive = onOpenArchive,
-                            onOpenSettings = onOpenSettings,
-                            modifier = Modifier.padding(start = 4.dp, end = 0.dp, top = 8.dp, bottom = 8.dp),
-                        )
-                    },
-                )
-            } else {
-                NormalHeightDailyReflectionContent(
-                    uiState = uiState,
-                    taskActions = taskActions,
-                    onIntent = onIntent,
-                    onCompleteReflection = onCompleteReflection,
-                    listState = listState,
-                    header = {
-                        JournalTabHeader(
-                            monthTitle = monthTitle,
-                            subtitle = subtitle,
-                            titleTestTag = "reflection_month_header",
-                            onOpenArchive = onOpenArchive,
-                            onOpenSettings = onOpenSettings,
-                            modifier = Modifier.padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 10.dp),
-                        )
-                    },
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ColumnScope.NormalHeightDailyReflectionContent(
-    uiState: JournalUiState,
-    taskActions: JournalTaskActions,
-    onIntent: (JournalIntent) -> Unit,
-    onCompleteReflection: () -> Unit,
-    listState: LazyListState,
-    header: @Composable () -> Unit,
-) {
-    header()
-    OfflineIndicatorPill(
-        isOffline = uiState.isOffline,
-        modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp),
-    )
-    val placeholder = uiState.reflectionPlaceholderState()
-    if (placeholder != null) {
-        DailyReflectionPlaceholder(
-            state = placeholder,
-            onIntent = onIntent,
-            scrollable = true,
-            modifier = if (placeholder == ReflectionPlaceholderState.LOADING) Modifier.weight(1f) else Modifier,
-        )
-    } else {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize().testTag("reflection_list"),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
-        ) {
-            dailyReflectionTaskItems(
-                uiState = uiState,
-                taskActions = taskActions,
-                onCompleteReflection = onCompleteReflection,
+            EditorialTopBar(
+                title = monthTitle,
+                subtitle = subtitle,
+                onNavigateBack = onNavigateBack,
+                backContentDescription = stringResource(R.string.reflection_back_cd),
+                backButtonTestTag = "reflection_back_button",
+                titleTestTag = "reflection_month_header",
             )
-        }
-    }
-}
-
-@Composable
-private fun CompactHeightDailyReflectionList(
-    uiState: JournalUiState,
-    taskActions: JournalTaskActions,
-    onIntent: (JournalIntent) -> Unit,
-    onCompleteReflection: () -> Unit,
-    listState: LazyListState,
-    header: @Composable () -> Unit,
-) {
-    val placeholder = uiState.reflectionPlaceholderState()
-
-    LazyColumn(
-        state = listState,
-        modifier = Modifier.fillMaxSize().testTag("reflection_list"),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
-    ) {
-        item(key = "reflection_compact_header", contentType = "header") {
-            header()
-        }
-        if (uiState.isOffline) {
-            item(key = "reflection_compact_offline", contentType = "offline_pill") {
-                OfflineIndicatorPill(
-                    isOffline = true,
-                    modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 8.dp),
-                )
-            }
-        }
-        if (placeholder != null) {
-            item(key = placeholder.compactKey, contentType = placeholder.contentType) {
+            OfflineIndicatorPill(
+                isOffline = uiState.isOffline,
+                modifier =
+                    if (uiState.isOffline) {
+                        Modifier.padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 4.dp)
+                    } else {
+                        Modifier
+                    },
+            )
+            val placeholder = uiState.reflectionPlaceholderState()
+            if (placeholder != null) {
                 DailyReflectionPlaceholder(
                     state = placeholder,
                     onIntent = onIntent,
-                    scrollable = false,
-                    modifier =
-                        if (placeholder == ReflectionPlaceholderState.LOADING) {
-                            Modifier.padding(vertical = 48.dp)
-                        } else {
-                            Modifier
-                        },
+                    modifier = if (placeholder == ReflectionPlaceholderState.LOADING) Modifier.weight(1f) else Modifier,
                 )
+            } else {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.fillMaxSize().testTag("reflection_list"),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
+                ) {
+                    dailyReflectionTaskItems(
+                        uiState = uiState,
+                        taskActions = taskActions,
+                        onCompleteReflection = onCompleteReflection,
+                    )
+                }
             }
-        } else {
-            dailyReflectionTaskItems(
-                uiState = uiState,
-                taskActions = taskActions,
-                onCompleteReflection = onCompleteReflection,
-            )
         }
     }
 }
@@ -233,13 +140,11 @@ private fun LazyListScope.dailyReflectionTaskItems(
         keyPrefix = "reflection",
         actions = taskActions,
     )
-    if (uiState.isDailyReflectionPending) {
-        item(key = "reflection_completion_footer", contentType = "reflection_completion_footer") {
-            DailyReflectionCompletionFooter(
-                onCompleteReflection = onCompleteReflection,
-                modifier = Modifier.padding(horizontal = 4.dp).animateItem(),
-            )
-        }
+    item(key = "reflection_completion_footer", contentType = "reflection_completion_footer") {
+        DailyReflectionCompletionFooter(
+            onCompleteReflection = onCompleteReflection,
+            modifier = Modifier.padding(horizontal = 4.dp).animateItem(),
+        )
     }
     item(key = "reflection_bottom_spacer", contentType = "bottom_spacer") {
         Spacer(modifier = Modifier.height(12.dp))
@@ -250,7 +155,6 @@ private fun LazyListScope.dailyReflectionTaskItems(
 private fun DailyReflectionPlaceholder(
     state: ReflectionPlaceholderState,
     onIntent: (JournalIntent) -> Unit,
-    scrollable: Boolean,
     modifier: Modifier = Modifier,
 ) {
     when (state) {
@@ -261,7 +165,6 @@ private fun DailyReflectionPlaceholder(
                 onRetry = { onIntent(JournalIntent.RetryLoad) },
                 modifier = modifier.testTag("reflection_load_error_state"),
                 retryButtonTestTag = "reflection_retry_button",
-                scrollable = scrollable,
             )
         }
 
@@ -283,7 +186,6 @@ private fun DailyReflectionPlaceholder(
                 title = stringResource(R.string.empty_reflection_title),
                 body = stringResource(R.string.empty_reflection_body),
                 modifier = modifier.testTag("reflection_empty_state"),
-                scrollable = scrollable,
             )
         }
     }

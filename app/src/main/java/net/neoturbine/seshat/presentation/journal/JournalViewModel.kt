@@ -515,10 +515,15 @@ class JournalViewModel(
                         activeTasks = activeTasksById.value.values.toList(),
                         priorOpenTasks = latestPriorOpenTasks,
                     )
-                if (status != ReflectionStatus.DAILY_PENDING) {
+                if (status == ReflectionStatus.MONTHLY_PENDING) {
+                    _effects.send(JournalEffect.DailyReflectionCompleted(undoAction = null))
                     return@runMutation
                 }
                 val previousDate = meta.lastDailyReflectionDate
+                if (previousDate == today) {
+                    _effects.send(JournalEffect.DailyReflectionCompleted(undoAction = null))
+                    return@runMutation
+                }
                 taskRepository.setLastDailyReflectionDate(today)
                 _effects.send(
                     JournalEffect.DailyReflectionCompleted(

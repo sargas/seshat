@@ -39,7 +39,7 @@ import net.neoturbine.seshat.R
 import net.neoturbine.seshat.presentation.adaptive.SeshatWindowLayout
 import net.neoturbine.seshat.presentation.components.DailyReflectionBanner
 import net.neoturbine.seshat.presentation.components.EmptyJournalState
-import net.neoturbine.seshat.presentation.components.JournalTabHeader
+import net.neoturbine.seshat.presentation.components.JournalHeader
 import net.neoturbine.seshat.presentation.components.LateSyncedTasksBanner
 import net.neoturbine.seshat.presentation.components.LoadErrorState
 import net.neoturbine.seshat.presentation.components.OfflineIndicatorPill
@@ -110,7 +110,7 @@ fun FeedScreen(
                     onIntent = onIntent,
                     listState = listState,
                     header = {
-                        JournalTabHeader(
+                        JournalHeader(
                             monthTitle = monthTitle,
                             titleTestTag = "feed_month_header",
                             onOpenArchive = onOpenArchive,
@@ -136,7 +136,7 @@ fun FeedScreen(
                     onIntent = onIntent,
                     listState = listState,
                     header = {
-                        JournalTabHeader(
+                        JournalHeader(
                             monthTitle = monthTitle,
                             titleTestTag = "feed_month_header",
                             onOpenArchive = onOpenArchive,

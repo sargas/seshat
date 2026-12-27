@@ -317,7 +317,7 @@ class SeshatAccessibilityRobolectricTest {
     }
 
     @Test
-    fun `screen titles section headers live regions bottom nav and progress indicators satisfy semantics contracts`() {
+    fun `screen titles section headers live regions and progress indicators satisfy semantics contracts`() {
         val harness =
             SeshatUiTestHarness(
                 today = sampleToday,
@@ -325,6 +325,7 @@ class SeshatAccessibilityRobolectricTest {
                 initialSignedIn = true,
                 initialTasks =
                     listOf(
+                        sampleTask(id = "t0", title = "Yesterday item").copy(loggedDate = sampleToday.minusDays(1)),
                         sampleTask(id = "t1", title = "Daily item"),
                         sampleTask(id = "t2", title = "Carried item", carryoverCount = 1),
                     ),
@@ -353,25 +354,19 @@ class SeshatAccessibilityRobolectricTest {
             .onNodeWithTag("offline_indicator_pill")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
 
-        // Bottom NavigationBarItems have no duplicate ContentDescription alongside their Text label
-        val feedNavConfig = composeTestRule.onNodeWithTag("nav_tab_feed").fetchSemanticsNode().config
-        assertFalse(SemanticsProperties.ContentDescription in feedNavConfig)
-        assertEquals(listOf("Journal"), feedNavConfig[SemanticsProperties.Text].map { it.text })
-
-        val reflectionNavConfig = composeTestRule.onNodeWithTag("nav_tab_reflection").fetchSemanticsNode().config
-        assertFalse(SemanticsProperties.ContentDescription in reflectionNavConfig)
-        assertEquals(listOf("Daily Reflection"), reflectionNavConfig[SemanticsProperties.Text].map { it.text })
-
         // Header overflow menu & quick capture submit meet 48dp target
         composeTestRule.onNodeWithTag("header_overflow_menu_button").assertTouchTargetAtLeast48dp()
         composeTestRule.onNodeWithTag("quick_capture_submit_button").assertTouchTargetAtLeast48dp()
 
-        // Navigate to Daily Reflection -> heading present
-        composeTestRule.onNodeWithTag("nav_tab_reflection").performClick()
+        // Navigate to Daily Reflection via banner -> heading & back button touch target present
+        composeTestRule.onNodeWithTag("daily_reflection_banner").performClick()
         composeTestRule.waitForIdle()
         composeTestRule
             .onNodeWithTag("reflection_month_header")
             .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        composeTestRule.onNodeWithTag("reflection_back_button").assertTouchTargetAtLeast48dp()
+        composeTestRule.onNodeWithTag("reflection_back_button").performClick()
+        composeTestRule.waitForIdle()
 
         // Navigate to Settings -> merged Dynamic Color Switch row & headings
         composeTestRule.onNodeWithTag("header_overflow_menu_button").performClick()
@@ -1108,8 +1103,7 @@ class SeshatAccessibilityRobolectricTest {
                             isLoading = false,
                         ),
                     onIntent = {},
-                    onOpenArchive = {},
-                    onOpenSettings = {},
+                    onNavigateBack = {},
                 )
             }
         }
@@ -1184,7 +1178,7 @@ class SeshatAccessibilityRobolectricTest {
 
     @Test
     @Config(qualifiers = "w1280dp-h800dp-xhdpi")
-    fun `expanded width navigation rail and two pane archive pass accessibility checks`() {
+    fun `expanded width journal and two pane archive pass accessibility checks`() {
         val oct = YearMonth.of(2026, 10)
         val nov = YearMonth.of(2026, 11)
         val harness =
@@ -1204,8 +1198,7 @@ class SeshatAccessibilityRobolectricTest {
         }
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithTag("nav_tab_feed").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("nav_tab_reflection").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("feed_screen").assertIsDisplayed()
         composeTestRule.onRoot().tryPerformAccessibilityChecks()
 
         composeTestRule.onNodeWithTag("header_overflow_menu_button").performClick()

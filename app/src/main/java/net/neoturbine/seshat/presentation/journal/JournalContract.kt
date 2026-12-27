@@ -126,7 +126,7 @@ sealed interface JournalEffect {
     ) : JournalEffect
 
     data class DailyReflectionCompleted(
-        val undoAction: UndoAction.RestoreDailyReflection,
+        val undoAction: UndoAction.RestoreDailyReflection?,
     ) : JournalEffect
 
     data object ShowStorageError : JournalEffect

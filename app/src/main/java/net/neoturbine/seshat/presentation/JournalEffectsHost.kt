@@ -131,11 +131,11 @@ internal fun DismissSnackbarOnNavigationEffect(
 internal fun JournalEffectsHost(
     journalEffects: Flow<JournalEffect>,
     snackbarController: SeshatSnackbarController,
-    onNavigateToFeedTab: () -> Unit,
+    onPopDailyReflection: () -> Unit,
     onJournalIntent: (JournalIntent) -> Unit,
 ) {
     val currentResources by rememberUpdatedState(LocalResources.current)
-    val currentOnNavigateToFeedTab by rememberUpdatedState(onNavigateToFeedTab)
+    val currentOnPopDailyReflection by rememberUpdatedState(onPopDailyReflection)
     val currentOnJournalIntent by rememberUpdatedState(onJournalIntent)
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(journalEffects, lifecycleOwner, snackbarController) {
@@ -143,7 +143,7 @@ internal fun JournalEffectsHost(
             withContext(Dispatchers.Main.immediate) {
                 journalEffects.collect { effect ->
                     if (effect is JournalEffect.DailyReflectionCompleted) {
-                        currentOnNavigateToFeedTab()
+                        currentOnPopDailyReflection()
                     }
                     showJournalEffectSnackbar(
                         effect = effect,
@@ -195,11 +195,18 @@ private fun showJournalEffectSnackbar(
         }
 
         is JournalEffect.DailyReflectionCompleted -> {
-            snackbarController.showUndo(
-                message = resources.getString(R.string.snackbar_daily_reflection_done),
-                actionLabel = resources.getString(R.string.action_undo),
-                onAction = { onJournalIntent(JournalIntent.PerformUndo(effect.undoAction)) },
-            )
+            val undoAction = effect.undoAction
+            if (undoAction != null) {
+                snackbarController.showUndo(
+                    message = resources.getString(R.string.snackbar_daily_reflection_done),
+                    actionLabel = resources.getString(R.string.action_undo),
+                    onAction = { onJournalIntent(JournalIntent.PerformUndo(undoAction)) },
+                )
+            } else {
+                snackbarController.showMessage(
+                    message = resources.getString(R.string.snackbar_daily_reflection_done),
+                )
+            }
         }
 
         JournalEffect.ShowStorageError -> {

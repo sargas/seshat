@@ -76,8 +76,9 @@ class SeshatUiRobolectricTest {
     }
 
     @Test
-    fun `quick capture toggle done edit in bottom sheet and switch to reflection tab`() {
-        setAppContent(SeshatUiTestHarness())
+    fun `quick capture toggle done edit in bottom sheet and open daily reflection drill down`() {
+        val harness = SeshatUiTestHarness()
+        setAppContent(harness)
 
         // 1. Clean empty state on launch with three-mark triad emblem & no task count pill or banners
         composeTestRule.onNodeWithTag("feed_empty_state").assertIsDisplayed()
@@ -113,13 +114,15 @@ class SeshatUiRobolectricTest {
 
         composeTestRule.onNodeWithText("Buy light-roast beans").assertIsDisplayed()
 
-        // 5. Switch to Daily Reflection tab and return via Feed tab
-        composeTestRule.onNodeWithTag("nav_tab_reflection").performClick()
+        // 5. Advance to the next day, open Daily Reflection via banner, and return via Back
+        harness.advanceDays(1)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("daily_reflection_banner").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("reflection_screen").assertIsDisplayed()
         composeTestRule.onNodeWithText("Buy light-roast beans").assertIsDisplayed()
 
-        composeTestRule.onNodeWithTag("nav_tab_feed").performClick()
+        composeTestRule.onNodeWithTag("reflection_back_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("feed_screen").assertIsDisplayed()
     }
@@ -436,7 +439,7 @@ class SeshatUiRobolectricTest {
     }
 
     @Test
-    fun `daily reflection banner opens reflection tab marks read returns to feed and supports undo`() {
+    fun `daily reflection banner opens reflection screen marks read returns to feed and supports undo`() {
         val harness =
             SeshatUiTestHarness(
                 initialActiveMonth = YearMonth.of(2026, 11),
@@ -481,16 +484,21 @@ class SeshatUiRobolectricTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("daily_reflection_complete_button").assertIsDisplayed()
 
-        // 5. Completing again without Undo removes footer when returning to Daily Reflection
-        composeTestRule.onNodeWithTag("daily_reflection_complete_button").performClick()
+        // 5. If another device marks today read while Daily Reflection is open, completion still stays actionable
+        composeTestRule.runOnUiThread {
+            harness.lastDailyReflectionDate.value = LocalDate.of(2026, 11, 27)
+        }
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("nav_tab_reflection").performClick()
+        composeTestRule.onNodeWithTag("daily_reflection_complete_button").assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("daily_reflection_complete_button").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("feed_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("daily_reflection_banner").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Daily reflection complete").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Undo").assertDoesNotExist()
     }
 
     @Test
-    fun `pending monthly rollover hides both daily reflection banner and completion footer`() {
+    fun `pending monthly rollover shows rollover banner and suppresses daily reflection banner`() {
         val harness =
             SeshatUiTestHarness(
                 initialActiveMonth = YearMonth.of(2026, 11),
@@ -509,12 +517,6 @@ class SeshatUiRobolectricTest {
         // Feed shows Monthly Rollover banner only, never Daily Reflection banner
         composeTestRule.onNodeWithTag("rollover_banner").assertIsDisplayed()
         composeTestRule.onNodeWithTag("daily_reflection_banner").assertDoesNotExist()
-
-        // Daily Reflection screen also omits the mark-as-read completion footer
-        composeTestRule.onNodeWithTag("nav_tab_reflection").performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("reflection_screen").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("daily_reflection_complete_button").assertDoesNotExist()
     }
 
     @Test
@@ -533,14 +535,7 @@ class SeshatUiRobolectricTest {
         composeTestRule.onNodeWithTag("daily_reflection_banner").assertDoesNotExist()
         composeTestRule.onNodeWithTag("rollover_banner").assertDoesNotExist()
 
-        // Daily Reflection tab also omits the completion footer while only same-day entries exist
-        composeTestRule.onNodeWithTag("nav_tab_reflection").performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("daily_reflection_complete_button").assertDoesNotExist()
-
-        // Returning to Feed and advancing to the next day surfaces the Daily Reflection banner
-        composeTestRule.onNodeWithTag("nav_tab_feed").performClick()
-        composeTestRule.waitForIdle()
+        // Advancing to the next day surfaces the Daily Reflection banner
         harness.advanceDays(1)
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("daily_reflection_banner").assertIsDisplayed()
@@ -720,7 +715,8 @@ class SeshatUiRobolectricTest {
     }
 
     @Test
-    fun `re-tapping active tab smooth scrolls feed and reflection to top while preserving scroll across switches`() {
+    @Config(qualifiers = "w411dp-h915dp-xxhdpi")
+    fun `feed preserves scrolled position across daily reflection drill down and back`() {
         val nov = YearMonth.of(2026, 11)
         val spreadTasks =
             (1..6).map { index ->
@@ -755,51 +751,26 @@ class SeshatUiRobolectricTest {
         // Feed opens at the newest daily task (daily-24)
         composeTestRule.onNodeWithTag("task_row_daily-24").assertIsDisplayed()
 
-        // Quiet no-op when re-tapping active Feed tab while already at the top
-        composeTestRule.onNodeWithTag("nav_tab_feed").performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("task_row_daily-24").assertIsDisplayed()
-
         // Scroll Feed down to the Monthly Spread at the bottom
         composeTestRule.onNodeWithTag("feed_list").performScrollToKey("feed_spread_spread-6")
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("task_row_spread-6").assertIsDisplayed()
         composeTestRule.onNodeWithTag("task_row_daily-24").assertDoesNotExist()
 
-        // Switch to Daily Reflection and scroll down to the bottom (newest daily task)
-        composeTestRule.onNodeWithTag("nav_tab_reflection").performClick()
+        // Open Daily Reflection via banner and verify oldest-first spread at top
+        composeTestRule.onNodeWithTag("daily_reflection_banner").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("reflection_monthly_spread_header").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("reflection_list").performScrollToKey("reflection_task_daily-24")
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("task_row_daily-24").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("reflection_monthly_spread_header").assertDoesNotExist()
 
-        // Switch back to Feed -> preserves scrolled position instead of resetting
-        composeTestRule.onNodeWithTag("nav_tab_feed").performClick()
+        // Navigate back to Feed -> preserves scrolled position instead of resetting
+        composeTestRule.onNodeWithTag("reflection_back_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("task_row_spread-6").assertIsDisplayed()
         composeTestRule.onNodeWithTag("task_row_daily-24").assertDoesNotExist()
-
-        // Re-tap active Feed tab -> smooth-scrolls Feed back to the top
-        composeTestRule.onNodeWithTag("nav_tab_feed").performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("task_row_daily-24").assertIsDisplayed()
-
-        // Switch back to Daily Reflection -> preserves its scrolled position
-        composeTestRule.onNodeWithTag("nav_tab_reflection").performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("task_row_daily-24").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("reflection_monthly_spread_header").assertDoesNotExist()
-
-        // Re-tap active Daily Reflection tab -> smooth-scrolls Reflection back to the top
-        composeTestRule.onNodeWithTag("nav_tab_reflection").performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("reflection_monthly_spread_header").assertIsDisplayed()
     }
 
     @Test
-    fun `feed and daily reflection show retryable load error state and recover on retry`() {
+    fun `feed shows retryable load error state and recovers on retry`() {
         val harness =
             SeshatUiTestHarness(
                 initialActiveMonth = YearMonth.of(2026, 11),
@@ -817,16 +788,10 @@ class SeshatUiRobolectricTest {
         setAppContent(harness)
 
         composeTestRule.onNodeWithTag("feed_load_error_state").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("feed_retry_button").assertIsDisplayed()
-
-        // Daily Reflection also displays the retryable load error state
-        composeTestRule.onNodeWithTag("nav_tab_reflection").performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("reflection_load_error_state").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("reflection_retry_button").performClick()
+        composeTestRule.onNodeWithTag("feed_retry_button").assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithTag("reflection_load_error_state").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("feed_load_error_state").assertDoesNotExist()
         composeTestRule.onNodeWithTag("task_row_nov-1").assertIsDisplayed()
     }
 
@@ -1136,8 +1101,7 @@ class SeshatUiRobolectricTest {
                     DailyReflectionScreen(
                         uiState = loadingState,
                         onIntent = {},
-                        onOpenArchive = {},
-                        onOpenSettings = {},
+                        onNavigateBack = {},
                     )
                 } else {
                     FeedScreen(

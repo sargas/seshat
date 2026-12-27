@@ -4,7 +4,7 @@ Capture tasks straight into Today, flip from newest-first daytime logging to old
 
 KEY FEATURES
 • Always-Today Quick Capture: Add thoughts and tasks directly into Today on a newest-first Journal, with optional target dates that stay visually quiet until within 7 days of due.
-• Guilt-Free Daily Reflection: Switch to an oldest-to-newest view to review the active month calmly from top to bottom. A gentle, non-blocking prompt appears once per day when you have entries to review—with identical wording whether one day or many have passed, zero streaks, and Undo if marked read by mistake.
+• Guilt-Free Daily Reflection: A gentle, non-blocking prompt appears once per day when you have entries to review—opening an oldest-to-newest view of the active month with identical wording whether one day or many have passed, zero streaks, and Undo if marked read by mistake.
 • Mindful Monthly Reflection & Rollover: When a new calendar month begins, review open tasks from earlier months one by one—carry important items forward into the new month's Monthly Spread while preserving history, mark them done, or let them go cleanly.
 • Past Months Archive: Browse closed months read-only to see completed, crossed-out, and carried-over entries without cluttering your active month.
 • Offline-First Cross-Device Sync: Sign in with Google to sync privately across your Android devices. Edits work seamlessly offline and sync automatically when you reconnect.

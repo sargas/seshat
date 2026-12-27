@@ -59,7 +59,7 @@ class SeshatResilienceRobolectricTest {
                 today = LocalDate.of(2026, 11, 27),
                 initialTasks =
                     listOf(
-                        testTask(id = "task-1", title = "First rapid item", loggedDate = LocalDate.of(2026, 11, 27)),
+                        testTask(id = "task-1", title = "First rapid item", loggedDate = LocalDate.of(2026, 11, 26)),
                         testTask(
                             id = "task-2",
                             title = "Second rapid item",
@@ -109,7 +109,7 @@ class SeshatResilienceRobolectricTest {
         composeTestRule.mainClock.advanceTimeBy(100L)
         composeTestRule.onNodeWithText("Task reopened").assertIsDisplayed()
 
-        composeTestRule.onNodeWithTag("nav_tab_reflection").performClick()
+        composeTestRule.onNodeWithTag("daily_reflection_banner").performClick()
         composeTestRule.mainClock.autoAdvance = true
         composeTestRule.waitForIdle()
 
@@ -130,7 +130,7 @@ class SeshatResilienceRobolectricTest {
                 JournalEffectsHost(
                     journalEffects = effectsFlow,
                     snackbarController = snackbarController,
-                    onNavigateToFeedTab = { navigateToFeedCalls++ },
+                    onPopDailyReflection = { navigateToFeedCalls++ },
                     onJournalIntent = {},
                 )
             }
@@ -177,7 +177,7 @@ class SeshatResilienceRobolectricTest {
                 JournalEffectsHost(
                     journalEffects = effectsFlow,
                     snackbarController = snackbarController,
-                    onNavigateToFeedTab = {},
+                    onPopDailyReflection = {},
                     onJournalIntent = {},
                 )
             }
@@ -261,7 +261,7 @@ class SeshatResilienceRobolectricTest {
         }
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithTag("nav_tab_reflection").performClick()
+        composeTestRule.onNodeWithTag("daily_reflection_banner").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("reflection_screen").assertIsDisplayed()
 
@@ -273,12 +273,15 @@ class SeshatResilienceRobolectricTest {
         composeTestRule.onNodeWithTag("feed_screen").assertIsDisplayed()
         composeTestRule.onNodeWithText("Daily reflection complete").assertIsDisplayed()
 
-        // Navigating away from Feed (e.g., to Daily Reflection) dismisses the snackbar
-        composeTestRule.onNodeWithTag("nav_tab_reflection").performClick()
+        // Navigating away from Feed (e.g., to Settings) dismisses the snackbar
+        composeTestRule.onNodeWithTag("header_overflow_menu_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeBy(150L)
+        composeTestRule.onNodeWithTag("menu_settings").performClick()
         composeTestRule.mainClock.autoAdvance = true
         composeTestRule.waitForIdle()
 
-        composeTestRule.onNodeWithTag("reflection_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_screen").assertIsDisplayed()
         composeTestRule.onNodeWithText("Daily reflection complete").assertDoesNotExist()
     }
 
@@ -287,7 +290,7 @@ class SeshatResilienceRobolectricTest {
         val harness =
             SeshatUiTestHarness(
                 initialActiveMonth = YearMonth.of(2026, 11),
-                today = LocalDate.of(2026, 12, 2),
+                today = LocalDate.of(2026, 11, 27),
                 initialTasks =
                     listOf(
                         testTask(
@@ -299,6 +302,7 @@ class SeshatResilienceRobolectricTest {
                         testTask(
                             id = "nov-open",
                             title = "Carry over November task",
+                            loggedDate = LocalDate.of(2026, 11, 25),
                             createdAt = Instant.ofEpochMilli(200L),
                         ),
                     ),
@@ -329,7 +333,7 @@ class SeshatResilienceRobolectricTest {
         }
 
         // 1. Daily Reflection screen
-        composeTestRule.onNodeWithTag("nav_tab_reflection").performClick()
+        composeTestRule.onNodeWithTag("daily_reflection_banner").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("reflection_screen").assertIsDisplayed()
         rotateRepeatedly()
@@ -337,7 +341,9 @@ class SeshatResilienceRobolectricTest {
         composeTestRule.onNodeWithText("Carry over November task").assertIsDisplayed()
 
         // 2. Monthly Reflection screen (with in-progress triage selection)
-        composeTestRule.onNodeWithTag("nav_tab_feed").performClick()
+        composeTestRule.onNodeWithTag("reflection_back_button").performClick()
+        composeTestRule.waitForIdle()
+        harness.jumpTo(LocalDate.of(2026, 12, 2))
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("rollover_banner").performClick()
         composeTestRule.waitForIdle()

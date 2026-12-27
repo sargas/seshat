@@ -1,12 +1,9 @@
 <resources>
     <string name="app_name">Seshat</string>
 
-    <!-- Navigation -->
-    <string name="nav_feed">Journal</string>
-    <string name="nav_reflection">Daily Reflection</string>
-
     <!-- Header -->
-    <string name="reflection_subtitle">Oldest to newest</string>
+    <string name="reflection_subtitle">Daily Reflection · Oldest to newest</string>
+    <string name="reflection_back_cd">Navigate back</string>
 
     <!-- Quick Capture -->
     <string name="quick_capture_placeholder">Capture into Today…</string>
@@ -249,7 +246,7 @@
     <string name="onboarding_welcome_headline">A calm place for today\'s tasks — with zero guilt.</string>
     <string name="onboarding_welcome_body">Seshat brings the quiet rhythm of a paper notebook to your phone, without streaks, badges, or overdue counts.</string>
     <string name="onboarding_welcome_point_capture_title">Capture into Today</string>
-    <string name="onboarding_welcome_point_capture_body">Jot down entries straight into Today and switch to oldest-first view for a calm daily reflection.</string>
+    <string name="onboarding_welcome_point_capture_body">Jot down entries straight into Today and review them oldest-first during a calm daily reflection.</string>
     <string name="onboarding_welcome_point_rollover_title">Mindful monthly rollover</string>
     <string name="onboarding_welcome_point_rollover_body">When a new month begins, carry forward what still matters and let the rest go cleanly.</string>
     <string name="onboarding_welcome_point_sync_title">Private &amp; offline-first</string>

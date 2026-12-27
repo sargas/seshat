@@ -1,6 +1,5 @@
 package net.neoturbine.seshat.presentation.navigation
 
-import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -11,10 +10,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.lifecycle.Lifecycle
-import androidx.navigation.NavBackStackEntry
-import androidx.navigation.NavDestination
-import androidx.navigation.NavDestination.Companion.hasRoute
-import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavHostController
 import kotlinx.serialization.Serializable
 
@@ -41,13 +36,6 @@ sealed interface SeshatRoute {
     data object OpenSourceLicenses : SeshatRoute
 }
 
-internal fun NavDestination?.isTopLevelTab(): Boolean {
-    if (this == null) return false
-    return hierarchy.any {
-        it.hasRoute<SeshatRoute.Feed>() || it.hasRoute<SeshatRoute.DailyReflection>()
-    }
-}
-
 /**
  * Pops the top destination only when it is [Lifecycle.State.RESUMED] and has a previous entry,
  * preventing rapid double-taps during exit animations from popping past the intended destination.
@@ -61,12 +49,10 @@ internal fun NavHostController.popBackStackIfResumed(): Boolean {
 
 /**
  * Calm editorial motion specs (< 250 ms):
- * - Gentle crossfade between top-level Feed and Daily Reflection tabs.
- * - Subtle directional slide + fade for drill-down screens (Monthly Reflection, Archive, Settings).
+ * subtle directional slide + fade for drill-down screens (Daily Reflection, Monthly Reflection,
+ * Archive, Settings, Open-source licenses).
  */
 internal object SeshatNavTransitions {
-    const val TAB_ENTER_DURATION_MS = 180
-    const val TAB_EXIT_DURATION_MS = 150
     const val DRILL_DOWN_ENTER_DURATION_MS = 220
     const val DRILL_DOWN_EXIT_DURATION_MS = 190
     const val DRILL_DOWN_POP_DURATION_MS = 200
@@ -77,46 +63,27 @@ internal object SeshatNavTransitions {
             easing = FastOutSlowInEasing,
         )
 
-    private fun AnimatedContentTransitionScope<NavBackStackEntry>.isTabSwitch(): Boolean =
-        initialState.destination.isTopLevelTab() && targetState.destination.isTopLevelTab()
+    fun enterTransition(): EnterTransition =
+        slideInHorizontally(
+            animationSpec = editorialTween(DRILL_DOWN_ENTER_DURATION_MS),
+            initialOffsetX = { fullWidth -> fullWidth / 7 },
+        ) + fadeIn(animationSpec = editorialTween(DRILL_DOWN_ENTER_DURATION_MS))
 
-    fun enterTransition(scope: AnimatedContentTransitionScope<NavBackStackEntry>): EnterTransition =
-        if (scope.isTabSwitch()) {
-            fadeIn(animationSpec = editorialTween(TAB_ENTER_DURATION_MS))
-        } else {
-            slideInHorizontally(
-                animationSpec = editorialTween(DRILL_DOWN_ENTER_DURATION_MS),
-                initialOffsetX = { fullWidth -> fullWidth / 7 },
-            ) + fadeIn(animationSpec = editorialTween(DRILL_DOWN_ENTER_DURATION_MS))
-        }
+    fun exitTransition(): ExitTransition =
+        slideOutHorizontally(
+            animationSpec = editorialTween(DRILL_DOWN_EXIT_DURATION_MS),
+            targetOffsetX = { fullWidth -> -fullWidth / 10 },
+        ) + fadeOut(animationSpec = editorialTween(DRILL_DOWN_EXIT_DURATION_MS))
 
-    fun exitTransition(scope: AnimatedContentTransitionScope<NavBackStackEntry>): ExitTransition =
-        if (scope.isTabSwitch()) {
-            fadeOut(animationSpec = editorialTween(TAB_EXIT_DURATION_MS))
-        } else {
-            slideOutHorizontally(
-                animationSpec = editorialTween(DRILL_DOWN_EXIT_DURATION_MS),
-                targetOffsetX = { fullWidth -> -fullWidth / 10 },
-            ) + fadeOut(animationSpec = editorialTween(DRILL_DOWN_EXIT_DURATION_MS))
-        }
+    fun popEnterTransition(): EnterTransition =
+        slideInHorizontally(
+            animationSpec = editorialTween(DRILL_DOWN_POP_DURATION_MS),
+            initialOffsetX = { fullWidth -> -fullWidth / 10 },
+        ) + fadeIn(animationSpec = editorialTween(DRILL_DOWN_POP_DURATION_MS))
 
-    fun popEnterTransition(scope: AnimatedContentTransitionScope<NavBackStackEntry>): EnterTransition =
-        if (scope.isTabSwitch()) {
-            fadeIn(animationSpec = editorialTween(TAB_ENTER_DURATION_MS))
-        } else {
-            slideInHorizontally(
-                animationSpec = editorialTween(DRILL_DOWN_POP_DURATION_MS),
-                initialOffsetX = { fullWidth -> -fullWidth / 10 },
-            ) + fadeIn(animationSpec = editorialTween(DRILL_DOWN_POP_DURATION_MS))
-        }
-
-    fun popExitTransition(scope: AnimatedContentTransitionScope<NavBackStackEntry>): ExitTransition =
-        if (scope.isTabSwitch()) {
-            fadeOut(animationSpec = editorialTween(TAB_EXIT_DURATION_MS))
-        } else {
-            slideOutHorizontally(
-                animationSpec = editorialTween(DRILL_DOWN_POP_DURATION_MS),
-                targetOffsetX = { fullWidth -> fullWidth / 7 },
-            ) + fadeOut(animationSpec = editorialTween(DRILL_DOWN_POP_DURATION_MS))
-        }
+    fun popExitTransition(): ExitTransition =
+        slideOutHorizontally(
+            animationSpec = editorialTween(DRILL_DOWN_POP_DURATION_MS),
+            targetOffsetX = { fullWidth -> fullWidth / 7 },
+        ) + fadeOut(animationSpec = editorialTween(DRILL_DOWN_POP_DURATION_MS))
 }

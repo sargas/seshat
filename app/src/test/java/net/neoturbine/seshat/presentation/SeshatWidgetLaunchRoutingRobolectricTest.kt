@@ -198,14 +198,45 @@ class SeshatWidgetLaunchRoutingRobolectricTest {
         composeTestRule.onNodeWithTag("reflection_screen").assertIsDisplayed()
         assertEquals(listOf(7L), handledIds)
 
-        // User switches back to Journal tab and recomposition runs -> must not jump back to Reflection
-        composeTestRule.onNodeWithTag("nav_tab_feed").performClick()
+        // User navigates back to Journal and recomposition runs -> must not jump back to Reflection
+        composeTestRule.onNodeWithTag("reflection_back_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.runOnUiThread { triggerRecompose = 1 }
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("feed_screen").assertIsDisplayed()
         assertEquals(listOf(7L), handledIds)
+    }
+
+    @Test
+    fun `warm reflection launch from Settings pops drill-down so back from Daily Reflection returns to Journal`() {
+        val harness =
+            SeshatUiTestHarness(
+                today = LocalDate.of(2026, 11, 15),
+                initialActiveMonth = YearMonth.of(2026, 11),
+                initialTasks =
+                    listOf(
+                        testTask(id = "nov-1", title = "Review notes", loggedDate = LocalDate.of(2026, 11, 12)),
+                    ),
+            )
+        val requestState = mutableStateOf<AppLaunchRequest?>(null)
+        val handledIds = setAppContent(harness, requestState)
+
+        composeTestRule.onNodeWithTag("header_overflow_menu_button").performClick()
+        composeTestRule.onNodeWithTag("menu_settings").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_screen").assertIsDisplayed()
+
+        composeTestRule.runOnUiThread {
+            requestState.value = AppLaunchRequest(id = 8L, target = AppLaunchTarget.REFLECTION)
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("reflection_screen").assertIsDisplayed()
+        assertEquals(listOf(8L), handledIds)
+
+        composeTestRule.onNodeWithTag("reflection_back_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("feed_screen").assertIsDisplayed()
     }
 
     @Test

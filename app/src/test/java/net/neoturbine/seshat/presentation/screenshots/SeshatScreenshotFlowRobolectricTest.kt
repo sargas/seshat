@@ -285,18 +285,6 @@ class SeshatScreenshotFlowRobolectricTest {
                     "and no sync noise while online.",
         )
 
-        composeTestRule.onNodeWithTag("nav_tab_reflection").performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("reflection_empty_state").assertIsDisplayed()
-        snap(
-            section = sectionEmpty,
-            stepKey = "reflection_empty",
-            title = "Daily Reflection — Empty State",
-            description = "Chronological reflection view before any entries have been logged.",
-        )
-
-        composeTestRule.onNodeWithTag("nav_tab_feed").performClick()
-        composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("header_overflow_menu_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("menu_monthly_reflection").assertDoesNotExist()
@@ -443,8 +431,8 @@ class SeshatScreenshotFlowRobolectricTest {
                     "without blocking capture or edits.",
         )
 
-        // Daily Reflection tab also surfaces the quiet offline indicator when disconnected
-        composeTestRule.onNodeWithTag("nav_tab_reflection").performClick()
+        // Daily Reflection also surfaces the quiet offline indicator when disconnected
+        composeTestRule.onNodeWithTag("daily_reflection_banner").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("reflection_screen").assertIsDisplayed()
         composeTestRule.onNodeWithTag("offline_indicator_pill").assertIsDisplayed()
@@ -863,7 +851,11 @@ class SeshatScreenshotFlowRobolectricTest {
             description = "Today's fresh entry sits above the Monthly Spread carrying a '2x' badge.",
         )
 
-        composeTestRule.onNodeWithTag("nav_tab_reflection").performClick()
+        // Advance to Jan 6 so Daily Reflection banner surfaces for the new month
+        harness.advanceDays(1)
+        composeTestRule.waitForIdle()
+        scrollFeedToTopIfCompactHeight()
+        composeTestRule.onNodeWithTag("daily_reflection_banner").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("reflection_monthly_spread_header").assertIsDisplayed()
         snap(
@@ -871,15 +863,15 @@ class SeshatScreenshotFlowRobolectricTest {
             stepKey = "reflection_january_monthly_spread",
             title = "Daily Reflection — Monthly Spread First",
             description =
-                "Reflection tab opens with Monthly Spread pinned at the top followed by chronological Daily Logs.",
+                "Daily Reflection opens with Monthly Spread pinned at the top followed by chronological Daily Logs.",
         )
 
         // =====================================================================
-        // Journey 6: All-Clear Rollover State & Archive History (Jan 5 -> Feb 2, 2027)
+        // Journey 6: All-Clear Rollover State & Archive History (Jan 6 -> Feb 2, 2027)
         // =====================================================================
         val sectionAllClear = "6. All-Clear Rollover & Archive History"
 
-        composeTestRule.onNodeWithTag("nav_tab_feed").performClick()
+        composeTestRule.onNodeWithTag("reflection_back_button").performClick()
         composeTestRule.waitForIdle()
 
         // Complete all remaining open January tasks

@@ -269,7 +269,6 @@ class ArchitectureKonsistTest {
         val adaptiveApiAllowedFiles =
             setOf(
                 "SeshatWindowLayout.kt",
-                "SeshatApp.kt",
                 "ArchiveListDetailScreen.kt",
             )
 
