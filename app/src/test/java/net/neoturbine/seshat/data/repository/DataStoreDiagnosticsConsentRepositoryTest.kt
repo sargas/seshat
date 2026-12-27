@@ -7,7 +7,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import net.neoturbine.seshat.domain.model.CrashDiagnosticsDecision
@@ -71,7 +71,8 @@ class DataStoreDiagnosticsConsentRepositoryTest {
     fun `consent state persists across DataStore recreation`() =
         runTest {
             val file = File(tempFolder.newFolder(), "consent_restart.preferences_pb")
-            val firstScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            val firstJob = SupervisorJob()
+            val firstScope = CoroutineScope(firstJob + Dispatchers.IO)
             val firstStore =
                 PreferenceDataStoreFactory.create(
                     scope = firstScope,
@@ -80,9 +81,10 @@ class DataStoreDiagnosticsConsentRepositoryTest {
             val firstRepo = DataStoreDiagnosticsConsentRepository(firstStore)
             firstRepo.setCrashDiagnosticsOptIn(true)
             firstRepo.markOnboardingCompleted()
-            firstScope.cancel()
+            firstJob.cancelAndJoin()
 
-            val restartedScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            val restartedJob = SupervisorJob()
+            val restartedScope = CoroutineScope(restartedJob + Dispatchers.IO)
             try {
                 val restartedStore =
                     PreferenceDataStoreFactory.create(
@@ -98,7 +100,7 @@ class DataStoreDiagnosticsConsentRepositoryTest {
                     restartedRepo.observeConsentState().first(),
                 )
             } finally {
-                restartedScope.cancel()
+                restartedJob.cancelAndJoin()
             }
         }
 

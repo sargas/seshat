@@ -10,7 +10,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
@@ -82,7 +82,8 @@ class DataStorePreferencesRepositoryTest {
     fun `silent sign in suppression persists across DataStore recreation and can be cleared`() =
         runTest {
             val file = File(tempFolder.newFolder(), "auth_prefs.preferences_pb")
-            val firstScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            val firstJob = SupervisorJob()
+            val firstScope = CoroutineScope(firstJob + Dispatchers.IO)
             val firstDataStore =
                 PreferenceDataStoreFactory.create(
                     scope = firstScope,
@@ -93,9 +94,10 @@ class DataStorePreferencesRepositoryTest {
             assertEquals(false, firstRepository.isSilentSignInSuppressed())
             firstRepository.setSilentSignInSuppressed(true)
             assertEquals(true, firstRepository.isSilentSignInSuppressed())
-            firstScope.cancel()
+            firstJob.cancelAndJoin()
 
-            val restartedScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+            val restartedJob = SupervisorJob()
+            val restartedScope = CoroutineScope(restartedJob + Dispatchers.IO)
             try {
                 val restartedDataStore =
                     PreferenceDataStoreFactory.create(
@@ -108,7 +110,7 @@ class DataStorePreferencesRepositoryTest {
                 restartedRepository.setSilentSignInSuppressed(false)
                 assertEquals(false, restartedRepository.isSilentSignInSuppressed())
             } finally {
-                restartedScope.cancel()
+                restartedJob.cancelAndJoin()
             }
         }
 
