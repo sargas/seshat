@@ -12,6 +12,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToKey
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -182,6 +183,95 @@ class SeshatScreenStatesRobolectricTest {
         composeTestRule.onNodeWithTag("settings_delete_account_error_dismiss_button").performClick()
         composeTestRule.waitForIdle()
         assertEquals(2, dismissErrorCount)
+    }
+
+    @Test
+    fun `onboarding screens handle continue back toggle and privacy policy actions`() {
+        var welcomeContinueCount = 0
+        val diagnosticChoices = mutableListOf<Boolean>()
+        var diagnosticBackCount = 0
+        val openedUrls = mutableListOf<String>()
+        var showDiagnostics by mutableStateOf(false)
+
+        composeTestRule.setContent {
+            SeshatTheme {
+                if (!showDiagnostics) {
+                    OnboardingWelcomeScreen(
+                        onContinue = {
+                            welcomeContinueCount++
+                            showDiagnostics = true
+                        },
+                    )
+                } else {
+                    OnboardingCrashDiagnosticsScreen(
+                        initialOptIn = false,
+                        onContinue = { diagnosticChoices += it },
+                        onBack = { diagnosticBackCount++ },
+                        onOpenExternalUrl = { openedUrls += it },
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("onboarding_welcome_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("onboarding_welcome_continue_button").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(1, welcomeContinueCount)
+
+        // Default is off -> Continue passes false
+        composeTestRule.onNodeWithTag("onboarding_diagnostics_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("onboarding_diagnostics_continue_button").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(listOf(false), diagnosticChoices)
+
+        // Toggle on -> Continue passes true
+        composeTestRule.onNodeWithTag("onboarding_diagnostics_toggle_row").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("onboarding_diagnostics_continue_button").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(listOf(false, true), diagnosticChoices)
+
+        // Privacy Policy link and Back button invoke callbacks
+        composeTestRule.onNodeWithTag("onboarding_diagnostics_privacy_button").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("onboarding_diagnostics_back_button").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(listOf("https://seshat-neoturbine.web.app/privacy"), openedUrls)
+        assertEquals(1, diagnosticBackCount)
+    }
+
+    @Test
+    fun `settings screen privacy toggle dispatches SetCrashDiagnosticsEnabled intent`() {
+        val toggledValues = mutableListOf<Boolean>()
+        var enabled by mutableStateOf(false)
+
+        composeTestRule.setContent {
+            SeshatTheme {
+                SettingsScreen(
+                    uiState =
+                        SettingsUiState(
+                            crashDiagnosticsEnabled = enabled,
+                            userAccount = sampleAccount,
+                        ),
+                    onIntent = { intent ->
+                        if (intent is SettingsIntent.SetCrashDiagnosticsEnabled) {
+                            toggledValues += intent.enabled
+                            enabled = intent.enabled
+                        }
+                    },
+                    onNavigateBack = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("settings_list").performScrollToKey("section_privacy")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_crash_diagnostics_row").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_crash_diagnostics_row").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(listOf(true, false), toggledValues)
     }
 
     @Test

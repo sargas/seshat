@@ -8,11 +8,19 @@ import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import net.neoturbine.seshat.BuildConfig
 import net.neoturbine.seshat.MainActivity
 import net.neoturbine.seshat.R
 import net.neoturbine.seshat.data.export.JsonJournalExportSerializer
 import net.neoturbine.seshat.data.remote.CrashlyticsDiagnosticReporter
 import net.neoturbine.seshat.data.repository.AndroidConnectivityRepository
+import net.neoturbine.seshat.data.repository.DataStoreDiagnosticsConsentRepository
 import net.neoturbine.seshat.data.repository.DataStorePreferencesRepository
 import net.neoturbine.seshat.data.repository.DataStoreQuickCaptureDraftRepository
 import net.neoturbine.seshat.data.repository.DataStoreRolloverDraftRepository
@@ -23,7 +31,9 @@ import net.neoturbine.seshat.data.repository.SilentSignInSuppressionStore
 import net.neoturbine.seshat.domain.port.AuthSessionRepository
 import net.neoturbine.seshat.domain.port.ClockProvider
 import net.neoturbine.seshat.domain.port.ConnectivityRepository
+import net.neoturbine.seshat.domain.port.CrashDiagnosticsCollectionController
 import net.neoturbine.seshat.domain.port.DiagnosticReporter
+import net.neoturbine.seshat.domain.port.DiagnosticsConsentRepository
 import net.neoturbine.seshat.domain.port.JournalExportSerializer
 import net.neoturbine.seshat.domain.port.JournalPreferencesRepository
 import net.neoturbine.seshat.domain.port.OpenSourceLicensesRepository
@@ -38,6 +48,7 @@ import net.neoturbine.seshat.domain.usecase.BuildMonthFeedUseCase
 import net.neoturbine.seshat.domain.usecase.BuildRolloverQueueUseCase
 import net.neoturbine.seshat.domain.usecase.EvaluateReflectionStatusUseCase
 import net.neoturbine.seshat.domain.usecase.ExecuteMonthlyReflectionUseCase
+import net.neoturbine.seshat.domain.usecase.UpdateCrashDiagnosticsConsentUseCase
 import net.neoturbine.seshat.presentation.archive.ArchiveMonthViewModel
 import net.neoturbine.seshat.presentation.archive.ArchiveViewModel
 import net.neoturbine.seshat.presentation.journal.JournalViewModel
@@ -82,14 +93,42 @@ class SeshatContainer internal constructor(
     private val appContext = context.applicationContext
 
     val clockProvider: ClockProvider = overrides.clockProvider ?: SystemClockProvider()
+    private val crashlyticsDiagnosticReporter: CrashlyticsDiagnosticReporter =
+        CrashlyticsDiagnosticReporter(
+            context = appContext,
+            allowCollection = !BuildConfig.DEBUG,
+        )
     val diagnosticReporter: DiagnosticReporter =
-        overrides.diagnosticReporter ?: CrashlyticsDiagnosticReporter(context = appContext)
+        overrides.diagnosticReporter ?: crashlyticsDiagnosticReporter
+    val crashDiagnosticsCollectionController: CrashDiagnosticsCollectionController =
+        overrides.crashDiagnosticsCollectionController ?: crashlyticsDiagnosticReporter
     private val dataStorePreferencesRepository: DataStorePreferencesRepository by lazy {
         DataStorePreferencesRepository(context = appContext)
     }
 
     val preferencesRepository: JournalPreferencesRepository
         get() = overrides.preferencesRepository ?: dataStorePreferencesRepository
+
+    val diagnosticsConsentRepository: DiagnosticsConsentRepository by lazy {
+        overrides.diagnosticsConsentRepository ?: DataStoreDiagnosticsConsentRepository(context = appContext)
+    }
+
+    val updateCrashDiagnosticsConsentUseCase: UpdateCrashDiagnosticsConsentUseCase by lazy {
+        UpdateCrashDiagnosticsConsentUseCase(
+            consentRepository = diagnosticsConsentRepository,
+            collectionController = crashDiagnosticsCollectionController,
+        )
+    }
+
+    private val applicationScope: CoroutineScope =
+        CoroutineScope(SupervisorJob() + overrides.ioDispatcher)
+
+    fun syncCrashDiagnosticsConsentOnStartup() {
+        applicationScope.launch {
+            val consentState = diagnosticsConsentRepository.observeConsentState().first()
+            crashDiagnosticsCollectionController.applyPersistedConsent(consentState.isEnabled)
+        }
+    }
 
     private val silentSignInSuppressionStore: SilentSignInSuppressionStore
         get() = overrides.silentSignInSuppressionStore ?: dataStorePreferencesRepository
@@ -330,6 +369,8 @@ class SeshatContainer internal constructor(
                         authSessionRepository = authSessionRepository,
                         connectivityRepository = connectivityRepository,
                         buildJournalExportUseCase = buildJournalExportUseCase,
+                        diagnosticsConsentRepository = diagnosticsConsentRepository,
+                        updateCrashDiagnosticsConsentUseCase = updateCrashDiagnosticsConsentUseCase,
                         diagnosticReporter = diagnosticReporter,
                     )
                 }
@@ -345,9 +386,12 @@ class SeshatContainer internal constructor(
 
 internal data class SeshatContainerOverrides(
     val clockProvider: ClockProvider? = null,
+    val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     val diagnosticReporter: DiagnosticReporter? = null,
+    val crashDiagnosticsCollectionController: CrashDiagnosticsCollectionController? = null,
     val authController: GoogleCredentialAuthController? = null,
     val preferencesRepository: JournalPreferencesRepository? = null,
+    val diagnosticsConsentRepository: DiagnosticsConsentRepository? = null,
     val silentSignInSuppressionStore: SilentSignInSuppressionStore? = null,
     val authSessionRepository: AuthSessionRepository? = null,
     val connectivityRepository: ConnectivityRepository? = null,

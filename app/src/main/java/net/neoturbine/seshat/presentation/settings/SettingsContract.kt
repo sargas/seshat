@@ -14,6 +14,7 @@ enum class JournalExportError {
 @Immutable
 data class SettingsUiState(
     val displayPreferences: DisplayPreferences = DisplayPreferences(),
+    val crashDiagnosticsEnabled: Boolean = false,
     val userAccount: UserAccount? = null,
     val isOffline: Boolean = false,
     val isExporting: Boolean = false,
@@ -26,6 +27,10 @@ sealed interface SettingsIntent {
     ) : SettingsIntent
 
     data class SetDynamicColor(
+        val enabled: Boolean,
+    ) : SettingsIntent
+
+    data class SetCrashDiagnosticsEnabled(
         val enabled: Boolean,
     ) : SettingsIntent
 

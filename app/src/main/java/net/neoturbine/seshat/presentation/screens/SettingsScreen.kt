@@ -180,6 +180,14 @@ private fun SettingsContentList(
                 onDeleteAccountRequest = onDeleteAccountRequest,
             )
         }
+        item(key = "section_privacy") {
+            PrivacySettingsSection(
+                crashDiagnosticsEnabled = uiState.crashDiagnosticsEnabled,
+                onToggleCrashDiagnostics = { enabled ->
+                    onIntent(SettingsIntent.SetCrashDiagnosticsEnabled(enabled))
+                },
+            )
+        }
         item(key = "section_about") {
             AboutSettingsSection(
                 onOpenExternalUrl = onOpenExternalUrl,
@@ -444,6 +452,56 @@ private fun AccountSettingsSection(
             onDeleteAccountClick = onDeleteAccountRequest,
             isDeletingAccount = isDeletingAccount,
         )
+    }
+}
+
+@Composable
+private fun PrivacySettingsSection(
+    crashDiagnosticsEnabled: Boolean,
+    onToggleCrashDiagnostics: (Boolean) -> Unit,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        SettingsSectionHeading(title = stringResource(R.string.settings_section_privacy))
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = colorScheme.surfaceContainerLow,
+            border = BorderStroke(1.dp, colorScheme.outlineVariant),
+            modifier = Modifier.fillMaxWidth().testTag("settings_privacy_card"),
+        ) {
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .toggleable(
+                            value = crashDiagnosticsEnabled,
+                            role = Role.Switch,
+                            onValueChange = onToggleCrashDiagnostics,
+                        ).testTag("settings_crash_diagnostics_row")
+                        .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = stringResource(R.string.settings_crash_diagnostics_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = colorScheme.onSurface,
+                    )
+                    Text(
+                        text = stringResource(R.string.settings_crash_diagnostics_subtitle),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = crashDiagnosticsEnabled,
+                    onCheckedChange = null,
+                    modifier = Modifier.testTag("settings_crash_diagnostics_switch"),
+                )
+            }
+        }
     }
 }
 

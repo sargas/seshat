@@ -25,5 +25,6 @@ class SeshatApplication :
     override fun onCreate() {
         super.onCreate()
         container = SeshatContainer(this)
+        container.syncCrashDiagnosticsConsentOnStartup()
     }
 }

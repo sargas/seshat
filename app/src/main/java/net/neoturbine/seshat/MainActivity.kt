@@ -41,11 +41,14 @@ import net.neoturbine.seshat.app.SeshatContainer
 import net.neoturbine.seshat.app.SignInOutcome
 import net.neoturbine.seshat.domain.model.AppLaunchRequest
 import net.neoturbine.seshat.domain.model.AppLaunchTarget
+import net.neoturbine.seshat.domain.model.DiagnosticsConsentState
 import net.neoturbine.seshat.domain.model.DisplayPreferences
 import net.neoturbine.seshat.domain.model.ThemePreference
 import net.neoturbine.seshat.presentation.SeshatApp
 import net.neoturbine.seshat.presentation.screens.AuthCheckingScreen
 import net.neoturbine.seshat.presentation.screens.AuthScreen
+import net.neoturbine.seshat.presentation.screens.OnboardingCrashDiagnosticsScreen
+import net.neoturbine.seshat.presentation.screens.OnboardingWelcomeScreen
 import net.neoturbine.seshat.presentation.settings.AccountManagementActions
 import net.neoturbine.seshat.ui.theme.SeshatTheme
 
@@ -67,18 +70,27 @@ class MainActivity : ComponentActivity() {
 
         val container = (application as SeshatApplication).container
         var displayPreferences by mutableStateOf<DisplayPreferences?>(null)
-        splashScreen.setKeepOnScreenCondition { displayPreferences == null }
+        var consentState by mutableStateOf<DiagnosticsConsentState?>(null)
+        splashScreen.setKeepOnScreenCondition { displayPreferences == null || consentState == null }
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                container.preferencesRepository.observeDisplayPreferences().collect { prefs ->
-                    displayPreferences = prefs
+                launch {
+                    container.preferencesRepository.observeDisplayPreferences().collect { prefs ->
+                        displayPreferences = prefs
+                    }
+                }
+                launch {
+                    container.diagnosticsConsentRepository.observeConsentState().collect { consent ->
+                        consentState = consent
+                    }
                 }
             }
         }
 
         setContent {
             val loadedPreferences = displayPreferences ?: return@setContent
+            val loadedConsent = consentState ?: return@setContent
 
             val systemDark = isSystemInDarkTheme()
             val useDarkTheme =
@@ -97,6 +109,7 @@ class MainActivity : ComponentActivity() {
                 SeshatAuthenticatedRoot(
                     activity = this@MainActivity,
                     container = container,
+                    initialConsentState = loadedConsent,
                     launchRequest = pendingLaunchRequest,
                     onConsumeLaunchRequest = ::consumeLaunchRequest,
                 )
@@ -172,14 +185,24 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private enum class OnboardingStep {
+    WELCOME,
+    CRASH_DIAGNOSTICS,
+    SIGN_IN,
+}
+
 @Composable
 internal fun SeshatAuthenticatedRoot(
     activity: Activity,
     container: SeshatContainer,
+    initialConsentState: DiagnosticsConsentState? = null,
     launchRequest: AppLaunchRequest? = null,
     onConsumeLaunchRequest: (Long) -> Unit = {},
 ) {
     val authCoordinator = container.authSessionCoordinator
+    val consentState by container.diagnosticsConsentRepository
+        .observeConsentState()
+        .collectAsStateWithLifecycle(initialValue = initialConsentState)
     var hasAttemptedAutoSignIn by rememberSaveable {
         mutableStateOf(container.authSessionRepository.currentAccount() != null)
     }
@@ -206,16 +229,30 @@ internal fun SeshatAuthenticatedRoot(
         }
     }
 
+    val loadedConsent = consentState
     when (val state = authState) {
         AuthRootState.Checking -> {
             AuthCheckingScreen()
         }
 
         AuthRootState.Unauthenticated -> {
-            SeshatUnauthenticatedRoot(activity, container)
+            if (loadedConsent == null) {
+                AuthCheckingScreen()
+            } else {
+                SeshatUnauthenticatedRoot(
+                    activity = activity,
+                    container = container,
+                    consentState = loadedConsent,
+                )
+            }
         }
 
         is AuthRootState.SignedIn -> {
+            if (loadedConsent != null && !loadedConsent.hasCompletedOnboarding) {
+                LaunchedEffect(state.account.uid) {
+                    container.diagnosticsConsentRepository.markOnboardingCompleted()
+                }
+            }
             SeshatSignedInRoot(
                 activity = activity,
                 container = container,
@@ -231,10 +268,78 @@ internal fun SeshatAuthenticatedRoot(
 private fun SeshatUnauthenticatedRoot(
     activity: Activity,
     container: SeshatContainer,
+    consentState: DiagnosticsConsentState,
 ) {
     val authCoordinator = container.authSessionCoordinator
     val coroutineScope = rememberCoroutineScope()
     val showAccountDeletedBanner by authCoordinator.accountDeletedConfirmation.collectAsStateWithLifecycle()
+    var step by rememberSaveable {
+        mutableStateOf(
+            if (consentState.hasCompletedOnboarding || showAccountDeletedBanner) {
+                OnboardingStep.SIGN_IN
+            } else {
+                OnboardingStep.WELCOME
+            },
+        )
+    }
+    var canNavigateBackFromSignIn by rememberSaveable { mutableStateOf(false) }
+    var isSavingDiagnosticsChoice by remember { mutableStateOf(false) }
+
+    when (step) {
+        OnboardingStep.WELCOME -> {
+            OnboardingWelcomeScreen(
+                onContinue = { step = OnboardingStep.CRASH_DIAGNOSTICS },
+            )
+        }
+
+        OnboardingStep.CRASH_DIAGNOSTICS -> {
+            OnboardingCrashDiagnosticsScreen(
+                initialOptIn = consentState.isEnabled,
+                isSaving = isSavingDiagnosticsChoice,
+                onContinue = { optIn ->
+                    if (!isSavingDiagnosticsChoice) {
+                        isSavingDiagnosticsChoice = true
+                        coroutineScope.launch {
+                            try {
+                                container.updateCrashDiagnosticsConsentUseCase(optIn)
+                                container.diagnosticsConsentRepository.markOnboardingCompleted()
+                                canNavigateBackFromSignIn = true
+                                step = OnboardingStep.SIGN_IN
+                            } finally {
+                                isSavingDiagnosticsChoice = false
+                            }
+                        }
+                    }
+                },
+                onBack = { step = OnboardingStep.WELCOME },
+            )
+        }
+
+        OnboardingStep.SIGN_IN -> {
+            SeshatSignInStep(
+                activity = activity,
+                container = container,
+                showAccountDeletedBanner = showAccountDeletedBanner,
+                onNavigateBack =
+                    if (canNavigateBackFromSignIn) {
+                        { step = OnboardingStep.CRASH_DIAGNOSTICS }
+                    } else {
+                        null
+                    },
+            )
+        }
+    }
+}
+
+@Composable
+private fun SeshatSignInStep(
+    activity: Activity,
+    container: SeshatContainer,
+    showAccountDeletedBanner: Boolean,
+    onNavigateBack: (() -> Unit)?,
+) {
+    val authCoordinator = container.authSessionCoordinator
+    val coroutineScope = rememberCoroutineScope()
     val statusMessage =
         if (showAccountDeletedBanner) {
             stringResource(R.string.auth_account_deleted_confirmation)
@@ -281,6 +386,7 @@ private fun SeshatUnauthenticatedRoot(
         },
         onDismissError = { signInError = null },
         onDismissStatus = authCoordinator::dismissAccountDeletedConfirmation,
+        onNavigateBack = onNavigateBack,
     )
 }
 

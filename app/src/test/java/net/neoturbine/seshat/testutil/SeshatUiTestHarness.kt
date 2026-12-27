@@ -2,13 +2,19 @@ package net.neoturbine.seshat.testutil
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import net.neoturbine.seshat.data.export.JsonJournalExportSerializer
+import net.neoturbine.seshat.domain.model.DiagnosticsConsentState
 import net.neoturbine.seshat.domain.model.DisplayPreferences
 import net.neoturbine.seshat.domain.model.RolloverDraft
 import net.neoturbine.seshat.domain.model.Task
@@ -19,6 +25,7 @@ import net.neoturbine.seshat.domain.usecase.BuildJournalExportUseCase
 import net.neoturbine.seshat.domain.usecase.BuildMonthFeedUseCase
 import net.neoturbine.seshat.domain.usecase.BuildRolloverQueueUseCase
 import net.neoturbine.seshat.domain.usecase.ExecuteMonthlyReflectionUseCase
+import net.neoturbine.seshat.domain.usecase.UpdateCrashDiagnosticsConsentUseCase
 import net.neoturbine.seshat.presentation.SeshatApp
 import net.neoturbine.seshat.presentation.archive.ArchiveMonthViewModel
 import net.neoturbine.seshat.presentation.archive.ArchiveViewModel
@@ -27,6 +34,8 @@ import net.neoturbine.seshat.presentation.journal.JournalViewModel
 import net.neoturbine.seshat.presentation.licenses.OpenSourceLicensesViewModel
 import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionViewModel
 import net.neoturbine.seshat.presentation.screens.AuthScreen
+import net.neoturbine.seshat.presentation.screens.OnboardingCrashDiagnosticsScreen
+import net.neoturbine.seshat.presentation.screens.OnboardingWelcomeScreen
 import net.neoturbine.seshat.presentation.settings.AccountManagementActions
 import net.neoturbine.seshat.presentation.settings.SettingsViewModel
 import net.neoturbine.seshat.ui.theme.SeshatTheme
@@ -45,6 +54,7 @@ class SeshatUiTestHarness(
     initialTheme: ThemePreference = ThemePreference.SYSTEM,
     initialDynamicColor: Boolean = false,
     initialSignedIn: Boolean = true,
+    initialConsentState: DiagnosticsConsentState = DiagnosticsConsentState(hasCompletedOnboarding = initialSignedIn),
     initialSavedStateHandle: SavedStateHandle = SavedStateHandle(),
     monotonicIncrementSeconds: Long = 60L,
     private val archivePageSize: Int = ArchiveViewModel.DEFAULT_PAGE_SIZE,
@@ -77,6 +87,13 @@ class SeshatUiTestHarness(
                 themePreference = initialTheme,
                 dynamicColor = initialDynamicColor,
             ),
+        )
+    val diagnosticsConsentRepository = FakeDiagnosticsConsentRepository(initialConsentState)
+    val crashDiagnosticsCollectionController = RecordingCrashDiagnosticsCollectionController()
+    val updateCrashDiagnosticsConsentUseCase =
+        UpdateCrashDiagnosticsConsentUseCase(
+            consentRepository = diagnosticsConsentRepository,
+            collectionController = crashDiagnosticsCollectionController,
         )
     val authSessionRepository =
         FakeAuthSessionRepository(if (initialSignedIn) defaultAccount else null)
@@ -171,6 +188,8 @@ class SeshatUiTestHarness(
                             clockProvider = clock,
                             serializer = JsonJournalExportSerializer(),
                         ),
+                    diagnosticsConsentRepository = diagnosticsConsentRepository,
+                    updateCrashDiagnosticsConsentUseCase = updateCrashDiagnosticsConsentUseCase,
                 )
             }
             initializer {
@@ -205,8 +224,10 @@ class SeshatUiTestHarness(
     @Composable
     fun AppContent(defaultDarkTheme: Boolean = false) {
         val prefs by displayPrefs.collectAsStateWithLifecycle()
+        val consent by diagnosticsConsentRepository.consentState.collectAsStateWithLifecycle()
         val account by signedInAccount.collectAsStateWithLifecycle()
         val authError by authErrorMessage.collectAsStateWithLifecycle()
+        val coroutineScope = rememberCoroutineScope()
         val isDarkTheme =
             when (prefs.themePreference) {
                 ThemePreference.SYSTEM -> defaultDarkTheme
@@ -218,15 +239,50 @@ class SeshatUiTestHarness(
             dynamicColor = prefs.dynamicColor,
         ) {
             if (account == null) {
-                AuthScreen(
-                    isLoading = false,
-                    errorMessage = authError,
-                    onContinueWithGoogle = {
-                        authErrorMessage.value = null
-                        signedInAccount.value = defaultAccount
-                    },
-                    onDismissError = { authErrorMessage.value = null },
-                )
+                var onboardingStep by rememberSaveable {
+                    mutableStateOf(if (consent.hasCompletedOnboarding) 2 else 0)
+                }
+                var canNavigateBackFromSignIn by rememberSaveable { mutableStateOf(false) }
+                when (onboardingStep) {
+                    0 -> {
+                        OnboardingWelcomeScreen(
+                            onContinue = { onboardingStep = 1 },
+                        )
+                    }
+
+                    1 -> {
+                        OnboardingCrashDiagnosticsScreen(
+                            initialOptIn = consent.isEnabled,
+                            onContinue = { optIn ->
+                                coroutineScope.launch {
+                                    updateCrashDiagnosticsConsentUseCase(optIn)
+                                    diagnosticsConsentRepository.markOnboardingCompleted()
+                                    canNavigateBackFromSignIn = true
+                                    onboardingStep = 2
+                                }
+                            },
+                            onBack = { onboardingStep = 0 },
+                        )
+                    }
+
+                    else -> {
+                        AuthScreen(
+                            isLoading = false,
+                            errorMessage = authError,
+                            onContinueWithGoogle = {
+                                authErrorMessage.value = null
+                                signedInAccount.value = defaultAccount
+                            },
+                            onDismissError = { authErrorMessage.value = null },
+                            onNavigateBack =
+                                if (canNavigateBackFromSignIn) {
+                                    { onboardingStep = 1 }
+                                } else {
+                                    null
+                                },
+                        )
+                    }
+                }
             } else {
                 SeshatApp(
                     viewModelFactory = viewModelFactory,

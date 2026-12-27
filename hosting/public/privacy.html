@@ -13,16 +13,16 @@
     <h1>Privacy Policy</h1>
     <p class="meta">
       Applies to: <strong>Seshat</strong> (Android app, package <code>net.neoturbine.seshat</code>)<br>
-      Developer: Joseph Booker &middot; Last updated: December 26, 2026
+      Developer: Joseph Booker &middot; Last updated: December 27, 2026
     </p>
 
     <div class="callout">
       <p>
         <strong>Summary:</strong> Seshat uses Google Sign-In and Google Cloud Firestore to
-        authenticate you and privately sync your journal across your devices, and Firebase
-        Crashlytics in release builds to diagnose crashes and non-fatal technical errors. We do not
-        run ads, usage analytics, or third-party trackers, and we never sell or share your personal
-        data.
+        authenticate you and privately sync your journal across your devices. Optional error and
+        crash diagnostics (via Firebase Crashlytics) are <strong>off by default</strong> and are
+        only collected if you explicitly opt in during setup or in Settings. We do not run ads,
+        usage analytics, or third-party trackers, and we never sell or share your personal data.
       </p>
     </div>
 
@@ -45,14 +45,19 @@
         <strong>Local Device Preferences:</strong> Your display preferences (theme choice and
         Material You dynamic color setting) are stored locally on your device using Android
         DataStore and may be included in encrypted Android Auto Backup if enabled on your device.
+        Your diagnostic reporting consent choice is stored locally in a separate file excluded from
+        Android Auto Backup and device-to-device transfers so consent stays specific to each device.
       </li>
       <li>
-        <strong>Crash and Error Diagnostics (Firebase Crashlytics):</strong> Release builds of
-        Seshat use Firebase Crashlytics to collect crash stack traces, device and Android OS
-        metadata, a Crashlytics installation identifier, and PII-free non-fatal diagnostic metadata
-        (such as redacted Firestore error codes, widget refresh failure types, and authentication
-        error types). Crashlytics reports never include your task text, journal entries, email
-        address, display name, or Firebase user ID.
+        <strong>Error and Crash Diagnostics (Optional, Opt-In):</strong> Diagnostic reporting is
+        <strong>off by default</strong>. If you are already signed in and have not made an explicit
+        choice, it remains off. Only if you explicitly opt in during initial setup or in
+        <strong>Settings &rarr; Privacy &amp; Diagnostics</strong>, Seshat uses Firebase Crashlytics
+        to collect technical crash and error details, device and Android OS metadata, an anonymous
+        installation identifier, and redacted technical error codes (such as sync, widget, or
+        sign-in error types). Diagnostic reports never include your journal entries, your name,
+        email address, or account ID. Turning diagnostics on or off clears any unsent local reports
+        on your device so nothing recorded prior to your consent is sent.
       </li>
     </ul>
 
@@ -61,7 +66,7 @@
       Seshat does <strong>not</strong> include advertising SDKs, usage analytics frameworks (such as
       Firebase Analytics), or third-party trackers. Seshat requests only network permissions
       (<code>INTERNET</code> and <code>ACCESS_NETWORK_STATE</code>) to sync your journal, send
-      crash diagnostics, and display an offline indicator.
+      diagnostic reports if you opt in, and display an offline indicator.
     </p>
 
     <h2>3. How We Use Information</h2>
@@ -69,24 +74,27 @@
       <li>Authenticate your Google account and keep you signed in across sessions.</li>
       <li>Store and sync your journal entries and archives across devices signed into your account.</li>
       <li>Keep your journal usable offline and reconcile edits when connectivity returns.</li>
-      <li>Diagnose crashes, stability issues, and non-fatal sync, auth, or widget errors.</li>
+      <li>If you opt in, diagnose crashes, stability issues, and technical sync, sign-in, or widget errors.</li>
     </ul>
     <p>
       For users in the European Economic Area, the United Kingdom, and Switzerland, our legal basis
       for processing account and journal data under the GDPR is performance of a contract
-      (Art. 6(1)(b))—to provide the cloud-sync service you request when you sign in—and our legal
-      basis for processing crash and error diagnostics is our legitimate interest in maintaining app
-      stability and reliability (Art. 6(1)(f)).
+      (Art. 6(1)(b))—to provide the cloud-sync service you request when you sign in. Our legal
+      basis for processing optional error and crash diagnostics is your explicit consent
+      (Art. 6(1)(a)), which is off by default and can be granted or withdrawn at any time in
+      <strong>Settings &rarr; Privacy &amp; Diagnostics</strong> without affecting your ability to
+      use Seshat.
     </p>
 
     <h2>4. Third-Party Service Providers</h2>
     <p>
-      Seshat relies solely on <strong>Google LLC (Firebase Authentication, Cloud Firestore, and
-      Firebase Crashlytics)</strong> as its cloud infrastructure provider to authenticate accounts,
-      store your journal data, and diagnose crashes. We do not sell your data or share it with
-      advertisers, data brokers, or any other third parties. Your account, journal, and diagnostic
-      data may be processed and stored internationally on Google Cloud and Firebase infrastructure,
-      subject to Google's data-protection safeguards. You can review Google's Privacy Policy at
+      Seshat relies solely on <strong>Google LLC (Firebase Authentication, Cloud Firestore, and, if
+      you opt in to error and crash diagnostics, Firebase Crashlytics)</strong> as its cloud
+      infrastructure provider to authenticate accounts, store your journal data, and diagnose
+      technical errors. We do not sell your data or share it with advertisers, data brokers, or any
+      other third parties. Your account, journal, and—if opted in—diagnostic data may be processed
+      and stored internationally on Google Cloud and Firebase infrastructure, subject to Google's
+      data-protection safeguards. You can review Google's Privacy Policy at
       <a href="https://policies.google.com/privacy" rel="noopener noreferrer">https://policies.google.com/privacy</a>.
     </p>
 
@@ -100,11 +108,16 @@
     <h2 id="data-deletion">6. Data Retention and Deletion</h2>
     <p>
       Your journal data is retained in Cloud Firestore while your account remains active so it
-      stays available across your devices. Crash and non-fatal diagnostic reports sent to Firebase
-      Crashlytics are not tied to your Firebase user ID or email address and are automatically
-      retained by Firebase for up to 90 days before expiring.
+      stays available across your devices. If you opt in to error and crash diagnostics, reports sent
+      to Firebase Crashlytics are not tied to your account ID, name, or email address and are
+      automatically retained by Firebase for up to 90 days before expiring.
     </p>
     <ul>
+      <li>
+        <strong>Turn off error and crash diagnostics:</strong> You can turn off diagnostic reporting
+        at any time in <strong>Settings &rarr; Privacy &amp; Diagnostics</strong>. Turning it off
+        immediately stops future collection and deletes any unsent reports stored on your device.
+      </li>
       <li>
         <strong>Delete individual entries:</strong> You can delete tasks directly inside the Seshat
         app at any time.
@@ -143,6 +156,10 @@
       privacy laws—you have the right to access, correct, export, and delete your personal data.
     </p>
     <ul>
+      <li>
+        <strong>Withdraw consent for diagnostics:</strong> Turn off optional error and crash
+        diagnostics anytime in <strong>Settings &rarr; Privacy &amp; Diagnostics</strong>.
+      </li>
       <li>
         <strong>Export your data:</strong> Download a JSON copy of your cloud journal data anytime
         inside the Seshat app (<strong>Settings &rarr; Export journal data</strong>) or on the web

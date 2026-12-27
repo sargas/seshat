@@ -9,6 +9,8 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
+import net.neoturbine.seshat.domain.model.CrashDiagnosticsDecision
+import net.neoturbine.seshat.domain.model.DiagnosticsConsentState
 import net.neoturbine.seshat.domain.model.DisplayPreferences
 import net.neoturbine.seshat.domain.model.OpenSourceLibrary
 import net.neoturbine.seshat.domain.model.OpenSourceLicense
@@ -18,6 +20,8 @@ import net.neoturbine.seshat.domain.model.ThemePreference
 import net.neoturbine.seshat.domain.model.UserAccount
 import net.neoturbine.seshat.domain.port.AuthSessionRepository
 import net.neoturbine.seshat.domain.port.ConnectivityRepository
+import net.neoturbine.seshat.domain.port.CrashDiagnosticsCollectionController
+import net.neoturbine.seshat.domain.port.DiagnosticsConsentRepository
 import net.neoturbine.seshat.domain.port.JournalPreferencesRepository
 import net.neoturbine.seshat.domain.port.OpenSourceLicensesRepository
 import org.junit.rules.TestWatcher
@@ -77,6 +81,45 @@ class FakeJournalPreferencesRepository(
     override suspend fun setDynamicColor(enabled: Boolean) {
         if (failWrites) throw IOException("Simulated preference write error")
         displayPreferences.value = displayPreferences.value.copy(dynamicColor = enabled)
+    }
+}
+
+class FakeDiagnosticsConsentRepository(
+    initialState: DiagnosticsConsentState = DiagnosticsConsentState(),
+    private val customFlow: Flow<DiagnosticsConsentState>? = null,
+) : DiagnosticsConsentRepository {
+    val consentState = MutableStateFlow(initialState)
+    var failWrites: Boolean = false
+
+    override fun observeConsentState(): Flow<DiagnosticsConsentState> = customFlow ?: consentState
+
+    override suspend fun setCrashDiagnosticsOptIn(enabled: Boolean) {
+        if (failWrites) throw IOException("Simulated diagnostics consent write error")
+        val decision =
+            if (enabled) {
+                CrashDiagnosticsDecision.OPTED_IN
+            } else {
+                CrashDiagnosticsDecision.OPTED_OUT
+            }
+        consentState.value = consentState.value.copy(decision = decision)
+    }
+
+    override suspend fun markOnboardingCompleted() {
+        if (failWrites) throw IOException("Simulated onboarding write error")
+        consentState.value = consentState.value.copy(hasCompletedOnboarding = true)
+    }
+}
+
+class RecordingCrashDiagnosticsCollectionController : CrashDiagnosticsCollectionController {
+    val persistedApplies = mutableListOf<Boolean>()
+    val userChanges = mutableListOf<Boolean>()
+
+    override fun applyPersistedConsent(enabled: Boolean) {
+        persistedApplies += enabled
+    }
+
+    override fun onUserConsentChanged(enabled: Boolean) {
+        userChanges += enabled
     }
 }
 

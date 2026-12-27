@@ -87,7 +87,6 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            manifestPlaceholders["crashlyticsCollectionEnabled"] = true
             configure<CrashlyticsExtension> {
                 mappingFileUploadEnabled = !providers.gradleProperty("skipCrashlyticsMappingUpload").isPresent
             }
@@ -96,7 +95,6 @@ android {
             signingConfig = signingConfigs.getByName("release")
         }
         debug {
-            manifestPlaceholders["crashlyticsCollectionEnabled"] = false
             configure<CrashlyticsExtension> {
                 mappingFileUploadEnabled = false
             }

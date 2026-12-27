@@ -206,10 +206,37 @@ class SeshatScreenshotFlowRobolectricTest {
         }
 
         // =====================================================================
-        // Journey 1: Google Sign-In & Cloud Sync Gate (Oct 12, 2026)
+        // Journey 1: Pre-Login Onboarding & Google Sign-In (Oct 12, 2026)
         // =====================================================================
-        val sectionAuth = "1. Google Sign-In & Sync Gate"
+        val sectionAuth = "1. Onboarding & Google Sign-In"
 
+        composeTestRule.onNodeWithTag("onboarding_welcome_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("onboarding_welcome_continue_button").performScrollTo().assertIsDisplayed()
+        snap(
+            section = sectionAuth,
+            stepKey = "onboarding_welcome",
+            title = "Onboarding — Gentle Introduction to Seshat",
+            description =
+                "Calm editorial introduction explaining always-today capture, mindful monthly rollover, " +
+                    "and private offline-first sync before sign-in.",
+        )
+
+        composeTestRule.onNodeWithTag("onboarding_welcome_continue_button").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("onboarding_diagnostics_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("onboarding_diagnostics_toggle_row").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("onboarding_diagnostics_continue_button").performScrollTo().assertIsDisplayed()
+        snap(
+            section = sectionAuth,
+            stepKey = "onboarding_diagnostics",
+            title = "Onboarding — Optional Error & Crash Diagnostics",
+            description =
+                "Explicit opt-in screen (default off) explaining what technical details are shared if enabled " +
+                    "and what personal journal data is never collected.",
+        )
+
+        composeTestRule.onNodeWithTag("onboarding_diagnostics_continue_button").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("auth_screen").assertIsDisplayed()
         composeTestRule.onNodeWithTag("auth_google_sign_in_button").performScrollTo().assertIsDisplayed()
         composeTestRule.onNodeWithTag("auth_privacy_policy_button").performScrollTo().assertIsDisplayed()
@@ -219,7 +246,7 @@ class SeshatScreenshotFlowRobolectricTest {
             stepKey = "auth_welcome",
             title = "Welcome — Google Sign-In for Cloud Sync",
             description =
-                "Editorial stationery welcome gate explaining private cross-device sync via one-tap Google Sign-In.",
+                "Editorial stationery sign-in screen gating private cross-device sync behind one-tap Google Sign-In.",
         )
 
         // Show retryable inline error banner when sign-in fails or is unreachable
@@ -1029,9 +1056,21 @@ class SeshatScreenshotFlowRobolectricTest {
                     "account deletion with a calm connectivity note.",
         )
 
-        // Restore online status, capture About section, then Delete Account and Sign Out confirmation dialogs
+        // Restore online status, capture Privacy & Diagnostics section, then About section
         harness.isOffline.value = false
         composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_list").performScrollToKey("section_privacy")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_privacy_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_crash_diagnostics_row").assertIsDisplayed()
+        snap(
+            section = sectionSettings,
+            stepKey = "settings_privacy_diagnostics",
+            title = "Settings — Privacy & Diagnostics",
+            description =
+                "Per-device opt-in toggle for optional error and crash diagnostics, off by default and changeable anytime.",
+        )
+
         composeTestRule.onNodeWithTag("settings_list").performScrollToKey("section_about")
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("settings_about_card").assertIsDisplayed()

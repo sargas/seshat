@@ -21,13 +21,133 @@ class CrashlyticsDiagnosticReporterTest {
         val attributes: Map<String, String>,
     )
 
+    private class FakeCrashlyticsBackend : CrashlyticsBackend {
+        val operations = mutableListOf<String>()
+        val events = mutableListOf<RecordedEvent>()
+
+        override fun setCollectionEnabled(enabled: Boolean) {
+            operations += "setCollectionEnabled($enabled)"
+        }
+
+        override fun deleteUnsentReports() {
+            operations += "deleteUnsentReports()"
+        }
+
+        override fun record(
+            logMessage: String,
+            error: Throwable,
+            attributes: Map<String, String>,
+        ) {
+            events += RecordedEvent(logMessage, error, attributes)
+        }
+    }
+
+    @Test
+    fun `recordNonFatal no-ops until collection is enabled`() {
+        val backend = FakeCrashlyticsBackend()
+        val reporter = CrashlyticsDiagnosticReporter(backend = backend, allowCollection = true)
+
+        reporter.recordNonFatal(
+            category = "firestore",
+            message = "Dropped while opted out",
+            error = IllegalStateException("Should not be recorded"),
+            attributes = emptyMap(),
+        )
+        assertTrue(backend.events.isEmpty())
+
+        reporter.onUserConsentChanged(true)
+        reporter.recordNonFatal(
+            category = "firestore",
+            message = "Recorded after opt-in",
+            error = IllegalStateException("Recorded"),
+            attributes = emptyMap(),
+        )
+        assertEquals(1, backend.events.size)
+
+        reporter.onUserConsentChanged(false)
+        reporter.recordNonFatal(
+            category = "firestore",
+            message = "Dropped after opt-out",
+            error = IllegalStateException("Dropped"),
+            attributes = emptyMap(),
+        )
+        assertEquals(1, backend.events.size)
+    }
+
+    @Test
+    fun `opt-in clears pre-consent reports while startup restore keeps opted-in reports`() {
+        val backend = FakeCrashlyticsBackend()
+        val reporter = CrashlyticsDiagnosticReporter(backend = backend, allowCollection = true)
+
+        // Startup restore when opted out disables collection and deletes any unsent reports
+        reporter.applyPersistedConsent(false)
+        assertEquals(
+            listOf("setCollectionEnabled(false)", "deleteUnsentReports()"),
+            backend.operations,
+        )
+
+        // Explicit user opt-in purges pre-consent local reports BEFORE enabling collection
+        backend.operations.clear()
+        reporter.onUserConsentChanged(true)
+        assertEquals(
+            listOf("deleteUnsentReports()", "setCollectionEnabled(true)"),
+            backend.operations,
+        )
+
+        // Repeated opt-in while already enabled does not wipe opted-in reports
+        backend.operations.clear()
+        reporter.onUserConsentChanged(true)
+        assertEquals(listOf("setCollectionEnabled(true)"), backend.operations)
+
+        // Explicit user opt-out disables collection and deletes unsent reports
+        backend.operations.clear()
+        reporter.onUserConsentChanged(false)
+        assertEquals(
+            listOf("setCollectionEnabled(false)", "deleteUnsentReports()"),
+            backend.operations,
+        )
+
+        // Startup restore for an already-opted-in user enables collection without deleting prior reports
+        backend.operations.clear()
+        reporter.applyPersistedConsent(true)
+        assertEquals(listOf("setCollectionEnabled(true)"), backend.operations)
+    }
+
+    @Test
+    fun `disallowed build keeps collection disabled and drops reports even when user opts in`() {
+        val backend = FakeCrashlyticsBackend()
+        val reporter = CrashlyticsDiagnosticReporter(backend = backend, allowCollection = false)
+
+        reporter.applyPersistedConsent(true)
+        reporter.onUserConsentChanged(true)
+        reporter.recordNonFatal(
+            category = "auth",
+            message = "Should remain suppressed in debug builds",
+            error = IllegalStateException("Debug error"),
+            attributes = emptyMap(),
+        )
+
+        assertEquals(
+            listOf(
+                "setCollectionEnabled(false)",
+                "deleteUnsentReports()",
+                "setCollectionEnabled(false)",
+                "deleteUnsentReports()",
+            ),
+            backend.operations,
+        )
+        assertTrue(backend.events.isEmpty())
+    }
+
     @Test
     fun `recordNonFatal skips ordinary coroutine cancellation but records timeout cancellation`() {
-        val events = mutableListOf<RecordedEvent>()
+        val backend = FakeCrashlyticsBackend()
         val reporter =
-            CrashlyticsDiagnosticReporter { logMessage, error, attributes ->
-                events += RecordedEvent(logMessage, error, attributes)
-            }
+            CrashlyticsDiagnosticReporter(
+                backend = backend,
+                allowCollection = true,
+                initiallyEnabled = true,
+            )
 
         reporter.recordNonFatal(
             category = "widget_refresh",
@@ -35,7 +155,7 @@ class CrashlyticsDiagnosticReporterTest {
             error = CancellationException("scope cancelled"),
             attributes = emptyMap(),
         )
-        assertTrue("Expected ordinary CancellationException to be ignored", events.isEmpty())
+        assertTrue("Expected ordinary CancellationException to be ignored", backend.events.isEmpty())
 
         val timeoutError = createTimeoutCancellationException()
         reporter.recordNonFatal(
@@ -44,19 +164,21 @@ class CrashlyticsDiagnosticReporterTest {
             error = timeoutError,
             attributes = mapOf("is_timeout" to "true"),
         )
-        assertEquals(1, events.size)
-        assertSame(timeoutError, events.single().error)
-        assertEquals("widget_refresh", events.single().attributes["diagnostic_category"])
-        assertEquals("true", events.single().attributes["is_timeout"])
+        assertEquals(1, backend.events.size)
+        assertSame(timeoutError, backend.events.single().error)
+        assertEquals("widget_refresh", backend.events.single().attributes["diagnostic_category"])
+        assertEquals("true", backend.events.single().attributes["is_timeout"])
     }
 
     @Test
     fun `recordNonFatal redacts user uids and emails across message attributes and throwable chain`() {
-        val events = mutableListOf<RecordedEvent>()
+        val backend = FakeCrashlyticsBackend()
         val reporter =
-            CrashlyticsDiagnosticReporter { logMessage, error, attributes ->
-                events += RecordedEvent(logMessage, error, attributes)
-            }
+            CrashlyticsDiagnosticReporter(
+                backend = backend,
+                allowCollection = true,
+                initiallyEnabled = true,
+            )
 
         val rootCause =
             IllegalStateException("Denied for example@example.com on users/alice_uid_123/tasks/task-1")
@@ -76,8 +198,8 @@ class CrashlyticsDiagnosticReporterTest {
                 ),
         )
 
-        assertEquals(1, events.size)
-        val recorded = events.single()
+        assertEquals(1, backend.events.size)
+        val recorded = backend.events.single()
         assertFalse(recorded.logMessage.contains("alice_uid_123"))
         assertFalse(recorded.logMessage.contains("example@example.com"))
         assertTrue(recorded.logMessage.contains("users/<redacted>/tasks/task-1"))
@@ -101,11 +223,13 @@ class CrashlyticsDiagnosticReporterTest {
 
     @Test
     fun `recordNonFatal preserves original throwable when no PII is present`() {
-        val events = mutableListOf<RecordedEvent>()
+        val backend = FakeCrashlyticsBackend()
         val reporter =
-            CrashlyticsDiagnosticReporter { logMessage, error, attributes ->
-                events += RecordedEvent(logMessage, error, attributes)
-            }
+            CrashlyticsDiagnosticReporter(
+                backend = backend,
+                allowCollection = true,
+                initiallyEnabled = true,
+            )
 
         val cleanError = IllegalStateException("Corrupt local cache")
         reporter.recordNonFatal(
@@ -115,22 +239,25 @@ class CrashlyticsDiagnosticReporterTest {
             attributes = emptyMap(),
         )
 
-        assertEquals(1, events.size)
-        assertSame(cleanError, events.single().error)
-        assertEquals("[firestore] Cache error", events.single().logMessage)
+        assertEquals(1, backend.events.size)
+        assertSame(cleanError, backend.events.single().error)
+        assertEquals("[firestore] Cache error", backend.events.single().logMessage)
     }
 
     @Test
     fun `context backed reporter safely no ops when firebase app is uninitialized`() {
         val context = mock(Context::class.java).also { `when`(it.applicationContext).thenReturn(it) }
-        val reporter = CrashlyticsDiagnosticReporter(context)
+        val reporter = CrashlyticsDiagnosticReporter(context, allowCollection = true)
 
+        reporter.applyPersistedConsent(false)
+        reporter.onUserConsentChanged(true)
         reporter.recordNonFatal(
             category = "widget_refresh",
             message = "Safe fallback when FirebaseApp is absent",
             error = IllegalStateException("Simulated error"),
             attributes = mapOf("is_timeout" to "false"),
         )
+        reporter.onUserConsentChanged(false)
     }
 
     private fun createTimeoutCancellationException(): TimeoutCancellationException {

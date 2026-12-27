@@ -8,7 +8,11 @@ import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import net.neoturbine.seshat.domain.model.CrashDiagnosticsDecision
+import net.neoturbine.seshat.domain.model.DiagnosticsConsentState
 import net.neoturbine.seshat.domain.model.ReflectionStatus
 import net.neoturbine.seshat.domain.model.UserAccount
 import net.neoturbine.seshat.domain.port.ReflectionStatusObserver
@@ -16,11 +20,13 @@ import net.neoturbine.seshat.domain.port.TaskRepository
 import net.neoturbine.seshat.presentation.licenses.OpenSourceLicensesViewModel
 import net.neoturbine.seshat.testutil.FakeAuthSessionRepository
 import net.neoturbine.seshat.testutil.FakeConnectivityRepository
+import net.neoturbine.seshat.testutil.FakeDiagnosticsConsentRepository
 import net.neoturbine.seshat.testutil.FakeOpenSourceLicensesRepository
 import net.neoturbine.seshat.testutil.FakeQuickCaptureDraftRepository
 import net.neoturbine.seshat.testutil.FakeRolloverDraftRepository
 import net.neoturbine.seshat.testutil.FakeTaskRepository
 import net.neoturbine.seshat.testutil.MainDispatcherRule
+import net.neoturbine.seshat.testutil.RecordingCrashDiagnosticsCollectionController
 import net.neoturbine.seshat.widget.ReflectionWidgetSurface
 import net.neoturbine.seshat.widget.ReflectionWidgetWorkScheduler
 import org.junit.Assert.assertEquals
@@ -215,4 +221,42 @@ class SeshatContainerTest {
                     .isNotEmpty(),
         )
     }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `syncCrashDiagnosticsConsentOnStartup applies persisted consent state to collection controller`() =
+        runTest(mainDispatcherRule.testDispatcher) {
+            val optedOutController = RecordingCrashDiagnosticsCollectionController()
+            val optedOutContainer =
+                SeshatContainer(
+                    context = mockContext(),
+                    overrides =
+                        SeshatContainerOverrides(
+                            ioDispatcher = mainDispatcherRule.testDispatcher,
+                            diagnosticsConsentRepository = FakeDiagnosticsConsentRepository(DiagnosticsConsentState()),
+                            crashDiagnosticsCollectionController = optedOutController,
+                        ),
+                )
+            optedOutContainer.syncCrashDiagnosticsConsentOnStartup()
+            advanceUntilIdle()
+            assertEquals(listOf(false), optedOutController.persistedApplies)
+
+            val optedInController = RecordingCrashDiagnosticsCollectionController()
+            val optedInContainer =
+                SeshatContainer(
+                    context = mockContext(),
+                    overrides =
+                        SeshatContainerOverrides(
+                            ioDispatcher = mainDispatcherRule.testDispatcher,
+                            diagnosticsConsentRepository =
+                                FakeDiagnosticsConsentRepository(
+                                    DiagnosticsConsentState(decision = CrashDiagnosticsDecision.OPTED_IN),
+                                ),
+                            crashDiagnosticsCollectionController = optedInController,
+                        ),
+                )
+            optedInContainer.syncCrashDiagnosticsConsentOnStartup()
+            advanceUntilIdle()
+            assertEquals(listOf(true), optedInController.persistedApplies)
+        }
 }

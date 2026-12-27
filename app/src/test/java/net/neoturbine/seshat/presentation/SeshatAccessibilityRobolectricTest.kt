@@ -63,6 +63,8 @@ import net.neoturbine.seshat.presentation.screens.AuthScreen
 import net.neoturbine.seshat.presentation.screens.DailyReflectionScreen
 import net.neoturbine.seshat.presentation.screens.FeedScreen
 import net.neoturbine.seshat.presentation.screens.MonthlyReflectionScreen
+import net.neoturbine.seshat.presentation.screens.OnboardingCrashDiagnosticsScreen
+import net.neoturbine.seshat.presentation.screens.OnboardingWelcomeScreen
 import net.neoturbine.seshat.presentation.screens.SettingsScreen
 import net.neoturbine.seshat.presentation.settings.SettingsUiState
 import net.neoturbine.seshat.testutil.SeshatUiTestHarness
@@ -396,6 +398,23 @@ class SeshatAccessibilityRobolectricTest {
             .onNodeWithTag("settings_dynamic_color_row")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.On))
 
+        composeTestRule.onNodeWithTag("settings_list").performScrollToKey("section_privacy")
+        composeTestRule.waitForIdle()
+        composeTestRule
+            .onNodeWithText("PRIVACY & DIAGNOSTICS")
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        composeTestRule
+            .onNodeWithTag("settings_crash_diagnostics_row")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.Off))
+            .assertTouchTargetAtLeast48dp()
+        composeTestRule.onNodeWithTag("settings_crash_diagnostics_switch").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("settings_crash_diagnostics_row").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule
+            .onNodeWithTag("settings_crash_diagnostics_row")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.On))
+
         composeTestRule.onRoot().tryPerformAccessibilityChecks()
     }
 
@@ -541,6 +560,72 @@ class SeshatAccessibilityRobolectricTest {
     // =========================================================================
     // 2. Large-Text (fontScale = 2.0f) & Narrow Display (w360dp + 2.0f) Tests
     // =========================================================================
+
+    @Test
+    @Config(qualifiers = "w360dp-h780dp-xxhdpi", fontScale = 2.0f)
+    fun `onboarding welcome screen scrolls cleanly and passes accessibility checks at narrow 2x font scale`() {
+        composeTestRule.enableAccessibilityChecks()
+        composeTestRule.setContent {
+            SeshatTheme {
+                OnboardingWelcomeScreen(onContinue = {})
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule
+            .onNodeWithTag("onboarding_welcome_title")
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        composeTestRule
+            .onNodeWithTag("onboarding_welcome_continue_button")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertTouchTargetAtLeast48dp()
+        composeTestRule.onRoot().tryPerformAccessibilityChecks()
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h780dp-xxhdpi", fontScale = 2.0f)
+    fun `onboarding diagnostics screen exposes switch semantics and passes accessibility at narrow 2x scale`() {
+        composeTestRule.enableAccessibilityChecks()
+        composeTestRule.setContent {
+            SeshatTheme {
+                OnboardingCrashDiagnosticsScreen(
+                    initialOptIn = false,
+                    onContinue = {},
+                    onBack = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule
+            .onNodeWithTag("onboarding_diagnostics_title")
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
+        composeTestRule
+            .onNodeWithTag("onboarding_diagnostics_toggle_row")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.Off))
+            .assertTouchTargetAtLeast48dp()
+        composeTestRule.onNodeWithTag("onboarding_diagnostics_switch").assertDoesNotExist()
+        composeTestRule
+            .onNodeWithTag("onboarding_diagnostics_privacy_button")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertTouchTargetAtLeast48dp()
+        composeTestRule
+            .onNodeWithTag("onboarding_diagnostics_continue_button")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertTouchTargetAtLeast48dp()
+        composeTestRule
+            .onNodeWithTag("onboarding_diagnostics_back_button")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertTouchTargetAtLeast48dp()
+        composeTestRule.onRoot().tryPerformAccessibilityChecks()
+    }
 
     @Test
     @Config(qualifiers = "w360dp-h780dp-xxhdpi", fontScale = 2.0f)
@@ -691,6 +776,13 @@ class SeshatAccessibilityRobolectricTest {
             .assertTouchTargetAtLeast48dp()
         composeTestRule.onNodeWithTag("settings_delete_account_cancel_button").performClick()
         composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("settings_list").performScrollToKey("section_privacy")
+        composeTestRule.waitForIdle()
+        composeTestRule
+            .onNodeWithTag("settings_crash_diagnostics_row")
+            .assertIsDisplayed()
+            .assertTouchTargetAtLeast48dp()
 
         composeTestRule.onNodeWithTag("settings_list").performScrollToKey("section_about")
         composeTestRule.waitForIdle()

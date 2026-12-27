@@ -3,6 +3,7 @@ package net.neoturbine.seshat
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -12,6 +13,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
@@ -26,6 +28,8 @@ import net.neoturbine.seshat.app.SeshatContainerOverrides
 import net.neoturbine.seshat.app.SignInOutcome
 import net.neoturbine.seshat.domain.model.AppLaunchRequest
 import net.neoturbine.seshat.domain.model.AppLaunchTarget
+import net.neoturbine.seshat.domain.model.CrashDiagnosticsDecision
+import net.neoturbine.seshat.domain.model.DiagnosticsConsentState
 import net.neoturbine.seshat.domain.model.DisplayPreferences
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.ThemePreference
@@ -34,15 +38,19 @@ import net.neoturbine.seshat.domain.port.TaskRepository
 import net.neoturbine.seshat.testutil.FakeAuthSessionRepository
 import net.neoturbine.seshat.testutil.FakeClockProvider
 import net.neoturbine.seshat.testutil.FakeConnectivityRepository
+import net.neoturbine.seshat.testutil.FakeDiagnosticsConsentRepository
 import net.neoturbine.seshat.testutil.FakeJournalPreferencesRepository
 import net.neoturbine.seshat.testutil.FakeQuickCaptureDraftRepository
 import net.neoturbine.seshat.testutil.FakeRolloverDraftRepository
 import net.neoturbine.seshat.testutil.FakeTaskRepository
+import net.neoturbine.seshat.testutil.RecordingCrashDiagnosticsCollectionController
 import net.neoturbine.seshat.testutil.testTask
 import net.neoturbine.seshat.ui.theme.SeshatTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -96,12 +104,16 @@ class MainActivityRobolectricTest {
                 },
             )
 
+        val consentRepo = FakeDiagnosticsConsentRepository()
+        val collectionController = RecordingCrashDiagnosticsCollectionController()
         val container =
             createTestContainer(
                 app = app,
                 authController = authController,
                 prefsFlow = prefsFlow,
                 authFlow = authFlow,
+                consentRepo = consentRepo,
+                collectionController = collectionController,
                 onObserveAuth = { authObserveCount++ },
                 onClearPersistence = {
                     if (blockNextCleanup) {
@@ -128,22 +140,46 @@ class MainActivityRobolectricTest {
             composeTestRule.onNodeWithTag("auth_checking_screen").assertIsDisplayed()
             assertEquals(1, autoSignInCalls)
 
-            // Complete auto sign-in with no account -> transitions to AuthScreen
+            // Complete auto sign-in with no account -> transitions to Step 1 (Welcome) -> Step 2 (Diagnostics) -> Step 3 (Sign In)
             autoSignInGate.complete(false)
             composeTestRule.mainClock.autoAdvance = true
             composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("onboarding_welcome_screen").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("onboarding_welcome_continue_button").performScrollTo().performClick()
+            composeTestRule.waitForIdle()
+
+            // Step 2: toggle opt-in on, advance to Step 3, go Back to verify state preserved, then opt out
+            composeTestRule.onNodeWithTag("onboarding_diagnostics_screen").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("onboarding_diagnostics_toggle_row").performScrollTo().performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("onboarding_diagnostics_continue_button").performScrollTo().performClick()
+            composeTestRule.waitForIdle()
+            assertEquals(CrashDiagnosticsDecision.OPTED_IN, consentRepo.consentState.value.decision)
+            assertTrue(consentRepo.consentState.value.hasCompletedOnboarding)
+            assertEquals(listOf(true), collectionController.userChanges)
+
+            composeTestRule.onNodeWithTag("auth_screen").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("auth_back_button").performScrollTo().performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("onboarding_diagnostics_screen").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("onboarding_diagnostics_toggle_row").performScrollTo().performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("onboarding_diagnostics_continue_button").performScrollTo().performClick()
+            composeTestRule.waitForIdle()
+            assertEquals(CrashDiagnosticsDecision.OPTED_OUT, consentRepo.consentState.value.decision)
+            assertEquals(listOf(true, false), collectionController.userChanges)
             composeTestRule.onNodeWithTag("auth_screen").assertIsDisplayed()
 
             // 2. Interactive sign-in error surfaces banner and dismisses cleanly
-            composeTestRule.onNodeWithTag("auth_google_sign_in_button").performClick()
+            composeTestRule.onNodeWithTag("auth_google_sign_in_button").performScrollTo().performClick()
             composeTestRule.waitForIdle()
-            composeTestRule.onNodeWithTag("auth_error_banner").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("auth_error_banner").performScrollTo().assertIsDisplayed()
             composeTestRule.onNodeWithText("Dismiss").performClick()
             composeTestRule.waitForIdle()
             composeTestRule.onNodeWithTag("auth_error_banner").assertDoesNotExist()
 
             // 3. Interactive sign-in success mounts SeshatApp scoped to Alice
-            composeTestRule.onNodeWithTag("auth_google_sign_in_button").performClick()
+            composeTestRule.onNodeWithTag("auth_google_sign_in_button").performScrollTo().performClick()
             composeTestRule.waitForIdle()
             composeTestRule.onNodeWithTag("feed_screen").assertIsDisplayed()
             assertEquals("alice_uid_123", container.activeSessionUserId)
@@ -346,6 +382,7 @@ class MainActivityRobolectricTest {
                 authController = authController,
                 prefsFlow = flowOf(DisplayPreferences(themePreference = ThemePreference.LIGHT, dynamicColor = false)),
                 authFlow = authFlow,
+                consentRepo = FakeDiagnosticsConsentRepository(DiagnosticsConsentState(hasCompletedOnboarding = true)),
             )
 
         composeTestRule.setContent {
@@ -361,11 +398,65 @@ class MainActivityRobolectricTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("auth_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("auth_back_button").assertDoesNotExist()
         assertEquals(listOf(1L), handledIds)
 
         composeTestRule.onNodeWithTag("auth_google_sign_in_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("feed_screen").assertIsDisplayed()
+    }
+
+    @Test
+    fun `already signed-in user without explicit choice stays opted out and skips onboarding on later sign-out`() {
+        val app = ApplicationProvider.getApplicationContext<SeshatApplication>()
+        val alice = UserAccount(uid = "alice_uid_123", displayName = "Example User", email = "example@example.com")
+        val authFlow = MutableStateFlow<UserAccount?>(alice)
+        val consentRepo = FakeDiagnosticsConsentRepository(DiagnosticsConsentState())
+        val container =
+            createTestContainer(
+                app = app,
+                authController = fakeAuthController(),
+                prefsFlow = flowOf(DisplayPreferences(themePreference = ThemePreference.LIGHT)),
+                authFlow = authFlow,
+                consentRepo = consentRepo,
+            )
+
+        composeTestRule.setContent {
+            SeshatTheme(darkTheme = false, dynamicColor = false) {
+                SeshatAuthenticatedRoot(
+                    activity = composeTestRule.activity,
+                    container = container,
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("feed_screen").assertIsDisplayed()
+        assertEquals(CrashDiagnosticsDecision.UNDECIDED, consentRepo.consentState.value.decision)
+        assertFalse(consentRepo.consentState.value.isEnabled)
+        assertTrue(consentRepo.consentState.value.hasCompletedOnboarding)
+
+        // Later sign-out lands directly on AuthScreen instead of replaying Welcome/Diagnostics
+        composeTestRule.runOnUiThread {
+            authFlow.value = null
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("auth_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("onboarding_welcome_screen").assertDoesNotExist()
+        assertFalse(consentRepo.consentState.value.isEnabled)
+    }
+
+    @Test
+    fun `manifest defaults firebase_crashlytics_collection_enabled metadata to false`() {
+        val app = ApplicationProvider.getApplicationContext<SeshatApplication>()
+        val appInfo =
+            app.packageManager.getApplicationInfo(
+                app.packageName,
+                PackageManager.ApplicationInfoFlags.of(PackageManager.GET_META_DATA.toLong()),
+            )
+        val metaData = requireNotNull(appInfo.metaData)
+        assertTrue(metaData.containsKey("firebase_crashlytics_collection_enabled"))
+        assertFalse(metaData.getBoolean("firebase_crashlytics_collection_enabled", true))
     }
 
     @Test
@@ -432,6 +523,9 @@ class MainActivityRobolectricTest {
         authController: GoogleCredentialAuthController,
         prefsFlow: Flow<DisplayPreferences>,
         authFlow: MutableStateFlow<UserAccount?>,
+        consentRepo: FakeDiagnosticsConsentRepository = FakeDiagnosticsConsentRepository(),
+        collectionController: RecordingCrashDiagnosticsCollectionController =
+            RecordingCrashDiagnosticsCollectionController(),
         clockProvider: FakeClockProvider = FakeClockProvider(today = LocalDate.of(2026, 11, 15)),
         initialTasks: List<Task> = emptyList(),
         onObserveAuth: () -> Unit = {},
@@ -442,8 +536,10 @@ class MainActivityRobolectricTest {
             overrides =
                 SeshatContainerOverrides(
                     clockProvider = clockProvider,
+                    crashDiagnosticsCollectionController = collectionController,
                     authController = authController,
                     preferencesRepository = FakeJournalPreferencesRepository(customFlow = prefsFlow),
+                    diagnosticsConsentRepository = consentRepo,
                     authSessionRepository =
                         FakeAuthSessionRepository(
                             accountFlow = authFlow,

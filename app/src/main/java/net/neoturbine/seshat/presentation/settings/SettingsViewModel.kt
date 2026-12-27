@@ -20,8 +20,10 @@ import net.neoturbine.seshat.domain.model.JournalExportResult
 import net.neoturbine.seshat.domain.port.AuthSessionRepository
 import net.neoturbine.seshat.domain.port.ConnectivityRepository
 import net.neoturbine.seshat.domain.port.DiagnosticReporter
+import net.neoturbine.seshat.domain.port.DiagnosticsConsentRepository
 import net.neoturbine.seshat.domain.port.JournalPreferencesRepository
 import net.neoturbine.seshat.domain.usecase.BuildJournalExportUseCase
+import net.neoturbine.seshat.domain.usecase.UpdateCrashDiagnosticsConsentUseCase
 import java.io.IOException
 
 class SettingsViewModel(
@@ -29,6 +31,8 @@ class SettingsViewModel(
     authSessionRepository: AuthSessionRepository,
     connectivityRepository: ConnectivityRepository,
     private val buildJournalExportUseCase: BuildJournalExportUseCase,
+    diagnosticsConsentRepository: DiagnosticsConsentRepository,
+    private val updateCrashDiagnosticsConsentUseCase: UpdateCrashDiagnosticsConsentUseCase,
     private val diagnosticReporter: DiagnosticReporter = DiagnosticReporter.NoOp,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
@@ -41,12 +45,14 @@ class SettingsViewModel(
     val uiState: StateFlow<SettingsUiState> =
         combine(
             preferencesRepository.observeDisplayPreferences(),
+            diagnosticsConsentRepository.observeConsentState(),
             authSessionRepository.observeSignedInAccount(),
             connectivityRepository.observeIsOffline(),
             exportActionState,
-        ) { displayPreferences, account, isOffline, exportState ->
+        ) { displayPreferences, consentState, account, isOffline, exportState ->
             SettingsUiState(
                 displayPreferences = displayPreferences,
+                crashDiagnosticsEnabled = consentState.isEnabled,
                 userAccount = account,
                 isOffline = isOffline,
                 isExporting = exportState.isExporting,
@@ -73,6 +79,12 @@ class SettingsViewModel(
             is SettingsIntent.SetDynamicColor -> {
                 viewModelScope.launch {
                     preferencesRepository.setDynamicColor(intent.enabled)
+                }
+            }
+
+            is SettingsIntent.SetCrashDiagnosticsEnabled -> {
+                viewModelScope.launch {
+                    updateCrashDiagnosticsConsentUseCase(intent.enabled)
                 }
             }
 

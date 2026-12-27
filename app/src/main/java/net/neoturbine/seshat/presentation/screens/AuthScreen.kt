@@ -1,5 +1,6 @@
 package net.neoturbine.seshat.presentation.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -25,7 +26,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,8 +43,6 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalUriHandler
@@ -127,88 +125,64 @@ fun AuthScreen(
     modifier: Modifier = Modifier,
     statusMessage: String? = null,
     onDismissStatus: () -> Unit = {},
+    onNavigateBack: (() -> Unit)? = null,
     onOpenExternalUrl: ((String) -> Unit)? = null,
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val ruleColor = colorScheme.outlineVariant.copy(alpha = 0.35f)
     val privacyPolicyUrl = stringResource(R.string.privacy_policy_url)
     val termsOfUseUrl = stringResource(R.string.terms_of_use_url)
 
-    Box(
-        modifier =
-            modifier
-                .fillMaxSize()
-                .background(colorScheme.background)
-                .drawBehind {
-                    // Subtle archival stationery margin line along the top edge
-                    val stepPx = 36.dp.toPx()
-                    var y = stepPx * 2f
-                    while (y < size.height * 0.28f) {
-                        drawLine(
-                            color = ruleColor,
-                            start = Offset(0f, y),
-                            end = Offset(size.width, y),
-                            strokeWidth = 1.dp.toPx(),
-                        )
-                        y += stepPx
-                    }
-                }.windowInsetsPadding(WindowInsets.safeDrawing)
-                .testTag("auth_screen"),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 480.dp)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 24.dp, vertical = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
-        ) {
-            AuthBranding()
-            AuthMasthead()
-
-            HorizontalDivider(color = colorScheme.outlineVariant, thickness = 1.dp)
-            AuthBanner(
-                message = statusMessage,
-                containerColor = colorScheme.surfaceContainerLow,
-                contentColor = colorScheme.onSurface,
-                liveRegion = LiveRegionMode.Polite,
-                bannerTestTag = "auth_status_banner",
-                onDismiss = onDismissStatus,
-                border = BorderStroke(1.dp, colorScheme.outlineVariant),
-                dismissButtonTestTag = "auth_status_dismiss_button",
-            )
-            AuthBanner(
-                message = errorMessage,
-                containerColor = colorScheme.errorContainer,
-                contentColor = colorScheme.onErrorContainer,
-                liveRegion = LiveRegionMode.Assertive,
-                bannerTestTag = "auth_error_banner",
-                onDismiss = onDismissError,
-                leadingIconRes = R.drawable.ic_error_outline,
-            )
-            GoogleSignInButton(isLoading = isLoading, onClick = onContinueWithGoogle)
-            AuthLegalActions(
-                privacyPolicyUrl = privacyPolicyUrl,
-                termsOfUseUrl = termsOfUseUrl,
-                onOpenExternalUrl = onOpenExternalUrl,
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-        }
+    if (onNavigateBack != null) {
+        BackHandler(enabled = !isLoading, onBack = onNavigateBack)
     }
-}
 
-@Composable
-private fun AuthBranding() {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        SeshatBrandBadge(markTestTag = "auth_brand_mark")
-        Text(
-            text = stringResource(R.string.auth_eyebrow),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+    OnboardingEditorialScaffold(
+        screenTestTag = "auth_screen",
+        modifier = modifier,
+    ) {
+        OnboardingBrandEyebrow(
+            eyebrow = stringResource(R.string.auth_eyebrow),
+            markTestTag = "auth_brand_mark",
         )
+        AuthMasthead()
+
+        HorizontalDivider(color = colorScheme.outlineVariant, thickness = 1.dp)
+        AuthBanner(
+            message = statusMessage,
+            containerColor = colorScheme.surfaceContainerLow,
+            contentColor = colorScheme.onSurface,
+            liveRegion = LiveRegionMode.Polite,
+            bannerTestTag = "auth_status_banner",
+            onDismiss = onDismissStatus,
+            border = BorderStroke(1.dp, colorScheme.outlineVariant),
+            dismissButtonTestTag = "auth_status_dismiss_button",
+        )
+        AuthBanner(
+            message = errorMessage,
+            containerColor = colorScheme.errorContainer,
+            contentColor = colorScheme.onErrorContainer,
+            liveRegion = LiveRegionMode.Assertive,
+            bannerTestTag = "auth_error_banner",
+            onDismiss = onDismissError,
+            leadingIconRes = R.drawable.ic_error_outline,
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            GoogleSignInButton(isLoading = isLoading, onClick = onContinueWithGoogle)
+            if (onNavigateBack != null) {
+                OnboardingBackButton(
+                    enabled = !isLoading,
+                    testTag = "auth_back_button",
+                    onClick = onNavigateBack,
+                )
+            }
+        }
+        AuthLegalActions(
+            privacyPolicyUrl = privacyPolicyUrl,
+            termsOfUseUrl = termsOfUseUrl,
+            onOpenExternalUrl = onOpenExternalUrl,
+        )
+
+        Spacer(modifier = Modifier.height(8.dp))
     }
 }
 
