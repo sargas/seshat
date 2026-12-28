@@ -284,6 +284,17 @@ class ArchitectureKonsistTest {
             }
     }
 
+    @Test
+    fun `navigation graph explicitly configures predictive back transitions`() {
+        mainScope
+            .files
+            .filter { it.nameWithExtension == "SeshatNavGraph.kt" }
+            .assertTrue { file ->
+                file.text.contains("predictivePopEnterTransition") &&
+                    file.text.contains("predictivePopExitTransition")
+            }
+    }
+
     private fun assertNoForbiddenImports(
         packagePattern: String,
         vararg forbiddenPrefixes: String,

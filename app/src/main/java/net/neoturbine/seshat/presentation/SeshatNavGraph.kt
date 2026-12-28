@@ -6,7 +6,10 @@ import android.content.res.Resources
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -141,56 +144,86 @@ internal fun SeshatNavigationGraph(
         exitTransition = { SeshatNavTransitions.exitTransition() },
         popEnterTransition = { SeshatNavTransitions.popEnterTransition() },
         popExitTransition = { SeshatNavTransitions.popExitTransition() },
+        predictivePopEnterTransition = { swipeEdge ->
+            SeshatNavTransitions.predictivePopEnterTransition(swipeEdge)
+        },
+        predictivePopExitTransition = { swipeEdge ->
+            SeshatNavTransitions.predictivePopExitTransition(swipeEdge)
+        },
         modifier = Modifier.fillMaxSize(),
     ) {
         composable<SeshatRoute.Feed> {
-            FeedScreen(
-                uiState = content.journalUiState,
-                captureTextFlow = content.captureTextFlow,
-                onIntent = content.onJournalIntent,
-                onOpenRollover = { navigator.openDrillDown(SeshatRoute.MonthlyReflection) },
-                onOpenDailyReflection = { navigator.openDrillDown(SeshatRoute.DailyReflection) },
-                onOpenArchive = { navigator.openDrillDown(SeshatRoute.Archive) },
-                onOpenSettings = { navigator.openDrillDown(SeshatRoute.Settings) },
-                windowLayout = content.windowLayout,
-            )
+            NavDestinationSurface {
+                FeedScreen(
+                    uiState = content.journalUiState,
+                    captureTextFlow = content.captureTextFlow,
+                    onIntent = content.onJournalIntent,
+                    onOpenRollover = { navigator.openDrillDown(SeshatRoute.MonthlyReflection) },
+                    onOpenDailyReflection = { navigator.openDrillDown(SeshatRoute.DailyReflection) },
+                    onOpenArchive = { navigator.openDrillDown(SeshatRoute.Archive) },
+                    onOpenSettings = { navigator.openDrillDown(SeshatRoute.Settings) },
+                    windowLayout = content.windowLayout,
+                )
+            }
         }
         composable<SeshatRoute.DailyReflection> {
-            DailyReflectionScreen(
-                uiState = content.journalUiState,
-                onIntent = content.onJournalIntent,
-                onNavigateBack = navigator::navigateBack,
-                windowLayout = content.windowLayout,
-            )
+            NavDestinationSurface {
+                DailyReflectionScreen(
+                    uiState = content.journalUiState,
+                    onIntent = content.onJournalIntent,
+                    onNavigateBack = navigator::navigateBack,
+                    windowLayout = content.windowLayout,
+                )
+            }
         }
         composable<SeshatRoute.MonthlyReflection> { entry ->
-            MonthlyReflectionDestination(
-                entry = entry,
-                viewModelFactory = viewModelFactory,
-                navigator = navigator,
-                snackbarController = snackbarController,
-                windowLayout = content.windowLayout,
-            )
+            NavDestinationSurface {
+                MonthlyReflectionDestination(
+                    entry = entry,
+                    viewModelFactory = viewModelFactory,
+                    navigator = navigator,
+                    snackbarController = snackbarController,
+                    windowLayout = content.windowLayout,
+                )
+            }
         }
         composable<SeshatRoute.Archive> { entry ->
-            ArchiveDestination(entry, viewModelFactory, navigator)
+            NavDestinationSurface {
+                ArchiveDestination(entry, viewModelFactory, navigator)
+            }
         }
         composable<SeshatRoute.Settings> { entry ->
-            SettingsDestination(
-                entry = entry,
-                viewModelFactory = viewModelFactory,
-                accountManagement = accountManagement,
-                navigator = navigator,
-                snackbarController = snackbarController,
-            )
+            NavDestinationSurface {
+                SettingsDestination(
+                    entry = entry,
+                    viewModelFactory = viewModelFactory,
+                    accountManagement = accountManagement,
+                    navigator = navigator,
+                    snackbarController = snackbarController,
+                )
+            }
         }
         composable<SeshatRoute.OpenSourceLicenses> { entry ->
-            OpenSourceLicensesDestination(
-                entry = entry,
-                viewModelFactory = viewModelFactory,
-                navigator = navigator,
-            )
+            NavDestinationSurface {
+                OpenSourceLicensesDestination(
+                    entry = entry,
+                    viewModelFactory = viewModelFactory,
+                    navigator = navigator,
+                )
+            }
         }
+    }
+}
+
+@Composable
+private fun NavDestinationSurface(content: @Composable () -> Unit) {
+    Box(
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background),
+    ) {
+        content()
     }
 }
 
