@@ -65,7 +65,7 @@ Seshat follows **Decoupled MVI + Ports & Adapters (Hexagonal / Clean Architectur
 - **`widget`**: Native `AppWidgetProvider` / `RemoteViews` reflection-status home-screen widget and WorkManager refresh coordinator depending strictly on `domain`.
 - **`app`**: Composition root wiring concrete adapters, Android Credential Manager Google Sign-In, WorkManager worker factory, and session-scoped `ViewModel` factories.
 
-For the full package layout, persistence/security contracts, architectural guardrails, and contributor coding guidelines, see [`AGENTS.md`](./AGENTS.md).
+For architectural guardrails, persistence/security rules, and contributor guidelines, see [`AGENTS.md`](./AGENTS.md).
 
 ---
 
@@ -85,7 +85,7 @@ Continuous integration runs on **GitHub Actions** across modular workflows:
 - **Google Play Store Metadata Validation & CD (`.github/workflows/play-metadata.yml`)** *(every push or pull request to `main`, plus manual dispatch)*: Runs `bash -n`, `shellcheck`, `fastlane/test-validate-metadata.sh`, and `fastlane/validate-metadata.sh` to verify store copy limits, plain-text formatting, Bullet Journal® independence disclaimer, and the 512×512 32-bit RGBA app icon under `fastlane/metadata/android/en-US/`. On `main` pushes where Play Store metadata or Fastlane config changed since the last successful run (or on manual dispatch, with optional `validate_only` dry-run mode), authenticates via Workload Identity Federation and syncs store listing text and icon via `bundle exec fastlane android sync_metadata` without touching app binaries, changelogs, or screenshots.
 - **Dependabot (`.github/dependabot.yml`)** *(weekly on Mondays at 5:00 PM Central Time)*: Automates GitHub Actions workflow bumps and grouped Gradle Version Catalog (`gradle/libs.versions.toml`) updates with a supply-chain cooldown and Conventional Commit prefixes, grouping tightly coupled toolchains (`kotlin-toolchain`, `androidx-and-compose`, `firebase-and-google`, `static-analysis`, `testing`) while ignoring major AGP upgrades and keeping Gradle Wrapper upgrades manual.
 
-See [`AGENTS.md`](./AGENTS.md) for detailed CI, testing, and screenshot coverage rules.
+See [`AGENTS.md`](./AGENTS.md) for local verification and screenshot coverage rules, and `.github/workflows/` for exact CI configuration.
 
 ---
 
