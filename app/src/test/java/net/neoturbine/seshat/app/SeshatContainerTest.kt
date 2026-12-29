@@ -14,10 +14,7 @@ import kotlinx.coroutines.test.runTest
 import net.neoturbine.seshat.data.remote.LogcatDiagnosticReporter
 import net.neoturbine.seshat.domain.model.CrashDiagnosticsDecision
 import net.neoturbine.seshat.domain.model.DiagnosticsConsentState
-import net.neoturbine.seshat.domain.model.ReflectionStatus
 import net.neoturbine.seshat.domain.model.UserAccount
-import net.neoturbine.seshat.domain.port.DiagnosticReporter
-import net.neoturbine.seshat.domain.port.ReflectionStatusObserver
 import net.neoturbine.seshat.domain.port.TaskRepository
 import net.neoturbine.seshat.presentation.licenses.OpenSourceLicensesViewModel
 import net.neoturbine.seshat.testutil.FakeAuthSessionRepository
@@ -31,7 +28,6 @@ import net.neoturbine.seshat.widget.ReflectionWidgetSurface
 import net.neoturbine.seshat.widget.ReflectionWidgetWorkScheduler
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -165,43 +161,9 @@ class SeshatContainerTest {
         }
 
     @Test
-    fun `reflectionStatusObserverForUser fans out only when additional observers are configured`() {
-        val observed = mutableListOf<ReflectionStatus>()
-        val extraObserver = ReflectionStatusObserver { observed += it }
-        val context = mockContext()
-        val baseOverrides =
-            SeshatContainerOverrides(
-                authSessionRepository = FakeAuthSessionRepository(),
-                widgetSurface = mock(ReflectionWidgetSurface::class.java),
-                widgetWorkScheduler = mock(ReflectionWidgetWorkScheduler::class.java),
-            )
-        val baseContainer = SeshatContainer(context, baseOverrides)
-        val fanOutContainer =
-            SeshatContainer(
-                context,
-                baseOverrides.copy(additionalReflectionStatusObservers = listOf(extraObserver)),
-            )
-
-        val directObserver = baseContainer.reflectionStatusObserverForUser("alice_uid_123")
-        val fanOutObserver = fanOutContainer.reflectionStatusObserverForUser("alice_uid_123")
-        assertNotEquals(directObserver::class.java, fanOutObserver::class.java)
-
-        fanOutObserver.onReflectionStatusChanged(ReflectionStatus.CLEAR)
-        assertEquals(listOf(ReflectionStatus.CLEAR), observed)
-    }
-
-    @Test
-    fun `container uses LogcatDiagnosticReporter in debug builds and honors override`() {
-        val defaultContainer = SeshatContainer(mockContext())
-        assertTrue(defaultContainer.diagnosticReporter is LogcatDiagnosticReporter)
-
-        val customReporter = DiagnosticReporter { _, _, _, _ -> }
-        val overriddenContainer =
-            SeshatContainer(
-                context = mockContext(),
-                overrides = SeshatContainerOverrides(diagnosticReporter = customReporter),
-            )
-        assertSame(customReporter, overriddenContainer.diagnosticReporter)
+    fun `container uses LogcatDiagnosticReporter in debug builds without eager Firebase initialization`() {
+        val container = SeshatContainer(mockContext())
+        assertTrue(container.diagnosticReporter is LogcatDiagnosticReporter)
     }
 
     @Test

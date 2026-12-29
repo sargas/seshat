@@ -30,7 +30,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
-import net.neoturbine.seshat.data.repository.SilentSignInSuppressionStore
+import net.neoturbine.seshat.data.repository.DataStoreSilentSignInSuppressionStore
 import net.neoturbine.seshat.domain.port.DiagnosticReporter
 import net.neoturbine.seshat.domain.port.TaskRepository
 
@@ -41,14 +41,14 @@ import net.neoturbine.seshat.domain.port.TaskRepository
  */
 open class GoogleCredentialAuthController(
     private val diagnosticReporter: DiagnosticReporter = DiagnosticReporter.NoOp,
-    private val suppressionStore: SilentSignInSuppressionStore = NoOpSilentSignInSuppressionStore,
+    private val suppressionStore: DataStoreSilentSignInSuppressionStore? = null,
 ) {
     /**
      * Silent auto sign-in on startup for returning users who already authorized this app.
      */
     open suspend fun attemptAutoSignIn(context: Context): Boolean {
         if (Firebase.auth.currentUser != null) return true
-        if (suppressionStore.isSilentSignInSuppressed()) return false
+        if (suppressionStore?.isSilentSignInSuppressed() == true) return false
         val clientId = resolveWebClientId(context) ?: return false
 
         val googleIdOption =
@@ -86,7 +86,7 @@ open class GoogleCredentialAuthController(
             onFailed = SignInOutcome.FAILED,
         ) { credential ->
             Firebase.auth.signInWithCredential(credential).await()
-            suppressionStore.setSilentSignInSuppressed(false)
+            suppressionStore?.setSilentSignInSuppressed(false)
             SignInOutcome.SUCCESS
         }
 
@@ -239,9 +239,9 @@ open class GoogleCredentialAuthController(
         try {
             val credentialManager = CredentialManager.create(context)
             credentialManager.clearCredentialState(ClearCredentialStateRequest())
-            suppressionStore.setSilentSignInSuppressed(false)
+            suppressionStore?.setSilentSignInSuppressed(false)
         } catch (_: ClearCredentialException) {
-            suppressionStore.setSilentSignInSuppressed(true)
+            suppressionStore?.setSilentSignInSuppressed(true)
         }
     }
 
@@ -301,10 +301,4 @@ enum class AccountDeletionOutcome {
     OFFLINE,
     WRONG_ACCOUNT,
     FAILED,
-}
-
-private object NoOpSilentSignInSuppressionStore : SilentSignInSuppressionStore {
-    override suspend fun isSilentSignInSuppressed(): Boolean = false
-
-    override suspend fun setSilentSignInSuppressed(suppressed: Boolean) = Unit
 }

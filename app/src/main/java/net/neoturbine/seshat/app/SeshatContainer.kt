@@ -27,7 +27,6 @@ import net.neoturbine.seshat.data.repository.DataStoreUserDraftsRepository
 import net.neoturbine.seshat.data.repository.FirebaseAuthSessionRepository
 import net.neoturbine.seshat.data.repository.FirestoreTaskRepository
 import net.neoturbine.seshat.data.repository.RawOpenSourceLicensesRepository
-import net.neoturbine.seshat.data.repository.SilentSignInSuppressionStore
 import net.neoturbine.seshat.domain.port.AuthSessionRepository
 import net.neoturbine.seshat.domain.port.ClockProvider
 import net.neoturbine.seshat.domain.port.ConnectivityRepository
@@ -36,7 +35,6 @@ import net.neoturbine.seshat.domain.port.DiagnosticsConsentRepository
 import net.neoturbine.seshat.domain.port.JournalExportSerializer
 import net.neoturbine.seshat.domain.port.JournalPreferencesRepository
 import net.neoturbine.seshat.domain.port.OpenSourceLicensesRepository
-import net.neoturbine.seshat.domain.port.ReflectionStatusObserver
 import net.neoturbine.seshat.domain.port.SystemClockProvider
 import net.neoturbine.seshat.domain.port.TaskRepository
 import net.neoturbine.seshat.domain.port.UserDraftsRepository
@@ -90,28 +88,23 @@ class SeshatContainer internal constructor(
     private val appContext = context.applicationContext
 
     val clockProvider: ClockProvider = overrides.clockProvider ?: SystemClockProvider()
-    private val crashlyticsDiagnosticReporter: CrashlyticsDiagnosticReporter =
+    private val crashlyticsDiagnosticReporter: CrashlyticsDiagnosticReporter by lazy {
         CrashlyticsDiagnosticReporter(
             context = appContext,
             allowCollection = !BuildConfig.DEBUG,
         )
-    val diagnosticReporter: DiagnosticReporter =
-        overrides.diagnosticReporter
-            ?: if (BuildConfig.DEBUG) {
-                LogcatDiagnosticReporter()
-            } else {
-                crashlyticsDiagnosticReporter
-            }
-    private val dataStorePreferencesRepository: DataStorePreferencesRepository by lazy {
-        DataStorePreferencesRepository(context = appContext)
+    }
+    val diagnosticReporter: DiagnosticReporter by lazy {
+        if (BuildConfig.DEBUG) {
+            LogcatDiagnosticReporter()
+        } else {
+            crashlyticsDiagnosticReporter
+        }
     }
 
-    private val dataStoreSilentSignInSuppressionStore: DataStoreSilentSignInSuppressionStore by lazy {
-        DataStoreSilentSignInSuppressionStore(context = appContext)
+    val preferencesRepository: JournalPreferencesRepository by lazy {
+        overrides.preferencesRepository ?: DataStorePreferencesRepository(context = appContext)
     }
-
-    val preferencesRepository: JournalPreferencesRepository
-        get() = overrides.preferencesRepository ?: dataStorePreferencesRepository
 
     val diagnosticsConsentRepository: DiagnosticsConsentRepository by lazy {
         overrides.diagnosticsConsentRepository
@@ -130,14 +123,11 @@ class SeshatContainer internal constructor(
         }
     }
 
-    private val silentSignInSuppressionStore: SilentSignInSuppressionStore
-        get() = overrides.silentSignInSuppressionStore ?: dataStoreSilentSignInSuppressionStore
-
     val authController: GoogleCredentialAuthController by lazy {
         overrides.authController
             ?: GoogleCredentialAuthController(
                 diagnosticReporter = diagnosticReporter,
-                suppressionStore = silentSignInSuppressionStore,
+                suppressionStore = DataStoreSilentSignInSuppressionStore(context = appContext),
             )
     }
 
@@ -272,16 +262,6 @@ class SeshatContainer internal constructor(
             currentSession?.takeIf { it.userId == userId }?.scope?.taskRepository
         } ?: createTaskRepository(userId)
 
-    internal fun reflectionStatusObserverForUser(userId: String): ReflectionStatusObserver {
-        val widgetObserver = reflectionWidgetCoordinator.observerForUser(userId)
-        val additional = overrides.additionalReflectionStatusObservers
-        if (additional.isEmpty()) return widgetObserver
-        val observers = listOf(widgetObserver) + additional
-        return ReflectionStatusObserver { status ->
-            observers.forEach { observer -> observer.onReflectionStatusChanged(status) }
-        }
-    }
-
     /**
      * Authenticated per-user dependency scope owned by [activeSession] so switching accounts
      * or signing out cleanly tears down old ViewModels and Firestore listeners immediately.
@@ -323,7 +303,7 @@ class SeshatContainer internal constructor(
                         connectivityRepository = connectivityRepository,
                         userDraftsRepository = userDraftsRepository,
                         savedStateHandle = createSavedStateHandle(),
-                        reflectionStatusObserver = reflectionStatusObserverForUser(userId),
+                        reflectionStatusObserver = reflectionWidgetCoordinator.observerForUser(userId),
                     )
                 }
                 initializer {
@@ -373,11 +353,9 @@ class SeshatContainer internal constructor(
 internal data class SeshatContainerOverrides(
     val clockProvider: ClockProvider? = null,
     val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
-    val diagnosticReporter: DiagnosticReporter? = null,
     val authController: GoogleCredentialAuthController? = null,
     val preferencesRepository: JournalPreferencesRepository? = null,
     val diagnosticsConsentRepository: DiagnosticsConsentRepository? = null,
-    val silentSignInSuppressionStore: SilentSignInSuppressionStore? = null,
     val authSessionRepository: AuthSessionRepository? = null,
     val connectivityRepository: ConnectivityRepository? = null,
     val openSourceLicensesRepository: OpenSourceLicensesRepository? = null,
@@ -386,5 +364,4 @@ internal data class SeshatContainerOverrides(
     val firestoreManager: FirestoreInstanceManager? = null,
     val widgetSurface: ReflectionWidgetSurface? = null,
     val widgetWorkScheduler: ReflectionWidgetWorkScheduler? = null,
-    val additionalReflectionStatusObservers: List<ReflectionStatusObserver> = emptyList(),
 )
