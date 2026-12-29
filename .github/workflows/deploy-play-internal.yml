@@ -19,10 +19,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: play-internal-deploy
-  cancel-in-progress: false
-
 jobs:
   should-deploy:
     name: Check Deployment Eligibility
@@ -64,6 +60,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: play-internal
+    concurrency:
+      group: play-internal-deploy
+      cancel-in-progress: false
     permissions:
       contents: read
       id-token: write

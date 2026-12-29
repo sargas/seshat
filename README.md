@@ -75,7 +75,7 @@ Continuous integration and delivery run on **GitHub Actions**:
 
 | Workflow | Triggers | Purpose |
 | :--- | :--- | :--- |
-| [`ci.yml`](./.github/workflows/ci.yml) | Push/PR to `main`, manual | Zero-secret Android CI: Spotless, Detekt, Lint, unit/Konsist/Robolectric tests, Kover coverage, SARIF code scanning, debug APK, failure HTML reports, and Light/Dark screenshot gallery (Pages on `main`); release AAB verification (`lintVitalRelease`, R8, resource shrinking) on PRs and manual dispatch. |
+| [`ci.yml`](./.github/workflows/ci.yml) | Push/PR to `main`, manual | Zero-secret Android CI: Spotless, Detekt, Lint, unit/Konsist/Robolectric tests with JUnit Checks reporting, Kover coverage, SARIF code scanning, debug APK, failure HTML reports, and Light/Dark screenshot gallery (Pages on `main`); release AAB verification (`lintVitalRelease`, R8, resource shrinking) on PRs and manual dispatch. |
 | [`firestore-rules.yml`](./.github/workflows/firestore-rules.yml) | Push/PR to `main`, manual | Runs `firestore.test.js` against the local Firestore Emulator with lockfile-pinned `firebase-tools` and publishes JUnit checks; deploys via `_firebase-deploy.yml` on relevant `main` changes or manual dispatch. |
 | [`firebase-hosting.yml`](./.github/workflows/firebase-hosting.yml) | Push/PR to `main`, manual | Runs `node --check` on `hosting/public/*.js` and `hosting/journal-export-format.test.mjs` on Node.js `22` (no PR previews); deploys via `_firebase-deploy.yml` on relevant `main` changes or manual dispatch. |
 | [`_firebase-deploy.yml`](./.github/workflows/_firebase-deploy.yml) | Reusable (`workflow_call`) | Shared Firebase deploy job for `firestore-rules.yml` and `firebase-hosting.yml`: authenticates via Workload Identity Federation and runs `firebase deploy --only <targets> --non-interactive` with lockfile-pinned `firebase-tools`. |
@@ -83,7 +83,7 @@ Continuous integration and delivery run on **GitHub Actions**:
 | [`play-metadata.yml`](./.github/workflows/play-metadata.yml) | Push to `main`, manual | Path-filters `fastlane/metadata/` and Fastlane config changes, then syncs `en-US` Play Store text and icon via Fastlane (`validate_only` dry-run and `changes_not_sent_for_review` inputs on manual dispatch; serialized with `play-internal-deploy`). |
 | [`dependency-submission.yml`](./.github/workflows/dependency-submission.yml) | Push to `main` (Gradle files), manual | Submits the Gradle dependency graph via `gradle/actions/dependency-submission` for Dependency Graph insights and security alerts. |
 | [`junie.yml`](./.github/workflows/junie.yml) | `@junie-agent` mentions (issues, PR comments/reviews) | Runs JetBrains Junie for `OWNER`, `MEMBER`, or `COLLABORATOR` authors with top-level `permissions: {}` and job-scoped write permissions. |
-| [`dependabot.yml`](./.github/dependabot.yml) | Mon/Thu/Sat 17:00 America/Chicago | Opens grouped, cooldown-protected updates for GitHub Actions, Gradle (`gradle/libs.versions.toml`), Bundler, and npm (`.github/firebase-deploy`). |
+| [`dependabot.yml`](./.github/dependabot.yml) | Mon/Thu/Sat 17:00 America/Chicago | Opens cooldown-protected updates for GitHub Actions (grouped minor/patch), Gradle toolchains (`gradle/libs.versions.toml`, grouped), Bundler, and npm (`.github/firebase-deploy`). |
 
 See [`AGENTS.md`](./AGENTS.md) for local verification and screenshot coverage rules, and `.github/workflows/` for exact CI configuration.
 
