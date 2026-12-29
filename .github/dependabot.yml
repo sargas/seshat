@@ -23,6 +23,7 @@ updates:
       - "/"
       - "/.github/actions/setup-android-ci"
       - "/.github/actions/setup-firebase-cli"
+      - "/.github/actions/setup-play-deploy"
     schedule:
       interval: "cron"
       cronjob: "0 17 * * 1,4,6"

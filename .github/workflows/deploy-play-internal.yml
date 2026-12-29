@@ -45,7 +45,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
-          fetch-depth: 0
+          fetch-depth: ${{ github.event_name == 'workflow_dispatch' && '1' || '0' }}
+          filter: blob:none
 
       - name: Determine whether app or build files changed
         id: check
@@ -54,7 +55,7 @@ jobs:
           workflow-file: deploy-play-internal.yml
           label: Play Internal
           target-sha: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
-          path-regex: '^(app/src/(main|release)/|app/build\.gradle\.kts$|app/proguard-rules\.pro$|app/compose_compiler_config\.conf$|config/aboutlibraries/|build\.gradle\.kts$|settings\.gradle\.kts$|gradle\.properties$|gradlew$|gradle/|fastlane/(Appfile|Fastfile)$|Gemfile[^/]*$|\.github/actions/setup-android-ci/|\.github/workflows/deploy-play-internal\.yml$)'
+          path-regex: '^(app/src/(main|release)/|app/build\.gradle\.kts$|app/proguard-rules\.pro$|app/compose_compiler_config\.conf$|config/aboutlibraries/|build\.gradle\.kts$|settings\.gradle\.kts$|gradle\.properties$|gradlew$|gradle/|fastlane/(Appfile|Fastfile)$|Gemfile[^/]*$|\.github/actions/(setup-android-ci|setup-play-deploy)/|\.github/workflows/deploy-play-internal\.yml$)'
 
   deploy-internal:
     name: Build & Publish to Google Play Internal Track
@@ -117,30 +118,16 @@ jobs:
         run: |
           rm -f "$RUNNER_TEMP/play-upload-key.jks" app/google-services.json
 
-      - name: Set up Ruby and Bundler for Fastlane
-        uses: ruby/setup-ruby@c04864c8440636611d91260c6d4f607989d5d39e # v1
+      - name: Set up Ruby, Fastlane, and Google Cloud credentials
+        uses: ./.github/actions/setup-play-deploy
         with:
-          ruby-version: '3.3'
-          bundler-cache: true
-
-      - name: Authenticate to Google Cloud (Workload Identity Federation)
-        id: auth
-        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
-        with:
-          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.GCP_PLAY_SERVICE_ACCOUNT }}
-          create_credentials_file: true
+          workload-identity-provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service-account: ${{ vars.GCP_PLAY_SERVICE_ACCOUNT }}
 
       - name: Upload signed AAB to Google Play Internal Testing track
-        env:
-          GOOGLE_APPLICATION_CREDENTIALS: ${{ steps.auth.outputs.credentials_file_path }}
-          FASTLANE_SKIP_UPDATE_CHECK: '1'
-          FASTLANE_HIDE_CHANGELOG: '1'
-          FASTLANE_DISABLE_COLORS: '1'
         run: |
           bundle exec fastlane android deploy_internal \
-            aab:app/build/outputs/bundle/release/app-release.aab \
-            json_key:"${{ steps.auth.outputs.credentials_file_path }}"
+            aab:app/build/outputs/bundle/release/app-release.aab
 
       - name: Publish Play Internal deployment summary
         if: success()

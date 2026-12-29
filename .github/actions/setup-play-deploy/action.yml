@@ -1,0 +1,59 @@
+name: Setup Play Deploy
+description: Validate WIF configuration, set up Ruby/Bundler for Fastlane, authenticate to Google Cloud, and export Fastlane environment variables.
+
+inputs:
+  workload-identity-provider:
+    description: Workload Identity Provider resource name for Google Cloud authentication.
+    required: true
+  service-account:
+    description: Google Cloud service account email for Google Play publishing.
+    required: true
+  environment-name:
+    description: GitHub Environment name shown in missing-variable error messages.
+    required: false
+    default: 'play-internal'
+
+runs:
+  using: "composite"
+  steps:
+    - name: Validate Workload Identity Federation variables
+      shell: bash
+      env:
+        GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ inputs.workload-identity-provider }}
+        GCP_PLAY_SERVICE_ACCOUNT: ${{ inputs.service-account }}
+        ENVIRONMENT_NAME: ${{ inputs.environment-name }}
+      run: |
+        if [ -z "$GCP_WORKLOAD_IDENTITY_PROVIDER" ]; then
+          echo "::error::Missing GCP_WORKLOAD_IDENTITY_PROVIDER variable in the ${ENVIRONMENT_NAME} environment."
+          exit 1
+        fi
+        if [ -z "$GCP_PLAY_SERVICE_ACCOUNT" ]; then
+          echo "::error::Missing GCP_PLAY_SERVICE_ACCOUNT variable in the ${ENVIRONMENT_NAME} environment."
+          exit 1
+        fi
+
+    - name: Set up Ruby and Bundler for Fastlane
+      uses: ruby/setup-ruby@c04864c8440636611d91260c6d4f607989d5d39e # v1
+      with:
+        ruby-version: '3.3'
+        bundler-cache: true
+
+    - name: Authenticate to Google Cloud (Workload Identity Federation)
+      id: auth
+      uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+      with:
+        workload_identity_provider: ${{ inputs.workload-identity-provider }}
+        service_account: ${{ inputs.service-account }}
+        create_credentials_file: true
+
+    - name: Export Fastlane and credential environment variables
+      shell: bash
+      env:
+        CREDENTIALS_FILE_PATH: ${{ steps.auth.outputs.credentials_file_path }}
+      run: |
+        {
+          echo "GOOGLE_APPLICATION_CREDENTIALS=${CREDENTIALS_FILE_PATH}"
+          echo "FASTLANE_SKIP_UPDATE_CHECK=1"
+          echo "FASTLANE_HIDE_CHANGELOG=1"
+          echo "FASTLANE_DISABLE_COLORS=1"
+        } >> "$GITHUB_ENV"

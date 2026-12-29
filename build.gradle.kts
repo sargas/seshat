@@ -68,12 +68,6 @@ spotless {
         ktlint(libs.versions.ktlint.get())
             .setEditorConfigPath(rootProject.file(".editorconfig"))
     }
-    format("shell") {
-        target("fastlane/*.sh")
-        trimTrailingWhitespace()
-        endWithNewline()
-        lineEndings = com.diffplug.spotless.LineEnding.UNIX
-    }
 }
 
 tasks.register("qualityCheck") {
