@@ -187,6 +187,7 @@ class SeshatContainer internal constructor(
         lazy {
             AuthSessionCoordinator(
                 appContext = appContext,
+                // Prevents activeSession(userId) from initializing FirebaseAuthSessionRepository before authRootState is observed.
                 authSessionRepository =
                     object : AuthSessionRepository {
                         override fun observeSignedInAccount() = authSessionRepository.observeSignedInAccount()

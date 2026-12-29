@@ -14,7 +14,11 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import net.neoturbine.seshat.app.AuthRootState
 import net.neoturbine.seshat.app.SeshatApplication
 import net.neoturbine.seshat.app.SignInOutcome
@@ -44,6 +48,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLooper
 import java.time.LocalDate
@@ -75,30 +80,38 @@ class MainActivityRobolectricTest {
                 },
             )
 
+        var controller: ActivityController<MainActivity>? = null
         try {
             val reflectionIntent =
                 Intent(app, MainActivity::class.java).apply {
                     putExtra(AppLaunchTarget.EXTRA_KEY, AppLaunchTarget.REFLECTION.wireValue)
                 }
-            val controller = Robolectric.buildActivity(MainActivity::class.java, reflectionIntent).setup()
-            assertEquals(1L, controller.get().nextLaunchRequestId)
-            assertEquals(AppLaunchRequest(1L, AppLaunchTarget.REFLECTION), controller.get().pendingLaunchRequest)
+            val activityController = Robolectric.buildActivity(MainActivity::class.java, reflectionIntent).setup()
+            controller = activityController
+            assertEquals(1L, activityController.get().nextLaunchRequestId)
+            assertEquals(
+                AppLaunchRequest(1L, AppLaunchTarget.REFLECTION),
+                activityController.get().pendingLaunchRequest,
+            )
 
             // Recreating before consumption preserves the unconsumed cold-start request
-            controller.recreate()
-            assertEquals(AppLaunchRequest(1L, AppLaunchTarget.REFLECTION), controller.get().pendingLaunchRequest)
-            assertEquals(1L, controller.get().nextLaunchRequestId)
+            activityController.recreate()
+            assertEquals(
+                AppLaunchRequest(1L, AppLaunchTarget.REFLECTION),
+                activityController.get().pendingLaunchRequest,
+            )
+            assertEquals(1L, activityController.get().nextLaunchRequestId)
 
             // Consuming request 1L clears pendingLaunchRequest; recreating keeps it null and counter at 1L
-            controller.get().consumeLaunchRequest(1L)
-            assertNull(controller.get().pendingLaunchRequest)
-            controller.recreate()
-            assertNull(controller.get().pendingLaunchRequest)
-            assertEquals(1L, controller.get().nextLaunchRequestId)
+            activityController.get().consumeLaunchRequest(1L)
+            assertNull(activityController.get().pendingLaunchRequest)
+            activityController.recreate()
+            assertNull(activityController.get().pendingLaunchRequest)
+            assertEquals(1L, activityController.get().nextLaunchRequestId)
 
             // Warm reflection widget tap after recreation must receive a strictly newer request id (> 1L)
-            controller.newIntent(reflectionIntent)
-            val warmRequest = controller.get().pendingLaunchRequest
+            activityController.newIntent(reflectionIntent)
+            val warmRequest = activityController.get().pendingLaunchRequest
             assertNotNull(warmRequest)
             assertEquals(2L, warmRequest?.id)
             assertEquals(AppLaunchTarget.REFLECTION, warmRequest?.target)
@@ -108,10 +121,10 @@ class MainActivityRobolectricTest {
                 Intent(app, MainActivity::class.java).apply {
                     putExtra(AppLaunchTarget.EXTRA_KEY, AppLaunchTarget.JOURNAL.wireValue)
                 }
-            controller.newIntent(journalIntent)
-            assertNull(controller.get().pendingLaunchRequest)
-            controller.destroy()
+            activityController.newIntent(journalIntent)
+            assertNull(activityController.get().pendingLaunchRequest)
         } finally {
+            controller?.destroy()
             app.container = originalContainer
         }
     }
@@ -134,23 +147,38 @@ class MainActivityRobolectricTest {
                 onClearFirestorePersistence = { cleanupGate.await() },
             )
 
+        var controller: ActivityController<MainActivity>? = null
+        var collectorJob: Job? = null
         try {
-            val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+            val recordedStates = mutableListOf<AuthRootState>()
+            collectorJob =
+                CoroutineScope(Dispatchers.Unconfined).launch {
+                    app.container.authSessionCoordinator.authRootState
+                        .collect { recordedStates += it }
+                }
+            val activityController = Robolectric.buildActivity(MainActivity::class.java).setup()
+            controller = activityController
             assertEquals(AuthRootState.SignedIn(alice), app.container.authSessionCoordinator.authRootState.value)
 
             authFlow.value = null
             ShadowLooper.idleMainLooper()
             assertEquals(AuthRootState.Checking, app.container.authSessionCoordinator.authRootState.value)
 
-            controller.recreate()
+            activityController.recreate()
             ShadowLooper.idleMainLooper()
             assertEquals(AuthRootState.Checking, app.container.authSessionCoordinator.authRootState.value)
+            assertEquals(listOf(AuthRootState.SignedIn(alice), AuthRootState.Checking), recordedStates)
 
             cleanupGate.complete(Unit)
             ShadowLooper.idleMainLooper()
             assertEquals(AuthRootState.Unauthenticated, app.container.authSessionCoordinator.authRootState.value)
-            controller.destroy()
+            assertEquals(
+                listOf(AuthRootState.SignedIn(alice), AuthRootState.Checking, AuthRootState.Unauthenticated),
+                recordedStates,
+            )
         } finally {
+            collectorJob?.cancel()
+            controller?.destroy()
             cleanupGate.complete(Unit)
             app.container = originalContainer
         }

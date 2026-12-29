@@ -63,12 +63,17 @@ class AuthSessionCoordinator internal constructor(
     private var isAutoSignInInFlight: Boolean = false
     private var isCleanupInFlight: Boolean = false
     private var authRootStateFlow: MutableStateFlow<AuthRootState>? = null
+    private var cachedAuthRootState: StateFlow<AuthRootState>? = null
 
     internal val authRootState: StateFlow<AuthRootState>
         get() {
-            val stateFlow = synchronized(lock) { authRootStateFlowLocked() }
+            val stateFlow =
+                synchronized(lock) {
+                    cachedAuthRootState
+                        ?: authRootStateFlowLocked().asStateFlow().also { cachedAuthRootState = it }
+                }
             ensureObserving()
-            return stateFlow.asStateFlow()
+            return stateFlow
         }
 
     internal val activeSessionUserId: String?

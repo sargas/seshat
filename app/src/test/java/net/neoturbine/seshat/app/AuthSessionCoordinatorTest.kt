@@ -30,6 +30,7 @@ import net.neoturbine.seshat.testutil.FakeTaskRepository
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.mockito.Mockito.mock
@@ -70,6 +71,7 @@ class AuthSessionCoordinatorTest {
 
             val states = mutableListOf<AuthRootState>()
             val collector = launch { coordinator.authRootState.collect { states += it } }
+            assertSame(coordinator.authRootState, coordinator.authRootState)
             assertEquals(AuthRootState.Checking, coordinator.authRootState.value)
 
             val attemptJob = launch { coordinator.attemptAutoSignInIfNeeded(activity) }
