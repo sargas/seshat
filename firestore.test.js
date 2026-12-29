@@ -23,12 +23,21 @@ function pastDate(offsetMs = 2000) {
   return new Date(Date.now() - offsetMs);
 }
 
+function withoutKeys(obj, ...keys) {
+  const copy = { ...obj };
+  for (const key of keys) {
+    delete copy[key];
+  }
+  return copy;
+}
+
 function userRefs(db, uid = ALICE_UID) {
   const userDoc = db.collection("users").doc(uid);
   const metaCol = userDoc.collection("journal_meta");
   const tasksCol = userDoc.collection("tasks");
   const archivedMonthsCol = userDoc.collection("archived_months");
   return {
+    metaCol,
     metaRef: metaCol.doc("state"),
     metaDoc: (id) => metaCol.doc(id),
     tasksCol,
@@ -54,6 +63,32 @@ function validTaskPayload(overrides = {}) {
   };
 }
 
+function carriedTaskPayload(originTaskId, activeMonth = "2026-12", overrides = {}) {
+  return validTaskPayload({
+    activeMonth,
+    carryoverCount: 1,
+    originTaskId,
+    ...overrides,
+  });
+}
+
+function resolvedTaskPayload(status, overrides = {}) {
+  return validTaskPayload({
+    status,
+    resolvedAtEpochMillis: Date.now() - 1000,
+    ...overrides,
+  });
+}
+
+function statusUpdatePayload(status, updatedAt = pastDate(500), overrides = {}) {
+  return {
+    status,
+    resolvedAtEpochMillis: Date.now() - 500,
+    updatedAt,
+    ...overrides,
+  };
+}
+
 function validMetaPayload(overrides = {}) {
   const now = pastDate();
   return {
@@ -74,6 +109,14 @@ function validArchivedMonthPayload(monthId = "2026-11", overrides = {}) {
 
 function fieldValue(db) {
   return db.app.firebase.firestore.FieldValue;
+}
+
+function serverTimestamps(db) {
+  const FieldValue = fieldValue(db);
+  return {
+    createdAt: FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
+  };
 }
 
 async function expectFails(promise, label) {
@@ -111,15 +154,21 @@ describe("Firestore Security Rules", () => {
 
   // --- UNAUTHENTICATED & CROSS-USER ISOLATION ---
 
-  test("Unauthenticated user cannot read or write tasks or journal_meta", async () => {
-    const { metaRef, tasksCol, taskRef } = userRefs(
-      testEnv.unauthenticatedContext().firestore()
-    );
+  test("Unauthenticated user cannot read or write tasks, journal_meta, or archived_months", async () => {
+    const { metaRef, tasksCol, taskRef, archivedMonthsCol, archivedMonthRef } =
+      userRefs(testEnv.unauthenticatedContext().firestore());
     for (const [label, op] of [
       ["list tasks", () => tasksCol.get()],
       ["create task", () => taskRef(TASK_ID_1).set(validTaskPayload())],
       ["read journal_meta", () => metaRef.get()],
       ["write journal_meta", () => metaRef.set(validMetaPayload())],
+      ["get archived_month", () => archivedMonthRef("2026-11").get()],
+      ["list archived_months", () => archivedMonthsCol.get()],
+      [
+        "create archived_month",
+        () => archivedMonthRef("2026-11").set(validArchivedMonthPayload("2026-11")),
+      ],
+      ["delete archived_month", () => archivedMonthRef("2026-11").delete()],
     ]) {
       await expectFails(op(), `unauthenticated ${label}`);
     }
@@ -130,6 +179,7 @@ describe("Firestore Security Rules", () => {
       const bob = userRefs(context.firestore(), BOB_UID);
       await bob.metaRef.set(validMetaPayload());
       await bob.taskRef(TASK_ID_1).set(validTaskPayload());
+      await bob.archivedMonthRef("2026-11").set(validArchivedMonthPayload("2026-11"));
     });
 
     const bobAsAlice = userRefs(
@@ -153,6 +203,21 @@ describe("Firestore Security Rules", () => {
       ],
       ["delete task", () => bobAsAlice.taskRef(TASK_ID_1).delete()],
       ["delete meta", () => bobAsAlice.metaRef.delete()],
+      ["get archived_month", () => bobAsAlice.archivedMonthRef("2026-11").get()],
+      ["list archived_months", () => bobAsAlice.archivedMonthsCol.get()],
+      [
+        "create archived_month",
+        () =>
+          bobAsAlice
+            .archivedMonthRef("2026-10")
+            .set(validArchivedMonthPayload("2026-10")),
+      ],
+      [
+        "update archived_month",
+        () =>
+          bobAsAlice.archivedMonthRef("2026-11").update({ archivedAt: pastDate(500) }),
+      ],
+      ["delete archived_month", () => bobAsAlice.archivedMonthRef("2026-11").delete()],
     ]) {
       await expectFails(op(), `cross-user ${label}`);
     }
@@ -161,8 +226,13 @@ describe("Firestore Security Rules", () => {
   // --- JOURNAL META RULES ---
 
   test("Owner can create, update, and idempotently delete journal_meta/state, but cannot write invalid data or touch other docs", async () => {
-    const { metaRef, metaDoc } = userRefs(
+    const { metaCol, metaRef, metaDoc } = userRefs(
       testEnv.authenticatedContext(ALICE_UID).firestore()
+    );
+
+    await expectFails(
+      metaRef.set(withoutKeys(validMetaPayload(), "createdAt")),
+      "meta create without createdAt"
     );
 
     const initialCreatedAt = pastDate(5000);
@@ -229,103 +299,227 @@ describe("Firestore Security Rules", () => {
         "immutable createdAt mutation",
         { activeYearMonth: "2027-02", createdAt: pastDate(500) },
       ],
+      [
+        "future updatedAt",
+        { activeYearMonth: "2027-02", updatedAt: new Date(Date.now() + 60_000) },
+      ],
     ]) {
       await expectFails(
-        metaRef.update({ ...payload, updatedAt: pastDate(500) }),
+        metaRef.update({ updatedAt: pastDate(500), ...payload }),
         `meta update: ${caseName}`
       );
     }
 
-    // Reject writes/deletes to non-'state' meta document IDs
+    // Reject reads, lists, writes, or deletes on non-'state' meta docs/collection
     await expectFails(
       metaDoc("other").set(validMetaPayload()),
       "create non-state meta doc"
     );
+    await expectFails(metaDoc("other").get(), "get non-state meta doc");
     await expectFails(metaDoc("other").delete(), "delete non-state meta doc");
+    await expectFails(metaCol.get(), "list journal_meta");
 
     // Allow owner to delete journal_meta/state idempotently (even when already missing)
     await assertSucceeds(metaRef.delete());
     await assertSucceeds(metaRef.delete());
   });
 
-  // --- TASK CREATE, VALIDATION, AND ACTION-BASED UPDATES ---
+  // --- TASK CREATE, VALIDATION, BOUNDARIES, AND ACTION-BASED UPDATES ---
 
-  test("Owner can create valid Kotlin task payloads (with and without optional fields) and reject invalid payloads", async () => {
+  test("Owner can create valid task payloads (including min/max boundaries) and reject invalid payloads or task IDs", async () => {
     const { taskRef } = userRefs(
       testEnv.authenticatedContext(ALICE_UID).firestore()
     );
 
-    // Valid creates: minimal, carried-over with targetDate/originTaskId, and undo restores
-    for (const [id, overrides] of [
-      [TASK_ID_1, {}],
+    const maxValidId = "a_-" + "b".repeat(125);
+    const maxValidOriginId = "o_-" + "c".repeat(125);
+
+    // Valid creates: minimal, carried-over, undo restores, min boundaries, and max boundaries
+    for (const [id, payload] of [
+      [TASK_ID_1, validTaskPayload()],
       [
         TASK_ID_2,
-        {
-          activeMonth: "2026-12",
-          targetDate: "2026-12-10",
-          carryoverCount: 1,
-          originTaskId: TASK_ID_1,
-        },
+        carriedTaskPayload(TASK_ID_1, "2026-12", { targetDate: "2026-12-10" }),
+      ],
+      ["task-undo-done", resolvedTaskPayload("DONE")],
+      ["task-undo-crossed", resolvedTaskPayload("CROSSED_OUT")],
+      [
+        "a",
+        validTaskPayload({
+          title: "x",
+          carryoverCount: 0,
+          sortOrder: 0,
+          clientCreatedAtEpochMillis: 0,
+          resolvedAtEpochMillis: 0,
+        }),
       ],
       [
-        "task-undo-done",
-        { status: "DONE", resolvedAtEpochMillis: Date.now() - 1000 },
-      ],
-      [
-        "task-undo-crossed",
-        { status: "CROSSED_OUT", resolvedAtEpochMillis: Date.now() - 1000 },
+        maxValidId,
+        validTaskPayload({
+          title: "t".repeat(500),
+          carryoverCount: 1000,
+          originTaskId: maxValidOriginId,
+          sortOrder: 1000000,
+        }),
       ],
     ]) {
-      await assertSucceeds(taskRef(id).set(validTaskPayload(overrides)));
+      await assertSucceeds(taskRef(id).set(payload));
     }
 
     const futureTs = new Date(Date.now() + 60000);
-    for (const [caseName, docId, overrides] of [
+    const tooLongId = "d".repeat(129);
+    for (const [caseName, docId, payload] of [
       [
         "direct MIGRATED create",
         "task-create-migrated",
-        { status: "MIGRATED", resolvedAtEpochMillis: Date.now() - 1000 },
+        resolvedTaskPayload("MIGRATED"),
       ],
-      ["carryover without origin", "task-carryover-no-origin", { carryoverCount: 1 }],
+      [
+        "carryover without origin",
+        "task-carryover-no-origin",
+        validTaskPayload({ carryoverCount: 1 }),
+      ],
       [
         "fresh task with origin",
         "task-fresh-with-origin",
-        { carryoverCount: 0, originTaskId: TASK_ID_1 },
+        validTaskPayload({ carryoverCount: 0, originTaskId: TASK_ID_1 }),
       ],
       [
         "self-referential origin",
         "task-self-origin",
-        { carryoverCount: 1, originTaskId: "task-self-origin" },
+        carriedTaskPayload("task-self-origin", "2026-11"),
       ],
-      ["@DocumentId id in body", "task-with-id-field", { id: "task-with-id-field" }],
-      ["ghost field", "task-ghost-field", { isVerified: true }],
-      ["blank title", "task-blank-title", { title: "" }],
-      ["spaces-only title", "task-spaces-title", { title: "   " }],
-      ["tabs/newlines title", "task-tabs-newlines-title", { title: " \t\n " }],
-      ["501-char title", "task-long-title", { title: "a".repeat(501) }],
+      [
+        "@DocumentId id in body",
+        "task-with-id-field",
+        validTaskPayload({ id: "task-with-id-field" }),
+      ],
+      ["ghost field", "task-ghost-field", validTaskPayload({ isVerified: true })],
+      ["blank title", "task-blank-title", validTaskPayload({ title: "" })],
+      ["spaces-only title", "task-spaces-title", validTaskPayload({ title: "   " })],
+      [
+        "tabs/newlines title",
+        "task-tabs-newlines-title",
+        validTaskPayload({ title: " \t\n " }),
+      ],
+      ["501-char title", "task-long-title", validTaskPayload({ title: "a".repeat(501) })],
+      [
+        "501-char whitespace title",
+        "task-long-ws-title",
+        validTaskPayload({ title: " ".repeat(501) }),
+      ],
+      [
+        "missing required loggedDate",
+        "task-missing-logged-date",
+        withoutKeys(validTaskPayload(), "loggedDate"),
+      ],
       [
         "future server timestamps",
         "task-future-ts",
-        { createdAt: futureTs, updatedAt: futureTs },
+        validTaskPayload({ createdAt: futureTs, updatedAt: futureTs }),
       ],
-      ["invalid status enum", "task-bad-status", { status: "ARCHIVED" }],
+      [
+        "invalid status enum",
+        "task-bad-status",
+        validTaskPayload({ status: "ARCHIVED" }),
+      ],
+      [
+        "negative carryoverCount",
+        "bad-carryover-neg",
+        validTaskPayload({ carryoverCount: -1 }),
+      ],
+      [
+        "carryoverCount > 1000",
+        "bad-carryover-high",
+        validTaskPayload({ carryoverCount: 1001, originTaskId: TASK_ID_1 }),
+      ],
+      [
+        "float carryoverCount",
+        "bad-carryover-float",
+        validTaskPayload({ carryoverCount: 1.5, originTaskId: TASK_ID_1 }),
+      ],
+      ["negative sortOrder", "bad-sort-neg", validTaskPayload({ sortOrder: -1 })],
+      [
+        "sortOrder > 1_000_000",
+        "bad-sort-high",
+        validTaskPayload({ sortOrder: 1000001 }),
+      ],
+      ["float sortOrder", "bad-sort-float", validTaskPayload({ sortOrder: 1.5 })],
+      [
+        "negative clientCreatedAtEpochMillis",
+        "bad-created-millis-neg",
+        validTaskPayload({ clientCreatedAtEpochMillis: -1 }),
+      ],
+      [
+        "float clientCreatedAtEpochMillis",
+        "bad-created-millis-float",
+        validTaskPayload({ clientCreatedAtEpochMillis: 1.5 }),
+      ],
+      [
+        "negative resolvedAtEpochMillis",
+        "bad-resolved-millis-neg",
+        validTaskPayload({ resolvedAtEpochMillis: -1 }),
+      ],
+      [
+        "float resolvedAtEpochMillis",
+        "bad-resolved-millis-float",
+        validTaskPayload({ resolvedAtEpochMillis: 1.5 }),
+      ],
+      [
+        "originTaskId > 128 chars",
+        "bad-origin-len",
+        carriedTaskPayload(tooLongId, "2026-11"),
+      ],
+      [
+        "originTaskId invalid chars",
+        "bad-origin-chars",
+        carriedTaskPayload("origin.with.dot", "2026-11"),
+      ],
+      [
+        "invalid loggedDate month 00",
+        "bad-logged-date",
+        validTaskPayload({ loggedDate: "2026-00-10" }),
+      ],
+      [
+        "invalid activeMonth 00",
+        "bad-active-month",
+        validTaskPayload({ activeMonth: "2026-00" }),
+      ],
+      [
+        "invalid targetDate month 13",
+        "bad-target-date",
+        validTaskPayload({ targetDate: "2026-13-01" }),
+      ],
+      ["null targetDate", "null-target-date", validTaskPayload({ targetDate: null })],
     ]) {
-      await expectFails(
-        taskRef(docId).set(validTaskPayload(overrides)),
-        `task create: ${caseName}`
-      );
+      await expectFails(taskRef(docId).set(payload), `task create: ${caseName}`);
+    }
+
+    // ID length (> 128) and character-set violations rejected on taskId
+    for (const [caseName, badId, checkGetDelete] of [
+      ["129-char taskId", tooLongId, true],
+      ["dotted taskId", "task.with.dot", true],
+      ["spaced taskId", "task with space", false],
+      ["dollar taskId", "task$invalid", false],
+    ]) {
+      await expectFails(taskRef(badId).set(validTaskPayload()), `set ${caseName}`);
+      if (checkGetDelete) {
+        await expectFails(taskRef(badId).get(), `get ${caseName}`);
+        await expectFails(taskRef(badId).delete(), `delete ${caseName}`);
+      }
     }
   });
 
-  test("Owner can perform single-write atomic task updates (details, status, or combined), while terminal MIGRATED and immutable fields stay locked", async () => {
+  test("Owner can perform single-write atomic task updates, enforce boundaries and status transitions, and lock terminal MIGRATED", async () => {
     const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+    const FieldValue = fieldValue(aliceDb);
     const { metaRef, taskRef } = userRefs(aliceDb);
     const task = taskRef(TASK_ID_1);
 
     await assertSucceeds(metaRef.set(validMetaPayload()));
     await assertSucceeds(task.set(validTaskPayload()));
 
-    // Edit title & targetDate, reject whitespace-only title
+    // Edit title & targetDate
     await assertSucceeds(
       task.update({
         title: "Refine Q4 goals",
@@ -333,41 +527,32 @@ describe("Firestore Security Rules", () => {
         updatedAt: pastDate(1000),
       })
     );
-    await expectFails(
-      task.update({ title: "   \t\n ", updatedAt: pastDate(950) }),
-      "whitespace-only title update"
-    );
 
     // Carried-over task updates succeed while immutable carryover/origin stay intact
     const carried = taskRef(TASK_ID_2);
-    await assertSucceeds(
-      carried.set(
-        validTaskPayload({
-          activeMonth: "2026-12",
-          carryoverCount: 1,
-          originTaskId: TASK_ID_1,
-        })
-      )
-    );
+    await assertSucceeds(carried.set(carriedTaskPayload(TASK_ID_1)));
     await assertSucceeds(
       carried.update({ title: "Updated carried task", updatedAt: pastDate(920) })
     );
 
-    // Mark DONE, then combined details + reopen update atomically in a single write
+    // Max-boundary update succeeds
     await assertSucceeds(
       task.update({
-        status: "DONE",
-        resolvedAtEpochMillis: Date.now() - 900,
-        updatedAt: pastDate(900),
+        title: "m".repeat(500),
+        sortOrder: 1000000,
+        updatedAt: FieldValue.serverTimestamp(),
       })
     );
+
+    // Mark DONE, then combined details + reopen update atomically in a single write
+    await assertSucceeds(task.update(statusUpdatePayload("DONE", pastDate(900))));
     await assertSucceeds(
       task.update({
         title: "Reopened with refined title",
         targetDate: "2026-12-08",
         sortOrder: 3,
         status: "OPEN",
-        resolvedAtEpochMillis: fieldValue(aliceDb).delete(),
+        resolvedAtEpochMillis: FieldValue.delete(),
         updatedAt: pastDate(800),
       })
     );
@@ -378,7 +563,16 @@ describe("Firestore Security Rules", () => {
     assert.equal(afterCombined.status, "OPEN");
     assert.equal("resolvedAtEpochMillis" in afterCombined, false);
 
+    // Reject invalid active-task updates (boundaries, ghost fields, immutable fields)
     for (const [caseName, payload] of [
+      ["whitespace-only title", { title: "   \t\n " }],
+      ["501-char title", { title: "m".repeat(501) }],
+      ["negative sortOrder", { sortOrder: -1 }],
+      ["sortOrder > 1_000_000", { sortOrder: 1000001 }],
+      [
+        "negative resolvedAtEpochMillis",
+        { status: "DONE", resolvedAtEpochMillis: -1 },
+      ],
       [
         "ghost field mixed with allowed fields",
         { title: "Sneaky ghost update", status: "DONE", isVerified: true },
@@ -392,14 +586,21 @@ describe("Firestore Security Rules", () => {
       );
     }
 
+    // Transitioning DONE or CROSSED_OUT to MIGRATED is rejected (only OPEN -> MIGRATED is valid)
+    for (const [id, status] of [
+      ["task-done-no-migrate", "DONE"],
+      ["task-crossed-no-migrate", "CROSSED_OUT"],
+    ]) {
+      await assertSucceeds(taskRef(id).set(resolvedTaskPayload(status)));
+      await expectFails(
+        taskRef(id).update(statusUpdatePayload("MIGRATED", FieldValue.serverTimestamp())),
+        `transition ${status} -> MIGRATED`
+      );
+      assert.equal((await taskRef(id).get()).data().status, status);
+    }
+
     // Mark MIGRATED (terminal state) and verify updates & delete are locked while journal_meta/state exists
-    await assertSucceeds(
-      task.update({
-        status: "MIGRATED",
-        resolvedAtEpochMillis: Date.now() - 700,
-        updatedAt: pastDate(700),
-      })
-    );
+    await assertSucceeds(task.update(statusUpdatePayload("MIGRATED", pastDate(700))));
     for (const [caseName, payload] of [
       ["reopen MIGRATED task", { status: "OPEN" }],
       ["edit title of MIGRATED task", { title: "Mutate archived task" }],
@@ -418,19 +619,13 @@ describe("Firestore Security Rules", () => {
     );
 
     await assertSucceeds(metaRef.set(validMetaPayload()));
-    for (const [id, overrides] of [
-      [TASK_ID_1, { activeMonth: "2026-10" }],
-      [TASK_ID_2, { activeMonth: "2026-11" }],
-      [
-        "task-done-del",
-        { status: "DONE", resolvedAtEpochMillis: Date.now() - 1000 },
-      ],
-      [
-        "task-crossed-del",
-        { status: "CROSSED_OUT", resolvedAtEpochMillis: Date.now() - 1000 },
-      ],
+    for (const [id, payload] of [
+      [TASK_ID_1, validTaskPayload({ activeMonth: "2026-10" })],
+      [TASK_ID_2, validTaskPayload({ activeMonth: "2026-11" })],
+      ["task-done-del", resolvedTaskPayload("DONE")],
+      ["task-crossed-del", resolvedTaskPayload("CROSSED_OUT")],
     ]) {
-      await assertSucceeds(taskRef(id).set(validTaskPayload(overrides)));
+      await assertSucceeds(taskRef(id).set(payload));
     }
 
     // Mirror Kotlin FirestoreTaskRepository queries
@@ -443,7 +638,12 @@ describe("Firestore Security Rules", () => {
     await assertSucceeds(tasksCol.get());
 
     // Delete OPEN, DONE, CROSSED_OUT, and missing (idempotent) task docs
-    for (const id of [TASK_ID_2, "task-done-del", "task-crossed-del", "task-does-not-exist"]) {
+    for (const id of [
+      TASK_ID_2,
+      "task-done-del",
+      "task-crossed-del",
+      "task-does-not-exist",
+    ]) {
       await assertSucceeds(taskRef(id).delete());
     }
   });
@@ -455,70 +655,61 @@ describe("Firestore Security Rules", () => {
     const FieldValue = fieldValue(aliceDb);
     const { metaRef, taskRef } = userRefs(aliceDb);
     const task = taskRef(TASK_ID_1);
+    const task2 = taskRef(TASK_ID_2);
 
     await assertSucceeds(
       metaRef.set(validMetaPayload({ lastDailyReflectionDate: "2026-11-29" }))
     );
     await assertSucceeds(
-      task.set(
-        validTaskPayload({
-          status: "DONE",
-          targetDate: "2026-12-05",
-          resolvedAtEpochMillis: Date.now() - 1000,
+      task.set(resolvedTaskPayload("DONE", { targetDate: "2026-12-05" }))
+    );
+    await assertSucceeds(
+      task2.set(validTaskPayload({ targetDate: "2026-12-15" }))
+    );
+
+    for (const [label, ref, deletedField, extraFields, expectedFields] of [
+      [
+        "clear task targetDate",
+        task,
+        "targetDate",
+        { title: "Goal without deadline", sortOrder: 2 },
+        { title: "Goal without deadline", sortOrder: 2 },
+      ],
+      [
+        "clear task resolvedAtEpochMillis on reopen",
+        task,
+        "resolvedAtEpochMillis",
+        { status: "OPEN" },
+        { status: "OPEN" },
+      ],
+      [
+        "clear meta lastDailyReflectionDate",
+        metaRef,
+        "lastDailyReflectionDate",
+        {},
+        {},
+      ],
+      [
+        "clear task2 targetDate while marking DONE",
+        task2,
+        "targetDate",
+        { status: "DONE", resolvedAtEpochMillis: Date.now() - 500 },
+        { status: "DONE" },
+      ],
+    ]) {
+      await assertSucceeds(
+        ref.update({
+          ...extraFields,
+          [deletedField]: FieldValue.delete(),
+          updatedAt: FieldValue.serverTimestamp(),
         })
-      )
-    );
-
-    // Delete optional targetDate, resolvedAtEpochMillis, and lastDailyReflectionDate
-    await assertSucceeds(
-      task.update({
-        title: "Goal without deadline",
-        sortOrder: 2,
-        targetDate: FieldValue.delete(),
-        updatedAt: FieldValue.serverTimestamp(),
-      })
-    );
-    const afterClearTarget = (await task.get()).data();
-    assert.equal(afterClearTarget.title, "Goal without deadline");
-    assert.equal("targetDate" in afterClearTarget, false);
-
-    await assertSucceeds(
-      task.update({
-        status: "OPEN",
-        resolvedAtEpochMillis: FieldValue.delete(),
-        updatedAt: FieldValue.serverTimestamp(),
-      })
-    );
-    const afterReopen = (await task.get()).data();
-    assert.equal(afterReopen.status, "OPEN");
-    assert.equal("resolvedAtEpochMillis" in afterReopen, false);
-
-    await assertSucceeds(
-      metaRef.update({
-        lastDailyReflectionDate: FieldValue.delete(),
-        updatedAt: FieldValue.serverTimestamp(),
-      })
-    );
-    assert.equal("lastDailyReflectionDate" in (await metaRef.get()).data(), false);
-
-    // Clearing targetDate while transitioning status succeeds atomically in a single update
-    await assertSucceeds(
-      task.update({
-        targetDate: "2026-12-15",
-        updatedAt: FieldValue.serverTimestamp(),
-      })
-    );
-    await assertSucceeds(
-      task.update({
-        targetDate: FieldValue.delete(),
-        status: "DONE",
-        resolvedAtEpochMillis: Date.now() - 500,
-        updatedAt: FieldValue.serverTimestamp(),
-      })
-    );
-    const afterAtomic = (await task.get()).data();
-    assert.equal(afterAtomic.status, "DONE");
-    assert.equal("targetDate" in afterAtomic, false);
+      );
+      const updated = (await ref.get()).data();
+      assert.equal(deletedField in updated, false, `${label}: ${deletedField} should be deleted`);
+      for (const [k, v] of Object.entries(expectedFields)) {
+        assert.equal(updated[k], v, `${label}: ${k} mismatch`);
+      }
+    }
 
     // Reject FieldValue.delete() on required or immutable task/meta fields
     for (const [caseName, ref, field] of [
@@ -535,131 +726,6 @@ describe("Firestore Security Rules", () => {
         }),
         caseName
       );
-    }
-  });
-
-  // --- NUMERIC, STRING, DATE & ID BOUNDARY LIMITS ---
-
-  test("Task and ID boundary limits are strictly enforced on create, read, and update", async () => {
-    const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
-    const FieldValue = fieldValue(aliceDb);
-    const { taskRef } = userRefs(aliceDb);
-
-    // Minimum valid boundaries (1-char ID, 1-char title, 0 counters/timestamps)
-    await assertSucceeds(
-      taskRef("a").set(
-        validTaskPayload({
-          title: "x",
-          carryoverCount: 0,
-          sortOrder: 0,
-          clientCreatedAtEpochMillis: 0,
-          resolvedAtEpochMillis: 0,
-        })
-      )
-    );
-
-    // Maximum valid boundaries (128-char ID, 500-char title, carryoverCount 1000, sortOrder 1_000_000)
-    const maxValidId = "a_-" + "b".repeat(125);
-    const maxValidOriginId = "o_-" + "c".repeat(125);
-    await assertSucceeds(
-      taskRef(maxValidId).set(
-        validTaskPayload({
-          title: "t".repeat(500),
-          carryoverCount: 1000,
-          originTaskId: maxValidOriginId,
-          sortOrder: 1000000,
-        })
-      )
-    );
-
-    // Update at max boundaries succeeds, while exceeding fails
-    await assertSucceeds(
-      taskRef("a").update({
-        title: "m".repeat(500),
-        sortOrder: 1000000,
-        updatedAt: FieldValue.serverTimestamp(),
-      })
-    );
-    for (const [caseName, payload] of [
-      ["update title 501 chars", { title: "m".repeat(501) }],
-      ["update negative sortOrder", { sortOrder: -1 }],
-      ["update sortOrder > 1_000_000", { sortOrder: 1000001 }],
-      [
-        "update negative resolvedAtEpochMillis",
-        { status: "DONE", resolvedAtEpochMillis: -1 },
-      ],
-    ]) {
-      await expectFails(
-        taskRef("a").update({
-          ...payload,
-          updatedAt: FieldValue.serverTimestamp(),
-        }),
-        caseName
-      );
-    }
-
-    // Numeric, originTaskId, and date/month boundary rejections on create
-    const tooLongId = "d".repeat(129);
-    for (const [caseName, docId, overrides] of [
-      ["negative carryoverCount", "bad-carryover-neg", { carryoverCount: -1 }],
-      [
-        "carryoverCount > 1000",
-        "bad-carryover-high",
-        { carryoverCount: 1001, originTaskId: TASK_ID_1 },
-      ],
-      [
-        "float carryoverCount",
-        "bad-carryover-float",
-        { carryoverCount: 1.5, originTaskId: TASK_ID_1 },
-      ],
-      ["negative sortOrder", "bad-sort-neg", { sortOrder: -1 }],
-      ["sortOrder > 1_000_000", "bad-sort-high", { sortOrder: 1000001 }],
-      ["float sortOrder", "bad-sort-float", { sortOrder: 1.5 }],
-      [
-        "negative clientCreatedAtEpochMillis",
-        "bad-created-millis-neg",
-        { clientCreatedAtEpochMillis: -1 },
-      ],
-      [
-        "negative resolvedAtEpochMillis",
-        "bad-resolved-millis-neg",
-        { resolvedAtEpochMillis: -1 },
-      ],
-      [
-        "originTaskId > 128 chars",
-        "bad-origin-len",
-        { carryoverCount: 1, originTaskId: tooLongId },
-      ],
-      [
-        "originTaskId invalid chars",
-        "bad-origin-chars",
-        { carryoverCount: 1, originTaskId: "origin.with.dot" },
-      ],
-      ["invalid loggedDate month 00", "bad-logged-date", { loggedDate: "2026-00-10" }],
-      ["invalid activeMonth 00", "bad-active-month", { activeMonth: "2026-00" }],
-      ["invalid targetDate month 13", "bad-target-date", { targetDate: "2026-13-01" }],
-      ["null targetDate", "null-target-date", { targetDate: null }],
-    ]) {
-      await expectFails(
-        taskRef(docId).set(validTaskPayload(overrides)),
-        `boundary create: ${caseName}`
-      );
-    }
-
-    // ID length (> 128) and character-set violations rejected on taskId
-    for (const [caseName, badId, checkGet] of [
-      ["129-char taskId", tooLongId, true],
-      ["dotted taskId", "task.with.dot", true],
-      ["spaced taskId", "task with space", false],
-      ["dollar taskId", "task$invalid", false],
-    ]) {
-      await expectFails(
-        taskRef(badId).set(validTaskPayload()),
-        `set ${caseName}`
-      );
-      if (checkGet) {
-        await expectFails(taskRef(badId).get(), `get ${caseName}`);
-      }
     }
   });
 
@@ -683,21 +749,16 @@ describe("Firestore Security Rules", () => {
       ["nov-cross", "CROSSED_OUT"],
       ["nov-done", "DONE"],
     ]) {
-      rolloverBatch.update(taskRef(id), {
-        status,
-        resolvedAtEpochMillis: resolvedAtMillis,
-        updatedAt: FieldValue.serverTimestamp(),
-      });
+      rolloverBatch.update(
+        taskRef(id),
+        statusUpdatePayload(status, FieldValue.serverTimestamp(), {
+          resolvedAtEpochMillis: resolvedAtMillis,
+        })
+      );
     }
     rolloverBatch.set(
       taskRef("dec-carried"),
-      validTaskPayload({
-        activeMonth: "2026-12",
-        carryoverCount: 1,
-        originTaskId: "nov-migrate",
-        createdAt: FieldValue.serverTimestamp(),
-        updatedAt: FieldValue.serverTimestamp(),
-      })
+      carriedTaskPayload("nov-migrate", "2026-12", serverTimestamps(aliceDb))
     );
     rolloverBatch.update(metaRef, {
       activeYearMonth: "2026-12",
@@ -722,27 +783,24 @@ describe("Firestore Security Rules", () => {
     await assertSucceeds(taskRef("oct-open").set(validTaskPayload({ activeMonth: "2026-10" })));
 
     const firstMetaBatch = aliceDb.batch();
-    firstMetaBatch.update(taskRef("oct-open"), {
-      status: "MIGRATED",
-      resolvedAtEpochMillis: resolvedAtMillis,
-      updatedAt: FieldValue.serverTimestamp(),
-    });
-    firstMetaBatch.set(
-      taskRef("nov-carried"),
-      validTaskPayload({
-        activeMonth: "2026-11",
-        carryoverCount: 1,
-        originTaskId: "oct-open",
-        createdAt: FieldValue.serverTimestamp(),
-        updatedAt: FieldValue.serverTimestamp(),
+    firstMetaBatch.update(
+      taskRef("oct-open"),
+      statusUpdatePayload("MIGRATED", FieldValue.serverTimestamp(), {
+        resolvedAtEpochMillis: resolvedAtMillis,
       })
     );
-    firstMetaBatch.set(metaRef, {
-      activeYearMonth: "2026-11",
-      lastDailyReflectionDate: "2026-11-01",
-      createdAt: FieldValue.serverTimestamp(),
-      updatedAt: FieldValue.serverTimestamp(),
-    });
+    firstMetaBatch.set(
+      taskRef("nov-carried"),
+      carriedTaskPayload("oct-open", "2026-11", serverTimestamps(aliceDb))
+    );
+    firstMetaBatch.set(
+      metaRef,
+      validMetaPayload({
+        activeYearMonth: "2026-11",
+        lastDailyReflectionDate: "2026-11-01",
+        ...serverTimestamps(aliceDb),
+      })
+    );
     await assertSucceeds(firstMetaBatch.commit());
 
     assert.equal((await metaRef.get()).data().activeYearMonth, "2026-11");
@@ -758,22 +816,15 @@ describe("Firestore Security Rules", () => {
     await assertSucceeds(metaRef.set(validMetaPayload({ activeYearMonth: "2026-11" })));
     await assertSucceeds(taskRef("nov-open").set(validTaskPayload({ activeMonth: "2026-11" })));
 
-    // Failure 1: Backward activeYearMonth aborts sibling task migration and target creation
+    // Backward activeYearMonth aborts sibling task migration and carried-over task creation
     const backwardBatch = aliceDb.batch();
-    backwardBatch.update(taskRef("nov-open"), {
-      status: "MIGRATED",
-      resolvedAtEpochMillis: Date.now() - 500,
-      updatedAt: FieldValue.serverTimestamp(),
-    });
+    backwardBatch.update(
+      taskRef("nov-open"),
+      statusUpdatePayload("MIGRATED", FieldValue.serverTimestamp())
+    );
     backwardBatch.set(
       taskRef("should-not-exist"),
-      validTaskPayload({
-        activeMonth: "2026-12",
-        carryoverCount: 1,
-        originTaskId: "nov-open",
-        createdAt: FieldValue.serverTimestamp(),
-        updatedAt: FieldValue.serverTimestamp(),
-      })
+      carriedTaskPayload("nov-open", "2026-12", serverTimestamps(aliceDb))
     );
     backwardBatch.update(metaRef, {
       activeYearMonth: "2026-10",
@@ -783,72 +834,6 @@ describe("Firestore Security Rules", () => {
     assert.equal((await taskRef("nov-open").get()).data().status, "OPEN");
     assert.equal((await taskRef("should-not-exist").get()).exists, false);
     assert.equal((await metaRef.get()).data().activeYearMonth, "2026-11");
-
-    // Failure 2: Self-referential originTaskId aborts valid sibling meta advance
-    const badOriginBatch = aliceDb.batch();
-    badOriginBatch.set(
-      taskRef("self-ref-target"),
-      validTaskPayload({
-        activeMonth: "2026-12",
-        carryoverCount: 1,
-        originTaskId: "self-ref-target",
-        createdAt: FieldValue.serverTimestamp(),
-        updatedAt: FieldValue.serverTimestamp(),
-      })
-    );
-    badOriginBatch.update(metaRef, {
-      activeYearMonth: "2026-12",
-      updatedAt: FieldValue.serverTimestamp(),
-    });
-    await expectFails(badOriginBatch.commit(), "rollover batch self-referential originTaskId");
-    assert.equal((await metaRef.get()).data().activeYearMonth, "2026-11");
-
-    // Failure 3: Attempting to close an already-MIGRATED task aborts sibling meta advance
-    await assertSucceeds(
-      taskRef("nov-open").update({
-        status: "MIGRATED",
-        resolvedAtEpochMillis: Date.now() - 400,
-        updatedAt: FieldValue.serverTimestamp(),
-      })
-    );
-    const terminalLockBatch = aliceDb.batch();
-    terminalLockBatch.update(taskRef("nov-open"), {
-      status: "CROSSED_OUT",
-      resolvedAtEpochMillis: Date.now() - 300,
-      updatedAt: FieldValue.serverTimestamp(),
-    });
-    terminalLockBatch.update(metaRef, {
-      activeYearMonth: "2026-12",
-      updatedAt: FieldValue.serverTimestamp(),
-    });
-    await expectFails(terminalLockBatch.commit(), "rollover batch on already-MIGRATED task");
-    assert.equal((await taskRef("nov-open").get()).data().status, "MIGRATED");
-    assert.equal((await metaRef.get()).data().activeYearMonth, "2026-11");
-
-    // Failure 4: Transitioning DONE or CROSSED_OUT to MIGRATED is rejected (only OPEN -> MIGRATED is valid)
-    for (const [id, status] of [
-      ["nov-done", "DONE"],
-      ["nov-crossed", "CROSSED_OUT"],
-    ]) {
-      await assertSucceeds(
-        taskRef(id).set(
-          validTaskPayload({
-            activeMonth: "2026-11",
-            status,
-            resolvedAtEpochMillis: Date.now() - 500,
-          })
-        )
-      );
-      await expectFails(
-        taskRef(id).update({
-          status: "MIGRATED",
-          resolvedAtEpochMillis: Date.now() - 200,
-          updatedAt: FieldValue.serverTimestamp(),
-        }),
-        `transition ${status} -> MIGRATED`
-      );
-      assert.equal((await taskRef(id).get()).data().status, status);
-    }
   });
 
   // --- ACCOUNT DELETION (STATE-GATED MIGRATED UNLOCK) ---
@@ -862,11 +847,7 @@ describe("Firestore Security Rules", () => {
     await assertSucceeds(taskRef(TASK_ID_1).set(validTaskPayload({ activeMonth: "2026-11" })));
     await assertSucceeds(taskRef(TASK_ID_2).set(validTaskPayload({ activeMonth: "2026-12" })));
     await assertSucceeds(
-      taskRef(TASK_ID_1).update({
-        status: "MIGRATED",
-        resolvedAtEpochMillis: Date.now() - 500,
-        updatedAt: pastDate(500),
-      })
+      taskRef(TASK_ID_1).update(statusUpdatePayload("MIGRATED", pastDate(500)))
     );
 
     // While journal_meta/state exists, MIGRATED task cannot be deleted
@@ -899,34 +880,6 @@ describe("Firestore Security Rules", () => {
   });
 
   // --- ARCHIVED MONTHS INDEX ---
-
-  test("Archived months: unauthenticated and cross-user access are denied across all operations", async () => {
-    await testEnv.withSecurityRulesDisabled(async (context) => {
-      const bob = userRefs(context.firestore(), BOB_UID);
-      await bob.archivedMonthRef("2026-11").set(validArchivedMonthPayload("2026-11"));
-    });
-
-    const unauth = userRefs(testEnv.unauthenticatedContext().firestore(), ALICE_UID);
-    for (const [label, op] of [
-      ["unauth get", () => unauth.archivedMonthRef("2026-11").get()],
-      ["unauth list", () => unauth.archivedMonthsCol.get()],
-      ["unauth create", () => unauth.archivedMonthRef("2026-11").set(validArchivedMonthPayload("2026-11"))],
-      ["unauth delete", () => unauth.archivedMonthRef("2026-11").delete()],
-    ]) {
-      await expectFails(op(), label);
-    }
-
-    const aliceOnBob = userRefs(testEnv.authenticatedContext(ALICE_UID).firestore(), BOB_UID);
-    for (const [label, op] of [
-      ["cross-user get", () => aliceOnBob.archivedMonthRef("2026-11").get()],
-      ["cross-user list", () => aliceOnBob.archivedMonthsCol.get()],
-      ["cross-user create", () => aliceOnBob.archivedMonthRef("2026-10").set(validArchivedMonthPayload("2026-10"))],
-      ["cross-user update", () => aliceOnBob.archivedMonthRef("2026-11").update({ archivedAt: pastDate(500) })],
-      ["cross-user delete", () => aliceOnBob.archivedMonthRef("2026-11").delete()],
-    ]) {
-      await expectFails(op(), label);
-    }
-  });
 
   test("Archived months: owner can create valid records, paginate descending, and delete, while updates and malformed payloads fail", async () => {
     const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
@@ -968,8 +921,8 @@ describe("Firestore Security Rules", () => {
       ["invalid monthId", "2026-13", validArchivedMonthPayload("2026-13")],
       ["non-monthId", "bad-id", validArchivedMonthPayload("bad-id")],
       ["mismatched yearMonth", "2026-09", validArchivedMonthPayload("2026-08")],
-      ["missing archivedAt", "2026-09", { yearMonth: "2026-09" }],
-      ["missing yearMonth", "2026-09", { archivedAt: pastDate() }],
+      ["missing archivedAt", "2026-09", withoutKeys(validArchivedMonthPayload("2026-09"), "archivedAt")],
+      ["missing yearMonth", "2026-09", withoutKeys(validArchivedMonthPayload("2026-09"), "yearMonth")],
       ["extra field", "2026-09", { ...validArchivedMonthPayload("2026-09"), taskCount: 5 }],
       ["future archivedAt", "2026-09", validArchivedMonthPayload("2026-09", { archivedAt: futureDate })],
       ["non-timestamp archivedAt", "2026-09", validArchivedMonthPayload("2026-09", { archivedAt: "2026-09-01" })],
