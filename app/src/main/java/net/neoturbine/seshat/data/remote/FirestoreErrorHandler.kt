@@ -7,9 +7,6 @@ import net.neoturbine.seshat.domain.port.DiagnosticReporter
 
 private const val TAG = "FirestoreError"
 private const val DIAGNOSTIC_CATEGORY_FIRESTORE = "firestore"
-private val USER_PATH_SEGMENT_REGEX = Regex("""\busers/([^/\s]+)""")
-private const val UNAUTHENTICATED_SEGMENT = "unauthenticated"
-private const val REDACTED_USER_PATH = "users/<redacted>"
 
 /**
  * Logs concise, PII-free diagnostics for non-transient Firestore failures—and forwards them to
@@ -28,9 +25,10 @@ fun logFirestoreFailure(
 
     val rootError = firestoreError ?: error
     val code = firestoreError?.code?.name ?: rootError::class.simpleName ?: "UnknownError"
-    val redactedPath = redactFirestorePath(path)?.takeIf { it.isNotBlank() } ?: "<unknown>"
+    val redactedPath =
+        DiagnosticSanitizer.sanitizeNullableText(path)?.takeIf { it.isNotBlank() } ?: "<unknown>"
     val rawMessage = rootError.message ?: rootError.toString()
-    val redactedMessage = redactFirestorePath(rawMessage) ?: rawMessage
+    val redactedMessage = DiagnosticSanitizer.sanitizeText(rawMessage)
     val formattedMessage = "Firestore failure [$code] at $redactedPath: $redactedMessage"
     logger(TAG, formattedMessage)
     diagnosticReporter.recordNonFatal(
@@ -43,14 +41,6 @@ fun logFirestoreFailure(
                 "firestore_path" to redactedPath,
             ),
     )
-}
-
-internal fun redactFirestorePath(path: String?): String? {
-    if (path.isNullOrBlank()) return path
-    return USER_PATH_SEGMENT_REGEX.replace(path) { match ->
-        val uidSegment = match.groupValues[1]
-        if (uidSegment == UNAUTHENTICATED_SEGMENT) match.value else REDACTED_USER_PATH
-    }
 }
 
 fun findFirestoreException(error: Throwable): FirebaseFirestoreException? =

@@ -15,30 +15,6 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class FirestoreErrorHandlerTest {
     @Test
-    fun `redactFirestorePath redacts user UID segment while preserving collection and doc IDs`() {
-        assertEquals(
-            "users/<redacted>/tasks/task-123",
-            redactFirestorePath("users/alice_uid_123/tasks/task-123"),
-        )
-        assertEquals(
-            "users/<redacted>/journal_meta/state",
-            redactFirestorePath("users/alice_uid_123/journal_meta/state"),
-        )
-    }
-
-    @Test
-    fun `redactFirestorePath preserves unauthenticated sentinel non-user paths null and blank paths`() {
-        assertEquals(
-            "users/unauthenticated/journal_meta/state",
-            redactFirestorePath("users/unauthenticated/journal_meta/state"),
-        )
-        assertEquals("system/health", redactFirestorePath("system/health"))
-        assertNull(redactFirestorePath(null))
-        assertEquals("", redactFirestorePath(""))
-        assertEquals("   ", redactFirestorePath("   "))
-    }
-
-    @Test
     fun `findFirestoreException returns matching cause or null when absent`() {
         val firestoreError =
             FirebaseFirestoreException(
@@ -102,7 +78,7 @@ class FirestoreErrorHandlerTest {
         val reported = mutableListOf<Triple<String, Throwable, Map<String, String>>>()
         val error =
             FirebaseFirestoreException(
-                "Missing permissions for users/alice_uid_123/tasks/task-99",
+                "Missing permissions for example@example.com at users/alice_uid_123/tasks/task-99",
                 FirebaseFirestoreException.Code.PERMISSION_DENIED,
             )
 
@@ -119,9 +95,15 @@ class FirestoreErrorHandlerTest {
         val (tag, message) = logged.single()
         assertEquals("FirestoreError", tag)
         assertFalse("Log must not contain raw uid", message.contains("alice_uid_123"))
+        assertFalse("Log must not contain raw email", message.contains("example@example.com"))
         assertTrue(message.contains("[PERMISSION_DENIED]"))
         assertTrue(message.contains("users/<redacted>/tasks/task-99"))
-        assertTrue(message.contains("Missing permissions for users/<redacted>/tasks/task-99"))
+        assertTrue(message.contains("<redacted-email>"))
+        assertTrue(
+            message.contains(
+                "Missing permissions for <redacted-email> at users/<redacted>/tasks/task-99",
+            ),
+        )
 
         assertEquals(1, reported.size)
         val (category, recordedError, attributes) = reported.single()
