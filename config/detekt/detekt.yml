@@ -49,7 +49,15 @@ style:
       - value: 'java.lang.System.currentTimeMillis'
         reason: 'Inject ClockProvider instead of calling System.currentTimeMillis().'
       - value: 'java.util.Locale.getDefault'
-        reason: 'Use LocaleListCompat or Compose LocalConfiguration locale instead of Locale.getDefault().'
+        reason: 'Use LocaleListCompat or Compose LocalLocale.current.platformLocale instead of Locale.getDefault().'
+      - value: 'com.google.firebase.auth.FirebaseAuth.signInAnonymously'
+        reason: 'Anonymous auth is prohibited; require signed-in Google accounts.'
+      - value: 'com.google.firebase.crashlytics.FirebaseCrashlytics.setUserId'
+        reason: 'Never attach user IDs to Crashlytics diagnostics.'
+      - value: 'com.google.firebase.firestore.FirebaseFirestore.getInstance()'
+        reason: 'Initialize Firestore explicitly with R.string.firestore_database_id.'
+      - value: 'java.time.format.DateTimeFormatter.ofPattern'
+        reason: 'Centralize DateTimeFormatter patterns inside JournalDateFormatters.kt.'
   MagicNumber:
     excludes:
       - '**/ui/theme/**'

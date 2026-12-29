@@ -50,6 +50,8 @@ private fun formattersFor(locale: Locale): LocaleDateFormatters =
         "LocaleDateFormatters cache returned null for $locale"
     }
 
+// Single centralized DateTimeFormatter.ofPattern builder for locale-aware journal dates.
+@Suppress("ForbiddenMethodCall")
 private fun bestDateTimeFormatter(
     locale: Locale,
     skeleton: String,

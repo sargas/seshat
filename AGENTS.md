@@ -1,6 +1,6 @@
 # Seshat — Agent Instructions
 
-Focused rules for working in this repo. See [`README.md`](./README.md) for the product overview, setup, CI summary, and the **Backlog**. When in doubt, the code, `ArchitectureKonsistTest`, `firestore.rules`, and `.github/workflows/` are the source of truth.
+Focused rules for working in this repo. See [`README.md`](./README.md) for the product overview, setup, CI summary, and the **Backlog**. When in doubt, the code, `ArchitectureKonsistTest`, `config/detekt/detekt.yml`, `firestore.rules`, and `.github/workflows/` are the source of truth.
 
 ## Non-Negotiables
 
@@ -11,7 +11,7 @@ Focused rules for working in this repo. See [`README.md`](./README.md) for the p
   2. Deletion — Android (`FirestoreTaskRepository.deleteAllUserData`) and Web (`hosting/public/delete-account.js`).
   3. Disclosure — `hosting/public/privacy.html` (and `export.html` / `delete-account.html` if categories change).
 
-## Architecture (Decoupled MVI + Ports & Adapters, enforced by Konsist)
+## Architecture (Decoupled MVI + Ports & Adapters, enforced by Konsist & Detekt)
 
 Package root: `app/src/main/java/net/neoturbine/seshat/`
 
@@ -23,7 +23,7 @@ Package root: `app/src/main/java/net/neoturbine/seshat/`
 
 **MVI:** one `@Immutable StateFlow<UiState>` per screen (`collectAsStateWithLifecycle()`), sealed `Intent`s via `onIntent(...)`, one-off events via `SharedFlow<Effect>`. Never expose mutable flows publicly.
 
-**When you change architectural patterns, packages, MVI contracts, or persistence/design/security rules, update `ArchitectureKonsistTest` in the same change.**
+**When you change architectural patterns, packages, MVI contracts, or persistence/design/security rules, update `ArchitectureKonsistTest` and `config/detekt/detekt.yml` in the same change.**
 
 ## Persistence & Security
 

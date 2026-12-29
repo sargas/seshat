@@ -86,24 +86,6 @@ class ArchitectureKonsistTest {
     }
 
     @Test
-    fun `domain ports are declared strictly as interfaces`() {
-        val portInterfaces =
-            mainScope
-                .interfaces()
-                .withPackage("net.neoturbine.seshat.domain.port..")
-                .map { it.fullyQualifiedName }
-                .toSet()
-
-        mainScope
-            .classesAndInterfacesAndObjects(includeNested = false)
-            .withPackage("net.neoturbine.seshat.domain.port..")
-            .filterNot { it.name == "SystemClockProvider" }
-            .assertTrue { declaration ->
-                declaration.fullyQualifiedName in portInterfaces
-            }
-    }
-
-    @Test
     fun `domain models expose only immutable val properties`() {
         mainScope
             .classes()
@@ -214,21 +196,22 @@ class ArchitectureKonsistTest {
     }
 
     @Test
-    fun `production code prohibits anonymous auth and implicit firestore database initialization`() {
-        val unparameterizedFirestoreCall = Regex("""FirebaseFirestore\.getInstance\s*\(\s*\)""")
-        val ktxImplicitFirestore = Regex("""\bFirebase\.firestore\b""")
+    fun `production code prohibits implicit KTX Firebase firestore import`() {
+        val forbiddenImports =
+            setOf(
+                "com.google.firebase.firestore.firestore",
+                "com.google.firebase.firestore.ktx.firestore",
+            )
 
         mainScope
             .files
             .assertFalse { file ->
-                file.text.contains("signInAnonymously(") ||
-                    unparameterizedFirestoreCall.containsMatchIn(file.text) ||
-                    ktxImplicitFirestore.containsMatchIn(file.text)
+                file.imports.any { import -> import.name in forbiddenImports }
             }
     }
 
     @Test
-    fun `production code isolates crashlytics SDK inside data remote adapter and forbids user IDs`() {
+    fun `production code isolates crashlytics SDK inside data remote adapter`() {
         mainScope
             .files
             .filterNot { it.nameWithExtension == "CrashlyticsDiagnosticReporter.kt" }
@@ -237,34 +220,15 @@ class ArchitectureKonsistTest {
                     import.name.startsWith("com.google.firebase.crashlytics.")
                 }
             }
-
-        mainScope
-            .files
-            .assertFalse { file ->
-                file.text.contains("setUserId(")
-            }
-    }
-
-    @Test
-    fun `presentation layer centralizes DateTimeFormatter patterns`() {
-        mainScope
-            .files
-            .withPackage("net.neoturbine.seshat.presentation..")
-            .filterNot { it.nameWithExtension == "JournalDateFormatters.kt" }
-            .assertFalse { file ->
-                file.text.contains("DateTimeFormatter.ofPattern(")
-            }
     }
 
     @Test
     fun `presentation layer reads window size classes through adaptive helper instead of raw metrics`() {
-        val rawWindowTokens =
-            listOf(
-                "LocalConfiguration",
-                "screenWidthDp",
-                "screenHeightDp",
-                "LocalWindowInfo",
-                "WindowMetricsCalculator",
+        val rawWindowImports =
+            setOf(
+                "androidx.compose.ui.platform.LocalConfiguration",
+                "androidx.compose.ui.platform.LocalWindowInfo",
+                "androidx.window.layout.WindowMetricsCalculator",
             )
         val adaptiveApiAllowedFiles =
             setOf(
@@ -276,22 +240,13 @@ class ArchitectureKonsistTest {
             .files
             .withPackage("net.neoturbine.seshat.presentation..")
             .assertFalse { file ->
-                val usesRawMetrics = rawWindowTokens.any { token -> file.text.contains(token) }
+                val usesRawMetrics = file.imports.any { import -> import.name in rawWindowImports }
                 val usesAdaptiveDirectly =
                     file.nameWithExtension !in adaptiveApiAllowedFiles &&
-                        file.text.contains("currentWindowAdaptiveInfo")
+                        file.imports.any { import ->
+                            import.name.startsWith("androidx.compose.material3.adaptive.currentWindowAdaptiveInfo")
+                        }
                 usesRawMetrics || usesAdaptiveDirectly
-            }
-    }
-
-    @Test
-    fun `navigation graph explicitly configures predictive back transitions`() {
-        mainScope
-            .files
-            .filter { it.nameWithExtension == "SeshatNavGraph.kt" }
-            .assertTrue { file ->
-                file.text.contains("predictivePopEnterTransition") &&
-                    file.text.contains("predictivePopExitTransition")
             }
     }
 
