@@ -24,6 +24,7 @@ class CrashlyticsDiagnosticReporterTest {
     private class FakeCrashlyticsBackend : CrashlyticsBackend {
         val operations = mutableListOf<String>()
         val events = mutableListOf<RecordedEvent>()
+        var onDeleteUnsentReports: (() -> Unit)? = null
 
         override fun setCollectionEnabled(enabled: Boolean) {
             operations += "setCollectionEnabled($enabled)"
@@ -31,6 +32,7 @@ class CrashlyticsDiagnosticReporterTest {
 
         override fun deleteUnsentReports() {
             operations += "deleteUnsentReports()"
+            onDeleteUnsentReports?.invoke()
         }
 
         override fun record(
@@ -111,6 +113,36 @@ class CrashlyticsDiagnosticReporterTest {
         backend.operations.clear()
         reporter.applyPersistedConsent(true)
         assertEquals(listOf("setCollectionEnabled(true)"), backend.operations)
+    }
+
+    @Test
+    fun `recordNonFatal during opt-in purge is dropped until collection is enabled`() {
+        val backend = FakeCrashlyticsBackend()
+        val reporter = CrashlyticsDiagnosticReporter(backend = backend, allowCollection = true)
+        backend.onDeleteUnsentReports = {
+            reporter.recordNonFatal(
+                category = "firestore",
+                message = "In-flight during purge",
+                error = IllegalStateException("Should be dropped before purge completes"),
+                attributes = emptyMap(),
+            )
+        }
+
+        reporter.onUserConsentChanged(true)
+        assertEquals(
+            listOf("deleteUnsentReports()", "setCollectionEnabled(true)"),
+            backend.operations,
+        )
+        assertTrue(backend.events.isEmpty())
+
+        backend.onDeleteUnsentReports = null
+        reporter.recordNonFatal(
+            category = "firestore",
+            message = "After opt-in completes",
+            error = IllegalStateException("Recorded after enable"),
+            attributes = emptyMap(),
+        )
+        assertEquals(1, backend.events.size)
     }
 
     @Test

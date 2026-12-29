@@ -104,20 +104,28 @@ class DataStoreDiagnosticsConsentRepositoryTest {
             assertEquals(listOf(true), hook.userChanges)
             assertTrue(hook.persistedApplies.isEmpty())
 
-            repo.completeOnboarding(crashDiagnosticsOptIn = false)
+            val optOutHook = RecordingCollectionHook()
+            val optOutRepo =
+                DataStoreDiagnosticsConsentRepository(
+                    dataStore = testPreferencesDataStore(tempFolder, "complete_onboarding_opt_out"),
+                    collectionHook = optOutHook,
+                )
+            assertFalse(optOutRepo.observeConsentState().first().hasCompletedOnboarding)
+
+            optOutRepo.completeOnboarding(crashDiagnosticsOptIn = false)
             assertEquals(
                 DiagnosticsConsentState(
                     decision = CrashDiagnosticsDecision.OPTED_OUT,
                     hasCompletedOnboarding = true,
                 ),
-                repo.observeConsentState().first(),
+                optOutRepo.observeConsentState().first(),
             )
-            assertEquals(listOf(true, false), hook.userChanges)
-            assertTrue(hook.persistedApplies.isEmpty())
+            assertEquals(listOf(false), optOutHook.userChanges)
+            assertTrue(optOutHook.persistedApplies.isEmpty())
         }
 
     @Test
-    fun `syncPersistedConsent calls applyPersistedConsent without calling onUserConsentChanged`() =
+    fun `syncPersistedConsent calls applyPersistedConsent before explicit update and skips afterwards`() =
         runTest {
             val hook = RecordingCollectionHook()
             val repo =
@@ -134,9 +142,49 @@ class DataStoreDiagnosticsConsentRepositoryTest {
             assertEquals(listOf(true), hook.userChanges)
 
             repo.syncPersistedConsent()
-            assertEquals(listOf(false, true), hook.persistedApplies)
+            assertEquals(listOf(false), hook.persistedApplies)
             assertEquals(listOf(true), hook.userChanges)
         }
+
+    @Test
+    fun `syncPersistedConsent is a no-op after completeOnboarding succeeds`() =
+        runTest {
+            val hook = RecordingCollectionHook()
+            val repo =
+                DataStoreDiagnosticsConsentRepository(
+                    dataStore = testPreferencesDataStore(tempFolder, "sync_after_onboarding"),
+                    collectionHook = hook,
+                )
+
+            repo.completeOnboarding(crashDiagnosticsOptIn = true)
+            repo.syncPersistedConsent()
+
+            assertEquals(listOf(true), hook.userChanges)
+            assertTrue(hook.persistedApplies.isEmpty())
+        }
+
+    @Test
+    fun `syncPersistedConsent still runs after setCrashDiagnosticsOptIn fails with IOException`() {
+        val hook = RecordingCollectionHook()
+        val repo =
+            DataStoreDiagnosticsConsentRepository(
+                dataStore = failingPreferencesDataStore(writeError = IOException("disk full")),
+                collectionHook = hook,
+            )
+
+        assertThrows(IOException::class.java) {
+            runTest {
+                repo.setCrashDiagnosticsOptIn(true)
+            }
+        }
+        assertTrue(hook.userChanges.isEmpty())
+
+        runTest {
+            repo.syncPersistedConsent()
+        }
+        assertEquals(listOf(false), hook.persistedApplies)
+        assertTrue(hook.userChanges.isEmpty())
+    }
 
     @Test
     fun `write IOException propagates loudly without mutating collection hook`() {

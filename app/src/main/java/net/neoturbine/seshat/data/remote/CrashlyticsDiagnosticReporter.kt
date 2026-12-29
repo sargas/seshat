@@ -65,6 +65,7 @@ class CrashlyticsDiagnosticReporter internal constructor(
 ) : DiagnosticReporter,
     CrashDiagnosticsCollectionHook {
     private val collectionEnabled = AtomicBoolean(allowCollection && initiallyEnabled)
+    private val stateLock = Any()
 
     constructor(
         context: Context,
@@ -87,16 +88,19 @@ class CrashlyticsDiagnosticReporter internal constructor(
         enabled: Boolean,
         purgeOnEnableTransition: Boolean,
     ) {
-        if (allowCollection && enabled) {
-            val wasDisabled = !collectionEnabled.getAndSet(true)
-            if (purgeOnEnableTransition && wasDisabled) {
+        synchronized(stateLock) {
+            if (allowCollection && enabled) {
+                val wasDisabled = !collectionEnabled.get()
+                if (purgeOnEnableTransition && wasDisabled) {
+                    backend.deleteUnsentReports()
+                }
+                backend.setCollectionEnabled(true)
+                collectionEnabled.set(true)
+            } else {
+                collectionEnabled.set(false)
+                backend.setCollectionEnabled(false)
                 backend.deleteUnsentReports()
             }
-            backend.setCollectionEnabled(true)
-        } else {
-            collectionEnabled.set(false)
-            backend.setCollectionEnabled(false)
-            backend.deleteUnsentReports()
         }
     }
 

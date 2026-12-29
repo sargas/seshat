@@ -10,9 +10,9 @@ private val EMAIL_REGEX = Regex("""[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,
 private const val REDACTED_EMAIL = "<redacted-email>"
 
 /**
- * Redacted wrapper used when an exception's message or cause chain contains sensitive segments
- * (such as a raw Firestore user UID or email address), preserving the original stack trace for
- * Crashlytics grouping without leaking PII.
+ * Redacted wrapper used when an exception's message, cause chain, or suppressed exceptions contain
+ * sensitive segments (such as a raw Firestore user UID or email address), preserving the original
+ * stack trace for Crashlytics grouping without leaking PII.
  */
 internal class RedactedDiagnosticException(
     message: String,
@@ -48,11 +48,11 @@ internal object DiagnosticSanitizer {
     }
 
     /**
-     * Walks the `cause` chain (guarding against cycles) and wraps the throwable in
-     * [RedactedDiagnosticException] when any message contains redactable PII.
+     * Walks the `cause` and `suppressed` exception graph (guarding against cycles) and wraps the
+     * throwable in [RedactedDiagnosticException] when any message contains redactable PII.
      */
     fun sanitizeThrowable(error: Throwable): Throwable {
-        val chain = collectCauseChain(error)
+        val chain = collectThrowableGraph(error)
         val requiresRedaction =
             chain.any { throwable ->
                 val rawMessage = throwable.message ?: return@any false
@@ -72,14 +72,21 @@ internal object DiagnosticSanitizer {
         )
     }
 
-    private fun collectCauseChain(error: Throwable): List<Throwable> {
+    private fun collectThrowableGraph(error: Throwable): List<Throwable> {
         val visited = Collections.newSetFromMap(IdentityHashMap<Throwable, Boolean>())
-        val chain = mutableListOf<Throwable>()
-        var current: Throwable? = error
-        while (current != null && visited.add(current)) {
-            chain += current
-            current = current.cause
+        val collected = mutableListOf<Throwable>()
+        val pending = ArrayDeque<Throwable>()
+        pending.addFirst(error)
+        while (pending.isNotEmpty()) {
+            val current = pending.removeFirst()
+            if (!visited.add(current)) continue
+            collected += current
+            val suppressed = current.suppressed
+            for (index in suppressed.lastIndex downTo 0) {
+                pending.addFirst(suppressed[index])
+            }
+            current.cause?.let(pending::addFirst)
         }
-        return chain
+        return collected
     }
 }

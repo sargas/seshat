@@ -6,10 +6,14 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import net.neoturbine.seshat.data.remote.CrashDiagnosticsCollectionHook
 import net.neoturbine.seshat.domain.model.CrashDiagnosticsDecision
 import net.neoturbine.seshat.domain.model.DiagnosticsConsentState
@@ -24,6 +28,9 @@ class DataStoreDiagnosticsConsentRepository internal constructor(
     private val dataStore: DataStore<Preferences>,
     private val collectionHook: CrashDiagnosticsCollectionHook = CrashDiagnosticsCollectionHook.NoOp,
 ) : DiagnosticsConsentRepository {
+    private val consentMutex = Mutex()
+    private var hasUserConsentUpdate = false
+
     internal constructor(
         context: Context,
         collectionHook: CrashDiagnosticsCollectionHook = CrashDiagnosticsCollectionHook.NoOp,
@@ -49,19 +56,29 @@ class DataStoreDiagnosticsConsentRepository internal constructor(
 
     override suspend fun setCrashDiagnosticsOptIn(enabled: Boolean) {
         val decision = decisionFor(enabled)
-        dataStore.edit { preferences ->
-            preferences[CRASH_DIAGNOSTICS_DECISION_KEY] = decision.name
+        consentMutex.withLock {
+            withContext(NonCancellable) {
+                dataStore.edit { preferences ->
+                    preferences[CRASH_DIAGNOSTICS_DECISION_KEY] = decision.name
+                }
+                hasUserConsentUpdate = true
+                collectionHook.onUserConsentChanged(enabled)
+            }
         }
-        collectionHook.onUserConsentChanged(enabled)
     }
 
     override suspend fun completeOnboarding(crashDiagnosticsOptIn: Boolean) {
         val decision = decisionFor(crashDiagnosticsOptIn)
-        dataStore.edit { preferences ->
-            preferences[CRASH_DIAGNOSTICS_DECISION_KEY] = decision.name
-            preferences[ONBOARDING_COMPLETED_KEY] = true
+        consentMutex.withLock {
+            withContext(NonCancellable) {
+                dataStore.edit { preferences ->
+                    preferences[CRASH_DIAGNOSTICS_DECISION_KEY] = decision.name
+                    preferences[ONBOARDING_COMPLETED_KEY] = true
+                }
+                hasUserConsentUpdate = true
+                collectionHook.onUserConsentChanged(crashDiagnosticsOptIn)
+            }
         }
-        collectionHook.onUserConsentChanged(crashDiagnosticsOptIn)
     }
 
     override suspend fun markOnboardingCompleted() {
@@ -71,8 +88,11 @@ class DataStoreDiagnosticsConsentRepository internal constructor(
     }
 
     override suspend fun syncPersistedConsent() {
-        val enabled = observeConsentState().first().isEnabled
-        collectionHook.applyPersistedConsent(enabled)
+        consentMutex.withLock {
+            if (hasUserConsentUpdate) return
+            val enabled = observeConsentState().first().isEnabled
+            collectionHook.applyPersistedConsent(enabled)
+        }
     }
 
     private fun decisionFor(enabled: Boolean): CrashDiagnosticsDecision =

@@ -4,6 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestDispatcher
@@ -116,7 +117,7 @@ class FakeDiagnosticsConsentRepository(
     }
 
     override suspend fun syncPersistedConsent() {
-        syncedConsentValues += consentState.value.isEnabled
+        syncedConsentValues += observeConsentState().first().isEnabled
     }
 
     private fun decisionFor(enabled: Boolean): CrashDiagnosticsDecision =

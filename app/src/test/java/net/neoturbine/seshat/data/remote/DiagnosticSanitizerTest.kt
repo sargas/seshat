@@ -69,4 +69,27 @@ class DiagnosticSanitizerTest {
             sanitized.message,
         )
     }
+
+    @Test
+    fun `sanitizeThrowable redacts suppressed exceptions and preserves clean cyclic chains`() {
+        val primary = RuntimeException("Sync failed")
+        primary.addSuppressed(
+            IllegalStateException("Denied for example@example.com on users/alice_uid_123/tasks/t-1"),
+        )
+
+        val sanitized = DiagnosticSanitizer.sanitizeThrowable(primary)
+
+        assertTrue(sanitized is RedactedDiagnosticException)
+        assertEquals(
+            "RuntimeException: Sync failed -> IllegalStateException: Denied for <redacted-email> on users/<redacted>/tasks/t-1",
+            sanitized.message,
+        )
+        assertArrayEquals(primary.stackTrace, sanitized.stackTrace)
+
+        val cleanFirst = IllegalStateException("Clean inner")
+        val cleanSecond = RuntimeException("Clean outer", cleanFirst)
+        cleanFirst.initCause(cleanSecond)
+
+        assertSame(cleanSecond, DiagnosticSanitizer.sanitizeThrowable(cleanSecond))
+    }
 }
