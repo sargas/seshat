@@ -25,3 +25,7 @@ app/google-services.json
 *-debug.log
 /public/assets/aistudio/
 .junie
+
+# Ephemeral agent planning artifacts (superpowers specs/plans); keep out of the repo.
+.superpowers/
+docs/superpowers/

@@ -1,5 +1,11 @@
 name: Google Play Store Metadata
 
+# Why Fastlane: store listing sync deliberately uses Fastlane (`upload_to_play_store`)
+# rather than Gradle Play Publisher or a hand-rolled Play Developer API script because of
+# bus factor. Fastlane is a long-lived, widely adopted, multi-maintainer project, whereas
+# the alternatives depend on far fewer maintainers. That longevity is worth the cost of
+# carrying a Ruby/Bundler toolchain (Gemfile, Gemfile.lock) in an otherwise Gradle-only repo.
+
 on:
   push:
     branches:

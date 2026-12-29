@@ -2,8 +2,8 @@
 #
 # Policy:
 # - Scheduled on Mondays, Thursdays, and Saturdays at 17:00 America/Chicago
-#   (5:00 PM Central Time) via cron so maintenance PRs arrive outside workday
-#   hours.
+#   (5:00 PM Central Time) via cron. The thrice-weekly cadence is deliberate:
+#   it keeps each batch small and lands maintenance PRs outside workday hours.
 # - Applies a release cooldown (3 days for github-actions; 3 days default, 7 days
 #   major for gradle) for supply-chain safety; GitHub still opens security
 #   vulnerability updates immediately.
@@ -36,8 +36,8 @@ updates:
       - "dependencies"
       - "github-actions"
     groups:
-      # Batch routine minor/patch workflow action bumps into a single weekly PR
-      # while letting major action upgrades open individually for review.
+      # Batch routine minor/patch workflow action bumps into a single PR per
+      # scheduled run while letting major action upgrades open individually for review.
       github-actions:
         patterns:
           - "*"
