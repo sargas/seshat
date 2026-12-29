@@ -20,10 +20,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ReflectionWidgetPresentationRobolectricTest {
     @Test
     fun `clear and signed out states use the Seshat triad mark icon`() {
@@ -50,19 +48,19 @@ class ReflectionWidgetPresentationRobolectricTest {
     }
 
     @Test
-    @Config(sdk = [36], qualifiers = "w411dp-h915dp-notnight-xxhdpi")
+    @Config(qualifiers = "w411dp-h915dp-notnight-xxhdpi")
     fun `all widget states and preview render cleanly in light theme without exposing private data`() {
         verifyAllStates(label = "light")
     }
 
     @Test
-    @Config(sdk = [36], qualifiers = "w411dp-h915dp-night-xxhdpi")
+    @Config(qualifiers = "w411dp-h915dp-night-xxhdpi")
     fun `all widget states and preview render cleanly in dark theme without exposing private data`() {
         verifyAllStates(label = "dark")
     }
 
     @Test
-    @Config(sdk = [36], qualifiers = "w411dp-h915dp-notnight-xxhdpi", fontScale = 2.0f)
+    @Config(qualifiers = "w411dp-h915dp-notnight-xxhdpi", fontScale = 2.0f)
     fun `all widget states and preview render without vertical clipping at 2x font scale`() {
         verifyAllStates(label = "light-2x")
     }

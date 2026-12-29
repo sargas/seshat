@@ -6,14 +6,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 import java.time.LocalDate
 import java.time.Month
 import java.time.YearMonth
 import java.util.Locale
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
 class JournalDateFormattersRobolectricTest {
     private val sampleDate = LocalDate.of(2026, Month.DECEMBER, 3)
     private val sampleMonth = YearMonth.of(2026, Month.NOVEMBER)

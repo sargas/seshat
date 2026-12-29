@@ -1,32 +1,21 @@
 package net.neoturbine.seshat.ui.theme
 
-import android.content.Context
-import android.graphics.Typeface
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontListFontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.ResourceFont
-import androidx.compose.ui.text.font.createFontFamilyResolver
 import androidx.compose.ui.unit.Density
-import androidx.test.core.app.ApplicationProvider
 import net.neoturbine.seshat.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
 /**
  * Verifies that each bundled [FontFamily] pairs every declared [FontWeight] with a matching
- * `FontVariation.Settings` `wght` value, that every style in [SeshatTypography] uses a registered
- * weight, and that Compose resolves distinct [Typeface] weights cleanly at runtime.
+ * `FontVariation.Settings` `wght` value and that every style in [SeshatTypography] uses a
+ * registered weight.
  */
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [36])
 class ThemeTypographyTest {
     @Test
     fun `every bundled font family maps Normal Medium SemiBold and Bold with matching wght variation settings`() {
@@ -102,38 +91,6 @@ class ThemeTypographyTest {
             assertTrue(
                 "$styleName requests weight ${styleWeight.weight}, but family only declares $declaredWeights",
                 styleWeight in declaredWeights,
-            )
-        }
-    }
-
-    @Test
-    fun `Compose FontFamily Resolver resolves distinct Typeface weights for each bundled family`() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val resolver = createFontFamilyResolver(context)
-        val families =
-            listOf(
-                "Newsreader" to NewsreaderFontFamily,
-                "Plus Jakarta Sans" to PlusJakartaSansFontFamily,
-                "JetBrains Mono" to JetBrainsMonoFontFamily,
-            )
-        val weights = listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold)
-
-        families.forEach { (familyName, family) ->
-            val resolvedTypefaces =
-                weights.map { weight ->
-                    val resolved =
-                        resolver
-                            .resolve(fontFamily = family, fontWeight = weight)
-                            .value as? Typeface
-                    assertNotNull("$familyName failed to resolve Typeface for weight ${weight.weight}", resolved)
-                    resolved!!
-                }
-
-            val distinctTypefaces = resolvedTypefaces.toSet()
-            assertEquals(
-                "$familyName should resolve distinct Typeface instances per mapped weight",
-                weights.size,
-                distinctTypefaces.size,
             )
         }
     }

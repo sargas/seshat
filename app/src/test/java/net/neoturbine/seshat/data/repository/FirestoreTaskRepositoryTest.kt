@@ -50,7 +50,6 @@ import org.mockito.Mockito
 import org.mockito.Mockito.times
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
-import org.robolectric.annotation.Config
 import java.io.IOException
 import java.time.Instant
 import java.time.LocalDate
@@ -58,7 +57,6 @@ import java.time.YearMonth
 import java.util.concurrent.Executor
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
 class FirestoreTaskRepositoryTest {
     private val uid = "alice_uid_123"
     private val db = Mockito.mock(FirebaseFirestore::class.java)

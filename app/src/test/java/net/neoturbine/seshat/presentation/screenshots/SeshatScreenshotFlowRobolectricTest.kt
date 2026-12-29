@@ -38,7 +38,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -54,8 +53,7 @@ import java.time.YearMonth
  * `app/build/reports/ui-screenshots/` directory.
  */
 @RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [36], qualifiers = "w411dp-h915dp-xxhdpi")
+@Config(qualifiers = "w411dp-h915dp-xxhdpi")
 class SeshatScreenshotFlowRobolectricTest {
     @get:Rule
     val composeTestRule = createAndroidComposeRule<ComponentActivity>()

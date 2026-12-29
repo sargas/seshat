@@ -24,11 +24,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [36], qualifiers = "w411dp-h915dp-xxhdpi")
+@Config(qualifiers = "w411dp-h915dp-xxhdpi")
 class QuickCaptureBarRobolectricTest {
     @get:Rule
     val composeTestRule = createAndroidComposeRule<ComponentActivity>()

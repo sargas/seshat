@@ -36,7 +36,7 @@ import java.time.YearMonth
 import java.util.Locale
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], qualifiers = "w411dp-h915dp-xxhdpi")
+@Config(qualifiers = "w411dp-h915dp-xxhdpi")
 class LocaleFormattingRobolectricTest {
     @get:Rule
     val composeTestRule = createAndroidComposeRule<ComponentActivity>()
@@ -189,7 +189,7 @@ class LocaleFormattingRobolectricTest {
     }
 
     @Test
-    @Config(sdk = [36], qualifiers = "en-rGB-w411dp-h915dp-xxhdpi")
+    @Config(qualifiers = "en-rGB-w411dp-h915dp-xxhdpi")
     fun `uses Android configuration locale qualifier end to end across journal and task editor`() {
         val rowTask =
             testTask(

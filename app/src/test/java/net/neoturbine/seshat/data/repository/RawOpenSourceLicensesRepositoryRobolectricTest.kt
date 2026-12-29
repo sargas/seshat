@@ -11,10 +11,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
 class RawOpenSourceLicensesRepositoryRobolectricTest {
     @Test
     fun `parseAboutLibrariesJson sorts deterministically resolves licenses and falls back cleanly`() {

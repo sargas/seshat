@@ -11,11 +11,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
 class DataStorePreferencesRepositoryRobolectricTest {
     @Test
     fun `DataStorePreferencesRepository recovers cleanly from corrupted preferences file`() =

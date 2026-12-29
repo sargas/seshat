@@ -28,7 +28,7 @@ import java.time.LocalDate
 import java.time.YearMonth
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], qualifiers = "w411dp-h915dp-xxhdpi")
+@Config(qualifiers = "w411dp-h915dp-xxhdpi")
 class SeshatWidgetLaunchRoutingRobolectricTest {
     @get:Rule
     val composeTestRule = createComposeRule()

@@ -1,11 +1,16 @@
 package net.neoturbine.seshat.ui.theme
 
 import android.content.Context
+import android.graphics.Typeface
 import android.util.TypedValue
 import android.view.ContextThemeWrapper
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.font.createFontFamilyResolver
+import androidx.test.core.app.ApplicationProvider
 import net.neoturbine.seshat.R
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -16,15 +21,47 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 class ThemeResourcesRobolectricTest {
     @Test
-    @Config(sdk = [36], qualifiers = "notnight")
+    @Config(qualifiers = "notnight")
     fun `light theme windowBackground and splash screen match Archival Parchment`() {
         assertThemeBackgrounds(ParchmentBackground.toArgb())
     }
 
     @Test
-    @Config(sdk = [36], qualifiers = "night")
+    @Config(qualifiers = "night")
     fun `dark theme windowBackground and splash screen match Evening Desk`() {
         assertThemeBackgrounds(ObsidianBackground.toArgb())
+    }
+
+    @Test
+    fun `Compose FontFamily Resolver resolves distinct Typeface weights for each bundled family`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val resolver = createFontFamilyResolver(context)
+        val families =
+            listOf(
+                "Newsreader" to NewsreaderFontFamily,
+                "Plus Jakarta Sans" to PlusJakartaSansFontFamily,
+                "JetBrains Mono" to JetBrainsMonoFontFamily,
+            )
+        val weights = listOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold)
+
+        families.forEach { (familyName, family) ->
+            val resolvedTypefaces =
+                weights.map { weight ->
+                    val resolved =
+                        resolver
+                            .resolve(fontFamily = family, fontWeight = weight)
+                            .value as? Typeface
+                    assertNotNull("$familyName failed to resolve Typeface for weight ${weight.weight}", resolved)
+                    resolved!!
+                }
+
+            val distinctTypefaces = resolvedTypefaces.toSet()
+            assertEquals(
+                "$familyName should resolve distinct Typeface instances per mapped weight",
+                weights.size,
+                distinctTypefaces.size,
+            )
+        }
     }
 
     private fun assertThemeBackgrounds(expectedArgb: Int) {

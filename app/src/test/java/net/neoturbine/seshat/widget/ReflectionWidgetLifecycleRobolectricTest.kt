@@ -44,7 +44,7 @@ import java.time.LocalDate
 import java.time.YearMonth
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], application = SeshatApplication::class)
+@Config(application = SeshatApplication::class)
 class ReflectionWidgetLifecycleRobolectricTest {
     private lateinit var app: SeshatApplication
     private lateinit var context: Context
