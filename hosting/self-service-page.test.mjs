@@ -435,6 +435,56 @@ test("ctx.signOutSilently swallows sign-out failures and recovers to signed-out 
   assert.equal(capturedCtx.isBusy(), false);
 });
 
+test("export failure clears status banner, shows exportFallbackError, and preserves checkbox gating", async () => {
+  const dom = createFakeDom({
+    "btn-cancel": {},
+    "confirm-checkbox": { checked: false },
+    "btn-delete": { disabled: true },
+    "export-success-note": { hidden: true, textContent: "" },
+    "success-banner": { hidden: true, textContent: "Account permanently deleted." },
+  });
+
+  const { deps } = createDeps(dom, {
+    exportJournal: async (_db, _user, onStatus) => {
+      onStatus("Loading journal tasks and archives…");
+      throw new Error("export failed");
+    },
+  });
+
+  await createSelfServicePage(
+    {
+      signOutButtonId: "btn-cancel",
+      signInFallbackError: "Delete fallback error",
+      exportFallbackError: "Export fallback error",
+      unavailableError: "Unavailable",
+      preserveStaticSuccessBanner: true,
+      onControlsDisabledChange: (disabled) => {
+        dom.el("confirm-checkbox").disabled = disabled;
+        dom.el("btn-delete").disabled = disabled || !dom.el("confirm-checkbox").checked;
+      },
+      onExportStart: () => {
+        dom.el("export-success-note").textContent = "";
+        dom.el("export-success-note").hidden = true;
+      },
+    },
+    deps
+  );
+
+  await dom.el("btn-sign-in").click();
+  await dom.el("btn-export").click();
+
+  assert.equal(dom.el("status-banner").hidden, true);
+  assert.equal(dom.el("status-banner").textContent, "");
+  assert.equal(dom.el("error-banner").hidden, false);
+  assert.equal(dom.el("error-banner").textContent, "Export fallback error");
+  assert.equal(dom.el("btn-export").disabled, false);
+  assert.equal(dom.el("btn-cancel").disabled, false);
+  assert.equal(dom.el("confirm-checkbox").disabled, false);
+  assert.equal(dom.el("btn-delete").disabled, true);
+  assert.equal(dom.el("success-banner").hidden, true);
+  assert.equal(dom.el("success-banner").textContent, "Account permanently deleted.");
+});
+
 test("Firebase CDN imports are pinned to 13.4.0 exclusively in firebase-web.js", () => {
   const publicDir = new URL("./public/", import.meta.url);
   const jsFiles = readdirSync(publicDir).filter((name) => name.endsWith(".js"));
