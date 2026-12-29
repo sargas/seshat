@@ -1,39 +1,48 @@
 package net.neoturbine.seshat.data.repository
 
-import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import net.neoturbine.seshat.data.remote.CrashDiagnosticsCollectionHook
 import net.neoturbine.seshat.domain.model.CrashDiagnosticsDecision
 import net.neoturbine.seshat.domain.model.DiagnosticsConsentState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import java.io.File
 import java.io.IOException
 
 class DataStoreDiagnosticsConsentRepositoryTest {
     @get:Rule
     val tempFolder = TemporaryFolder()
 
+    private class RecordingCollectionHook : CrashDiagnosticsCollectionHook {
+        val persistedApplies = mutableListOf<Boolean>()
+        val userChanges = mutableListOf<Boolean>()
+
+        override fun applyPersistedConsent(enabled: Boolean) {
+            persistedApplies += enabled
+        }
+
+        override fun onUserConsentChanged(enabled: Boolean) {
+            userChanges += enabled
+        }
+    }
+
     @Test
-    fun `defaults to undecided opted-out and persists opt-in opt-out and onboarding independently`() =
+    fun `defaults to undecided opted-out and persists consent and markOnboardingCompleted with hook`() =
         runTest {
-            val dataStore =
-                PreferenceDataStoreFactory.create(
-                    scope = backgroundScope,
-                    produceFile = { File(tempFolder.newFolder(), "diagnostics_consent.preferences_pb") },
+            val hook = RecordingCollectionHook()
+            val repo =
+                DataStoreDiagnosticsConsentRepository(
+                    dataStore = testPreferencesDataStore(tempFolder, "diagnostics_consent"),
+                    collectionHook = hook,
                 )
-            val repo = DataStoreDiagnosticsConsentRepository(dataStore)
 
             val initial = repo.observeConsentState().first()
             assertEquals(
@@ -44,13 +53,17 @@ class DataStoreDiagnosticsConsentRepositoryTest {
                 initial,
             )
             assertFalse(initial.isEnabled)
+            assertTrue(hook.userChanges.isEmpty())
+            assertTrue(hook.persistedApplies.isEmpty())
 
-            // Marking onboarding complete must preserve UNDECIDED (opted-out) decision
+            // Marking onboarding complete must preserve UNDECIDED (opted-out) decision and skip hook
             repo.markOnboardingCompleted()
             val afterOnboarding = repo.observeConsentState().first()
             assertEquals(CrashDiagnosticsDecision.UNDECIDED, afterOnboarding.decision)
             assertFalse(afterOnboarding.isEnabled)
             assertTrue(afterOnboarding.hasCompletedOnboarding)
+            assertTrue(hook.userChanges.isEmpty())
+            assertTrue(hook.persistedApplies.isEmpty())
 
             // Explicit opt-in
             repo.setCrashDiagnosticsOptIn(true)
@@ -58,6 +71,7 @@ class DataStoreDiagnosticsConsentRepositoryTest {
             assertEquals(CrashDiagnosticsDecision.OPTED_IN, optedIn.decision)
             assertTrue(optedIn.isEnabled)
             assertTrue(optedIn.hasCompletedOnboarding)
+            assertEquals(listOf(true), hook.userChanges)
 
             // Explicit opt-out
             repo.setCrashDiagnosticsOptIn(false)
@@ -65,53 +79,92 @@ class DataStoreDiagnosticsConsentRepositoryTest {
             assertEquals(CrashDiagnosticsDecision.OPTED_OUT, optedOut.decision)
             assertFalse(optedOut.isEnabled)
             assertTrue(optedOut.hasCompletedOnboarding)
+            assertEquals(listOf(true, false), hook.userChanges)
+            assertTrue(hook.persistedApplies.isEmpty())
         }
 
     @Test
-    fun `consent state persists across DataStore recreation`() =
+    fun `completeOnboarding atomically persists decision and onboarding flag and notifies collection hook`() =
         runTest {
-            val file = File(tempFolder.newFolder(), "consent_restart.preferences_pb")
-            val firstJob = SupervisorJob()
-            val firstScope = CoroutineScope(firstJob + Dispatchers.IO)
-            val firstStore =
-                PreferenceDataStoreFactory.create(
-                    scope = firstScope,
-                    produceFile = { file },
+            val hook = RecordingCollectionHook()
+            val repo =
+                DataStoreDiagnosticsConsentRepository(
+                    dataStore = testPreferencesDataStore(tempFolder, "complete_onboarding"),
+                    collectionHook = hook,
                 )
-            val firstRepo = DataStoreDiagnosticsConsentRepository(firstStore)
-            firstRepo.setCrashDiagnosticsOptIn(true)
-            firstRepo.markOnboardingCompleted()
-            firstJob.cancelAndJoin()
 
-            val restartedJob = SupervisorJob()
-            val restartedScope = CoroutineScope(restartedJob + Dispatchers.IO)
-            try {
-                val restartedStore =
-                    PreferenceDataStoreFactory.create(
-                        scope = restartedScope,
-                        produceFile = { file },
-                    )
-                val restartedRepo = DataStoreDiagnosticsConsentRepository(restartedStore)
-                assertEquals(
-                    DiagnosticsConsentState(
-                        decision = CrashDiagnosticsDecision.OPTED_IN,
-                        hasCompletedOnboarding = true,
-                    ),
-                    restartedRepo.observeConsentState().first(),
+            repo.completeOnboarding(crashDiagnosticsOptIn = true)
+            assertEquals(
+                DiagnosticsConsentState(
+                    decision = CrashDiagnosticsDecision.OPTED_IN,
+                    hasCompletedOnboarding = true,
+                ),
+                repo.observeConsentState().first(),
+            )
+            assertEquals(listOf(true), hook.userChanges)
+            assertTrue(hook.persistedApplies.isEmpty())
+
+            repo.completeOnboarding(crashDiagnosticsOptIn = false)
+            assertEquals(
+                DiagnosticsConsentState(
+                    decision = CrashDiagnosticsDecision.OPTED_OUT,
+                    hasCompletedOnboarding = true,
+                ),
+                repo.observeConsentState().first(),
+            )
+            assertEquals(listOf(true, false), hook.userChanges)
+            assertTrue(hook.persistedApplies.isEmpty())
+        }
+
+    @Test
+    fun `syncPersistedConsent calls applyPersistedConsent without calling onUserConsentChanged`() =
+        runTest {
+            val hook = RecordingCollectionHook()
+            val repo =
+                DataStoreDiagnosticsConsentRepository(
+                    dataStore = testPreferencesDataStore(tempFolder, "sync_consent"),
+                    collectionHook = hook,
                 )
-            } finally {
-                restartedJob.cancelAndJoin()
+
+            repo.syncPersistedConsent()
+            assertEquals(listOf(false), hook.persistedApplies)
+            assertTrue(hook.userChanges.isEmpty())
+
+            repo.setCrashDiagnosticsOptIn(true)
+            assertEquals(listOf(true), hook.userChanges)
+
+            repo.syncPersistedConsent()
+            assertEquals(listOf(false, true), hook.persistedApplies)
+            assertEquals(listOf(true), hook.userChanges)
+        }
+
+    @Test
+    fun `write IOException propagates loudly without mutating collection hook`() {
+        val hook = RecordingCollectionHook()
+        val repo =
+            DataStoreDiagnosticsConsentRepository(
+                dataStore = failingPreferencesDataStore(writeError = IOException("disk full")),
+                collectionHook = hook,
+            )
+
+        assertThrows(IOException::class.java) {
+            runTest {
+                repo.setCrashDiagnosticsOptIn(true)
             }
         }
+        assertThrows(IOException::class.java) {
+            runTest {
+                repo.completeOnboarding(crashDiagnosticsOptIn = true)
+            }
+        }
+        assertTrue(hook.userChanges.isEmpty())
+        assertTrue(hook.persistedApplies.isEmpty())
+    }
 
     @Test
-    fun `falls back to undecided opted-out on unrecognized decision value or IOException`() =
+    fun `falls back to undecided opted-out on unrecognized decision value or read IOException`() =
         runTest {
-            val dataStore =
-                PreferenceDataStoreFactory.create(
-                    scope = backgroundScope,
-                    produceFile = { File(tempFolder.newFolder(), "unknown_decision.preferences_pb") },
-                )
+            val dataStore = testPreferencesDataStore(tempFolder, "unknown_decision")
             dataStore.edit { preferences ->
                 preferences[stringPreferencesKey("crash_diagnostics_decision")] = "LEGACY_VALUE"
                 preferences[booleanPreferencesKey("onboarding_completed")] = true
@@ -127,7 +180,9 @@ class DataStoreDiagnosticsConsentRepositoryTest {
             )
 
             val failingRepo =
-                DataStoreDiagnosticsConsentRepository(failingPreferencesDataStore(IOException("disk error")))
+                DataStoreDiagnosticsConsentRepository(
+                    failingPreferencesDataStore(readError = IOException("disk error")),
+                )
             assertEquals(
                 DiagnosticsConsentState(
                     decision = CrashDiagnosticsDecision.UNDECIDED,

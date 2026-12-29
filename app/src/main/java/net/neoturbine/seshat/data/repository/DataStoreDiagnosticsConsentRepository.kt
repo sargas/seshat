@@ -8,7 +8,9 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import net.neoturbine.seshat.data.remote.CrashDiagnosticsCollectionHook
 import net.neoturbine.seshat.domain.model.CrashDiagnosticsDecision
 import net.neoturbine.seshat.domain.model.DiagnosticsConsentState
 import net.neoturbine.seshat.domain.port.DiagnosticsConsentRepository
@@ -18,22 +20,26 @@ import net.neoturbine.seshat.domain.port.DiagnosticsConsentRepository
  * that is intentionally excluded from `data_extraction_rules.xml` so consent never transfers
  * across Android Auto Backup or device-to-device migration.
  */
-class DataStoreDiagnosticsConsentRepository(
+class DataStoreDiagnosticsConsentRepository internal constructor(
     private val dataStore: DataStore<Preferences>,
+    private val collectionHook: CrashDiagnosticsCollectionHook = CrashDiagnosticsCollectionHook.NoOp,
 ) : DiagnosticsConsentRepository {
-    constructor(context: Context) : this(
+    internal constructor(
+        context: Context,
+        collectionHook: CrashDiagnosticsCollectionHook = CrashDiagnosticsCollectionHook.NoOp,
+    ) : this(
         dataStore = context.applicationContext.seshatDiagnosticsConsentDataStore,
+        collectionHook = collectionHook,
     )
 
-    private val safePreferencesFlow: Flow<Preferences> = dataStore.data.catchIoAsEmpty()
-
     override fun observeConsentState(): Flow<DiagnosticsConsentState> =
-        safePreferencesFlow
+        dataStore.safeData
             .map { preferences ->
                 val decision =
-                    preferences[CRASH_DIAGNOSTICS_DECISION_KEY]
-                        ?.let { raw -> runCatching { CrashDiagnosticsDecision.valueOf(raw) }.getOrNull() }
-                        ?: CrashDiagnosticsDecision.UNDECIDED
+                    preferences.getEnumOrDefault(
+                        key = CRASH_DIAGNOSTICS_DECISION_KEY,
+                        default = CrashDiagnosticsDecision.UNDECIDED,
+                    )
                 val hasCompletedOnboarding = preferences[ONBOARDING_COMPLETED_KEY] ?: false
                 DiagnosticsConsentState(
                     decision = decision,
@@ -42,15 +48,20 @@ class DataStoreDiagnosticsConsentRepository(
             }.distinctUntilChanged()
 
     override suspend fun setCrashDiagnosticsOptIn(enabled: Boolean) {
-        val decision =
-            if (enabled) {
-                CrashDiagnosticsDecision.OPTED_IN
-            } else {
-                CrashDiagnosticsDecision.OPTED_OUT
-            }
+        val decision = decisionFor(enabled)
         dataStore.edit { preferences ->
             preferences[CRASH_DIAGNOSTICS_DECISION_KEY] = decision.name
         }
+        collectionHook.onUserConsentChanged(enabled)
+    }
+
+    override suspend fun completeOnboarding(crashDiagnosticsOptIn: Boolean) {
+        val decision = decisionFor(crashDiagnosticsOptIn)
+        dataStore.edit { preferences ->
+            preferences[CRASH_DIAGNOSTICS_DECISION_KEY] = decision.name
+            preferences[ONBOARDING_COMPLETED_KEY] = true
+        }
+        collectionHook.onUserConsentChanged(crashDiagnosticsOptIn)
     }
 
     override suspend fun markOnboardingCompleted() {
@@ -58,6 +69,18 @@ class DataStoreDiagnosticsConsentRepository(
             preferences[ONBOARDING_COMPLETED_KEY] = true
         }
     }
+
+    override suspend fun syncPersistedConsent() {
+        val enabled = observeConsentState().first().isEnabled
+        collectionHook.applyPersistedConsent(enabled)
+    }
+
+    private fun decisionFor(enabled: Boolean): CrashDiagnosticsDecision =
+        if (enabled) {
+            CrashDiagnosticsDecision.OPTED_IN
+        } else {
+            CrashDiagnosticsDecision.OPTED_OUT
+        }
 
     private companion object {
         val CRASH_DIAGNOSTICS_DECISION_KEY = stringPreferencesKey("crash_diagnostics_decision")

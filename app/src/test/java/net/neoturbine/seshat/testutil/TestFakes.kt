@@ -20,7 +20,6 @@ import net.neoturbine.seshat.domain.model.ThemePreference
 import net.neoturbine.seshat.domain.model.UserAccount
 import net.neoturbine.seshat.domain.port.AuthSessionRepository
 import net.neoturbine.seshat.domain.port.ConnectivityRepository
-import net.neoturbine.seshat.domain.port.CrashDiagnosticsCollectionController
 import net.neoturbine.seshat.domain.port.DiagnosticsConsentRepository
 import net.neoturbine.seshat.domain.port.JournalPreferencesRepository
 import net.neoturbine.seshat.domain.port.OpenSourceLicensesRepository
@@ -89,38 +88,43 @@ class FakeDiagnosticsConsentRepository(
     private val customFlow: Flow<DiagnosticsConsentState>? = null,
 ) : DiagnosticsConsentRepository {
     val consentState = MutableStateFlow(initialState)
+    val optInChanges = mutableListOf<Boolean>()
+    val syncedConsentValues = mutableListOf<Boolean>()
     var failWrites: Boolean = false
 
     override fun observeConsentState(): Flow<DiagnosticsConsentState> = customFlow ?: consentState
 
     override suspend fun setCrashDiagnosticsOptIn(enabled: Boolean) {
         if (failWrites) throw IOException("Simulated diagnostics consent write error")
-        val decision =
-            if (enabled) {
-                CrashDiagnosticsDecision.OPTED_IN
-            } else {
-                CrashDiagnosticsDecision.OPTED_OUT
-            }
-        consentState.value = consentState.value.copy(decision = decision)
+        consentState.value = consentState.value.copy(decision = decisionFor(enabled))
+        optInChanges += enabled
+    }
+
+    override suspend fun completeOnboarding(crashDiagnosticsOptIn: Boolean) {
+        if (failWrites) throw IOException("Simulated onboarding consent write error")
+        consentState.value =
+            consentState.value.copy(
+                decision = decisionFor(crashDiagnosticsOptIn),
+                hasCompletedOnboarding = true,
+            )
+        optInChanges += crashDiagnosticsOptIn
     }
 
     override suspend fun markOnboardingCompleted() {
         if (failWrites) throw IOException("Simulated onboarding write error")
         consentState.value = consentState.value.copy(hasCompletedOnboarding = true)
     }
-}
 
-class RecordingCrashDiagnosticsCollectionController : CrashDiagnosticsCollectionController {
-    val persistedApplies = mutableListOf<Boolean>()
-    val userChanges = mutableListOf<Boolean>()
-
-    override fun applyPersistedConsent(enabled: Boolean) {
-        persistedApplies += enabled
+    override suspend fun syncPersistedConsent() {
+        syncedConsentValues += consentState.value.isEnabled
     }
 
-    override fun onUserConsentChanged(enabled: Boolean) {
-        userChanges += enabled
-    }
+    private fun decisionFor(enabled: Boolean): CrashDiagnosticsDecision =
+        if (enabled) {
+            CrashDiagnosticsDecision.OPTED_IN
+        } else {
+            CrashDiagnosticsDecision.OPTED_OUT
+        }
 }
 
 class FakeOpenSourceLicensesRepository(

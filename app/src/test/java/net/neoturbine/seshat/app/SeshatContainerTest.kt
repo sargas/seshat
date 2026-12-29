@@ -25,7 +25,6 @@ import net.neoturbine.seshat.testutil.FakeOpenSourceLicensesRepository
 import net.neoturbine.seshat.testutil.FakeTaskRepository
 import net.neoturbine.seshat.testutil.FakeUserDraftsRepository
 import net.neoturbine.seshat.testutil.MainDispatcherRule
-import net.neoturbine.seshat.testutil.RecordingCrashDiagnosticsCollectionController
 import net.neoturbine.seshat.widget.ReflectionWidgetSurface
 import net.neoturbine.seshat.widget.ReflectionWidgetWorkScheduler
 import org.junit.Assert.assertEquals
@@ -222,39 +221,37 @@ class SeshatContainerTest {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test
-    fun `syncCrashDiagnosticsConsentOnStartup applies persisted consent state to collection controller`() =
+    fun `syncCrashDiagnosticsConsentOnStartup delegates to consent repository`() =
         runTest(mainDispatcherRule.testDispatcher) {
-            val optedOutController = RecordingCrashDiagnosticsCollectionController()
+            val optedOutRepo = FakeDiagnosticsConsentRepository(DiagnosticsConsentState())
             val optedOutContainer =
                 SeshatContainer(
                     context = mockContext(),
                     overrides =
                         SeshatContainerOverrides(
                             ioDispatcher = mainDispatcherRule.testDispatcher,
-                            diagnosticsConsentRepository = FakeDiagnosticsConsentRepository(DiagnosticsConsentState()),
-                            crashDiagnosticsCollectionController = optedOutController,
+                            diagnosticsConsentRepository = optedOutRepo,
                         ),
                 )
             optedOutContainer.syncCrashDiagnosticsConsentOnStartup()
             advanceUntilIdle()
-            assertEquals(listOf(false), optedOutController.persistedApplies)
+            assertEquals(listOf(false), optedOutRepo.syncedConsentValues)
 
-            val optedInController = RecordingCrashDiagnosticsCollectionController()
+            val optedInRepo =
+                FakeDiagnosticsConsentRepository(
+                    DiagnosticsConsentState(decision = CrashDiagnosticsDecision.OPTED_IN),
+                )
             val optedInContainer =
                 SeshatContainer(
                     context = mockContext(),
                     overrides =
                         SeshatContainerOverrides(
                             ioDispatcher = mainDispatcherRule.testDispatcher,
-                            diagnosticsConsentRepository =
-                                FakeDiagnosticsConsentRepository(
-                                    DiagnosticsConsentState(decision = CrashDiagnosticsDecision.OPTED_IN),
-                                ),
-                            crashDiagnosticsCollectionController = optedInController,
+                            diagnosticsConsentRepository = optedInRepo,
                         ),
                 )
             optedInContainer.syncCrashDiagnosticsConsentOnStartup()
             advanceUntilIdle()
-            assertEquals(listOf(true), optedInController.persistedApplies)
+            assertEquals(listOf(true), optedInRepo.syncedConsentValues)
         }
 }

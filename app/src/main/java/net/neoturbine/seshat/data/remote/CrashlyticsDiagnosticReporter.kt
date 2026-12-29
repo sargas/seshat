@@ -8,7 +8,6 @@ import com.google.firebase.crashlytics.FirebaseCrashlytics
 import com.google.firebase.crashlytics.crashlytics
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
-import net.neoturbine.seshat.domain.port.CrashDiagnosticsCollectionController
 import net.neoturbine.seshat.domain.port.DiagnosticReporter
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -27,8 +26,31 @@ internal interface CrashlyticsBackend {
     )
 }
 
+internal interface CrashDiagnosticsCollectionHook {
+    /**
+     * Restores the persisted consent state on startup without discarding unsent
+     * reports from a prior opted-in session.
+     */
+    fun applyPersistedConsent(enabled: Boolean)
+
+    /**
+     * Applies an explicit user opt-in/opt-out change, clearing any pre-consent
+     * or unsent local reports before enabling or after disabling collection.
+     */
+    fun onUserConsentChanged(enabled: Boolean)
+
+    companion object {
+        val NoOp: CrashDiagnosticsCollectionHook =
+            object : CrashDiagnosticsCollectionHook {
+                override fun applyPersistedConsent(enabled: Boolean) = Unit
+
+                override fun onUserConsentChanged(enabled: Boolean) = Unit
+            }
+    }
+}
+
 /**
- * Firebase Crashlytics adapter for [DiagnosticReporter] and [CrashDiagnosticsCollectionController].
+ * Firebase Crashlytics adapter for [DiagnosticReporter] and [CrashDiagnosticsCollectionHook].
  *
  * Enforces opt-in gating (disabled by default until explicitly enabled in an eligible build),
  * clears pre-consent or unsent local reports on consent transitions, enforces PII redaction across
@@ -41,7 +63,7 @@ class CrashlyticsDiagnosticReporter internal constructor(
     private val allowCollection: Boolean = true,
     initiallyEnabled: Boolean = false,
 ) : DiagnosticReporter,
-    CrashDiagnosticsCollectionController {
+    CrashDiagnosticsCollectionHook {
     private val collectionEnabled = AtomicBoolean(allowCollection && initiallyEnabled)
 
     constructor(

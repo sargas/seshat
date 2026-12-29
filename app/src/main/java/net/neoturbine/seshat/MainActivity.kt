@@ -301,8 +301,9 @@ private fun SeshatUnauthenticatedRoot(
                         isSavingDiagnosticsChoice = true
                         coroutineScope.launch {
                             try {
-                                container.updateCrashDiagnosticsConsentUseCase(optIn)
-                                container.diagnosticsConsentRepository.markOnboardingCompleted()
+                                container.diagnosticsConsentRepository.completeOnboarding(
+                                    crashDiagnosticsOptIn = optIn,
+                                )
                                 canNavigateBackFromSignIn = true
                                 step = OnboardingStep.SIGN_IN
                             } finally {

@@ -13,7 +13,6 @@ import net.neoturbine.seshat.domain.model.UserAccount
 import net.neoturbine.seshat.domain.port.DiagnosticReporter
 import net.neoturbine.seshat.domain.port.TaskRepository
 import net.neoturbine.seshat.domain.usecase.BuildJournalExportUseCase
-import net.neoturbine.seshat.domain.usecase.UpdateCrashDiagnosticsConsentUseCase
 import net.neoturbine.seshat.testutil.FakeAuthSessionRepository
 import net.neoturbine.seshat.testutil.FakeClockProvider
 import net.neoturbine.seshat.testutil.FakeConnectivityRepository
@@ -21,7 +20,6 @@ import net.neoturbine.seshat.testutil.FakeDiagnosticsConsentRepository
 import net.neoturbine.seshat.testutil.FakeJournalPreferencesRepository
 import net.neoturbine.seshat.testutil.FakeTaskRepository
 import net.neoturbine.seshat.testutil.MainDispatcherRule
-import net.neoturbine.seshat.testutil.RecordingCrashDiagnosticsCollectionController
 import net.neoturbine.seshat.testutil.testTask
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -56,8 +54,6 @@ class SettingsViewModelTest {
     private fun createViewModel(
         prefs: FakeJournalPreferencesRepository = FakeJournalPreferencesRepository(),
         consentRepo: FakeDiagnosticsConsentRepository = FakeDiagnosticsConsentRepository(),
-        collectionController: RecordingCrashDiagnosticsCollectionController =
-            RecordingCrashDiagnosticsCollectionController(),
         authRepo: FakeAuthSessionRepository = FakeAuthSessionRepository(sampleAccount),
         connectivityRepo: FakeConnectivityRepository = FakeConnectivityRepository(),
         taskRepo: TaskRepository = FakeTaskRepository(YearMonth.of(2026, 12)),
@@ -77,11 +73,6 @@ class SettingsViewModelTest {
                     encodeDispatcher = mainDispatcherRule.testDispatcher,
                 ),
             diagnosticsConsentRepository = consentRepo,
-            updateCrashDiagnosticsConsentUseCase =
-                UpdateCrashDiagnosticsConsentUseCase(
-                    consentRepository = consentRepo,
-                    collectionController = collectionController,
-                ),
             diagnosticReporter = diagnosticReporter,
             ioDispatcher = mainDispatcherRule.testDispatcher,
         )
@@ -145,11 +136,10 @@ class SettingsViewModelTest {
         }
 
     @Test
-    fun `observes and updates crash diagnostics consent via use case`() =
+    fun `observes and updates crash diagnostics consent`() =
         runTest {
             val consentRepo = FakeDiagnosticsConsentRepository()
-            val controller = RecordingCrashDiagnosticsCollectionController()
-            val viewModel = createViewModel(consentRepo = consentRepo, collectionController = controller)
+            val viewModel = createViewModel(consentRepo = consentRepo)
 
             backgroundScope.launch { viewModel.uiState.collect {} }
             advanceUntilIdle()
@@ -158,12 +148,12 @@ class SettingsViewModelTest {
             viewModel.onIntent(SettingsIntent.SetCrashDiagnosticsEnabled(true))
             advanceUntilIdle()
             assertTrue(viewModel.uiState.value.crashDiagnosticsEnabled)
-            assertEquals(listOf(true), controller.userChanges)
+            assertEquals(listOf(true), consentRepo.optInChanges)
 
             viewModel.onIntent(SettingsIntent.SetCrashDiagnosticsEnabled(false))
             advanceUntilIdle()
             assertFalse(viewModel.uiState.value.crashDiagnosticsEnabled)
-            assertEquals(listOf(true, false), controller.userChanges)
+            assertEquals(listOf(true, false), consentRepo.optInChanges)
         }
 
     @Test

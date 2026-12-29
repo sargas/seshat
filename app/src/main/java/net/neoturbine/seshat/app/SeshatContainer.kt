@@ -12,7 +12,6 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import net.neoturbine.seshat.BuildConfig
 import net.neoturbine.seshat.MainActivity
@@ -31,7 +30,6 @@ import net.neoturbine.seshat.data.repository.SilentSignInSuppressionStore
 import net.neoturbine.seshat.domain.port.AuthSessionRepository
 import net.neoturbine.seshat.domain.port.ClockProvider
 import net.neoturbine.seshat.domain.port.ConnectivityRepository
-import net.neoturbine.seshat.domain.port.CrashDiagnosticsCollectionController
 import net.neoturbine.seshat.domain.port.DiagnosticReporter
 import net.neoturbine.seshat.domain.port.DiagnosticsConsentRepository
 import net.neoturbine.seshat.domain.port.JournalExportSerializer
@@ -47,7 +45,6 @@ import net.neoturbine.seshat.domain.usecase.BuildMonthFeedUseCase
 import net.neoturbine.seshat.domain.usecase.BuildRolloverQueueUseCase
 import net.neoturbine.seshat.domain.usecase.EvaluateReflectionStatusUseCase
 import net.neoturbine.seshat.domain.usecase.ExecuteMonthlyReflectionUseCase
-import net.neoturbine.seshat.domain.usecase.UpdateCrashDiagnosticsConsentUseCase
 import net.neoturbine.seshat.presentation.archive.ArchiveMonthViewModel
 import net.neoturbine.seshat.presentation.archive.ArchiveViewModel
 import net.neoturbine.seshat.presentation.journal.JournalViewModel
@@ -99,8 +96,6 @@ class SeshatContainer internal constructor(
         )
     val diagnosticReporter: DiagnosticReporter =
         overrides.diagnosticReporter ?: crashlyticsDiagnosticReporter
-    val crashDiagnosticsCollectionController: CrashDiagnosticsCollectionController =
-        overrides.crashDiagnosticsCollectionController ?: crashlyticsDiagnosticReporter
     private val dataStorePreferencesRepository: DataStorePreferencesRepository by lazy {
         DataStorePreferencesRepository(context = appContext)
     }
@@ -113,14 +108,11 @@ class SeshatContainer internal constructor(
         get() = overrides.preferencesRepository ?: dataStorePreferencesRepository
 
     val diagnosticsConsentRepository: DiagnosticsConsentRepository by lazy {
-        overrides.diagnosticsConsentRepository ?: DataStoreDiagnosticsConsentRepository(context = appContext)
-    }
-
-    val updateCrashDiagnosticsConsentUseCase: UpdateCrashDiagnosticsConsentUseCase by lazy {
-        UpdateCrashDiagnosticsConsentUseCase(
-            consentRepository = diagnosticsConsentRepository,
-            collectionController = crashDiagnosticsCollectionController,
-        )
+        overrides.diagnosticsConsentRepository
+            ?: DataStoreDiagnosticsConsentRepository(
+                context = appContext,
+                collectionHook = crashlyticsDiagnosticReporter,
+            )
     }
 
     private val applicationScope: CoroutineScope =
@@ -128,8 +120,7 @@ class SeshatContainer internal constructor(
 
     fun syncCrashDiagnosticsConsentOnStartup() {
         applicationScope.launch {
-            val consentState = diagnosticsConsentRepository.observeConsentState().first()
-            crashDiagnosticsCollectionController.applyPersistedConsent(consentState.isEnabled)
+            diagnosticsConsentRepository.syncPersistedConsent()
         }
     }
 
@@ -360,7 +351,6 @@ class SeshatContainer internal constructor(
                         connectivityRepository = connectivityRepository,
                         buildJournalExportUseCase = buildJournalExportUseCase,
                         diagnosticsConsentRepository = diagnosticsConsentRepository,
-                        updateCrashDiagnosticsConsentUseCase = updateCrashDiagnosticsConsentUseCase,
                         diagnosticReporter = diagnosticReporter,
                     )
                 }
@@ -378,7 +368,6 @@ internal data class SeshatContainerOverrides(
     val clockProvider: ClockProvider? = null,
     val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     val diagnosticReporter: DiagnosticReporter? = null,
-    val crashDiagnosticsCollectionController: CrashDiagnosticsCollectionController? = null,
     val authController: GoogleCredentialAuthController? = null,
     val preferencesRepository: JournalPreferencesRepository? = null,
     val diagnosticsConsentRepository: DiagnosticsConsentRepository? = null,

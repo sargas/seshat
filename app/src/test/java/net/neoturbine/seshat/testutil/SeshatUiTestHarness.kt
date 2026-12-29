@@ -25,7 +25,6 @@ import net.neoturbine.seshat.domain.usecase.BuildJournalExportUseCase
 import net.neoturbine.seshat.domain.usecase.BuildMonthFeedUseCase
 import net.neoturbine.seshat.domain.usecase.BuildRolloverQueueUseCase
 import net.neoturbine.seshat.domain.usecase.ExecuteMonthlyReflectionUseCase
-import net.neoturbine.seshat.domain.usecase.UpdateCrashDiagnosticsConsentUseCase
 import net.neoturbine.seshat.presentation.SeshatApp
 import net.neoturbine.seshat.presentation.archive.ArchiveMonthViewModel
 import net.neoturbine.seshat.presentation.archive.ArchiveViewModel
@@ -88,12 +87,6 @@ class SeshatUiTestHarness(
             ),
         )
     val diagnosticsConsentRepository = FakeDiagnosticsConsentRepository(initialConsentState)
-    val crashDiagnosticsCollectionController = RecordingCrashDiagnosticsCollectionController()
-    val updateCrashDiagnosticsConsentUseCase =
-        UpdateCrashDiagnosticsConsentUseCase(
-            consentRepository = diagnosticsConsentRepository,
-            collectionController = crashDiagnosticsCollectionController,
-        )
     val authSessionRepository =
         FakeAuthSessionRepository(if (initialSignedIn) defaultAccount else null)
     val connectivityRepository = FakeConnectivityRepository(initialOffline = false)
@@ -187,7 +180,6 @@ class SeshatUiTestHarness(
                             serializer = JsonJournalExportSerializer(),
                         ),
                     diagnosticsConsentRepository = diagnosticsConsentRepository,
-                    updateCrashDiagnosticsConsentUseCase = updateCrashDiagnosticsConsentUseCase,
                 )
             }
             initializer {
@@ -253,8 +245,7 @@ class SeshatUiTestHarness(
                             initialOptIn = consent.isEnabled,
                             onContinue = { optIn ->
                                 coroutineScope.launch {
-                                    updateCrashDiagnosticsConsentUseCase(optIn)
-                                    diagnosticsConsentRepository.markOnboardingCompleted()
+                                    diagnosticsConsentRepository.completeOnboarding(crashDiagnosticsOptIn = optIn)
                                     canNavigateBackFromSignIn = true
                                     onboardingStep = 2
                                 }

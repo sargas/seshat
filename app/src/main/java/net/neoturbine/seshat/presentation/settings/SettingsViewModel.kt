@@ -23,7 +23,6 @@ import net.neoturbine.seshat.domain.port.DiagnosticReporter
 import net.neoturbine.seshat.domain.port.DiagnosticsConsentRepository
 import net.neoturbine.seshat.domain.port.JournalPreferencesRepository
 import net.neoturbine.seshat.domain.usecase.BuildJournalExportUseCase
-import net.neoturbine.seshat.domain.usecase.UpdateCrashDiagnosticsConsentUseCase
 import java.io.IOException
 
 class SettingsViewModel(
@@ -31,8 +30,7 @@ class SettingsViewModel(
     authSessionRepository: AuthSessionRepository,
     connectivityRepository: ConnectivityRepository,
     private val buildJournalExportUseCase: BuildJournalExportUseCase,
-    diagnosticsConsentRepository: DiagnosticsConsentRepository,
-    private val updateCrashDiagnosticsConsentUseCase: UpdateCrashDiagnosticsConsentUseCase,
+    private val diagnosticsConsentRepository: DiagnosticsConsentRepository,
     private val diagnosticReporter: DiagnosticReporter = DiagnosticReporter.NoOp,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
@@ -84,7 +82,7 @@ class SettingsViewModel(
 
             is SettingsIntent.SetCrashDiagnosticsEnabled -> {
                 viewModelScope.launch {
-                    updateCrashDiagnosticsConsentUseCase(intent.enabled)
+                    diagnosticsConsentRepository.setCrashDiagnosticsOptIn(intent.enabled)
                 }
             }
 

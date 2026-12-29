@@ -42,7 +42,6 @@ import net.neoturbine.seshat.testutil.FakeDiagnosticsConsentRepository
 import net.neoturbine.seshat.testutil.FakeJournalPreferencesRepository
 import net.neoturbine.seshat.testutil.FakeTaskRepository
 import net.neoturbine.seshat.testutil.FakeUserDraftsRepository
-import net.neoturbine.seshat.testutil.RecordingCrashDiagnosticsCollectionController
 import net.neoturbine.seshat.testutil.testTask
 import net.neoturbine.seshat.ui.theme.SeshatTheme
 import org.junit.Assert.assertEquals
@@ -102,7 +101,6 @@ class MainActivityRobolectricTest {
             )
 
         val consentRepo = FakeDiagnosticsConsentRepository()
-        val collectionController = RecordingCrashDiagnosticsCollectionController()
         val container =
             createTestContainer(
                 app = app,
@@ -110,7 +108,6 @@ class MainActivityRobolectricTest {
                 prefsFlow = prefsFlow,
                 authFlow = authFlow,
                 consentRepo = consentRepo,
-                collectionController = collectionController,
                 onObserveAuth = { authObserveCount++ },
                 onClearPersistence = {
                     if (blockNextCleanup) {
@@ -153,7 +150,7 @@ class MainActivityRobolectricTest {
             composeTestRule.waitForIdle()
             assertEquals(CrashDiagnosticsDecision.OPTED_IN, consentRepo.consentState.value.decision)
             assertTrue(consentRepo.consentState.value.hasCompletedOnboarding)
-            assertEquals(listOf(true), collectionController.userChanges)
+            assertEquals(listOf(true), consentRepo.optInChanges)
 
             composeTestRule.onNodeWithTag("auth_screen").assertIsDisplayed()
             composeTestRule.onNodeWithTag("auth_back_button").performScrollTo().performClick()
@@ -164,7 +161,7 @@ class MainActivityRobolectricTest {
             composeTestRule.onNodeWithTag("onboarding_diagnostics_continue_button").performScrollTo().performClick()
             composeTestRule.waitForIdle()
             assertEquals(CrashDiagnosticsDecision.OPTED_OUT, consentRepo.consentState.value.decision)
-            assertEquals(listOf(true, false), collectionController.userChanges)
+            assertEquals(listOf(true, false), consentRepo.optInChanges)
             composeTestRule.onNodeWithTag("auth_screen").assertIsDisplayed()
 
             // 2. Interactive sign-in error surfaces banner and dismisses cleanly
@@ -521,8 +518,6 @@ class MainActivityRobolectricTest {
         prefsFlow: Flow<DisplayPreferences>,
         authFlow: MutableStateFlow<UserAccount?>,
         consentRepo: FakeDiagnosticsConsentRepository = FakeDiagnosticsConsentRepository(),
-        collectionController: RecordingCrashDiagnosticsCollectionController =
-            RecordingCrashDiagnosticsCollectionController(),
         clockProvider: FakeClockProvider = FakeClockProvider(today = LocalDate.of(2026, 11, 15)),
         initialTasks: List<Task> = emptyList(),
         onObserveAuth: () -> Unit = {},
@@ -533,7 +528,6 @@ class MainActivityRobolectricTest {
             overrides =
                 SeshatContainerOverrides(
                     clockProvider = clockProvider,
-                    crashDiagnosticsCollectionController = collectionController,
                     authController = authController,
                     preferencesRepository = FakeJournalPreferencesRepository(customFlow = prefsFlow),
                     diagnosticsConsentRepository = consentRepo,
