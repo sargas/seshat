@@ -43,12 +43,12 @@ jobs:
         with:
           node-version: '22'
 
-      - name: Check hosting scripts syntax and run export unit tests
+      - name: Check hosting scripts syntax and run unit tests
         run: |
           for script in hosting/public/*.js; do
             node --check "$script"
           done
-          node --test hosting/journal-export-format.test.mjs
+          node --test hosting/*.test.mjs
 
       - name: Determine whether Firebase Hosting should be deployed
         id: check_deploy

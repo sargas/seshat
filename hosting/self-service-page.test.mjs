@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { createSelfServicePage } from "./public/self-service-page.js";
 
@@ -432,4 +433,80 @@ test("ctx.signOutSilently swallows sign-out failures and recovers to signed-out 
   assert.equal(dom.el("state-signed-in").hidden, true);
   assert.equal(signedOutCalls, initialSignedOutCalls + 1);
   assert.equal(capturedCtx.isBusy(), false);
+});
+
+test("Firebase CDN imports are pinned to 13.4.0 exclusively in firebase-web.js", () => {
+  const publicDir = new URL("./public/", import.meta.url);
+  const jsFiles = readdirSync(publicDir).filter((name) => name.endsWith(".js"));
+  for (const file of jsFiles) {
+    const source = readFileSync(new URL(`./public/${file}`, import.meta.url), "utf8");
+    const cdnMatches = [...source.matchAll(/https:\/\/www\.gstatic\.com\/firebasejs\/([^/]+)\//g)];
+    if (file === "firebase-web.js") {
+      assert.ok(cdnMatches.length >= 3);
+      assert.ok(cdnMatches.every((match) => match[1] === "13.4.0"));
+    } else {
+      assert.equal(cdnMatches.length, 0, `${file} must not import Firebase CDN directly`);
+    }
+  }
+  const exportNonEmptyLines = readFileSync(new URL("./public/export.js", import.meta.url), "utf8")
+    .split("\n")
+    .filter((line) => line.trim().length > 0);
+  assert.ok(exportNonEmptyLines.length <= 25);
+});
+
+test("firebase-web.js preserves inMemoryPersistence, aligned database ID, single user-path helper, and metaRef-first deletion order", () => {
+  const source = readFileSync(new URL("./public/firebase-web.js", import.meta.url), "utf8");
+  const firebaseConfig = JSON.parse(readFileSync(new URL("../firebase.json", import.meta.url), "utf8"));
+  const expectedDbId = firebaseConfig.firestore[0].database;
+
+  assert.match(source, /persistence:\s*inMemoryPersistence/);
+  assert.ok(source.includes(`export const FIRESTORE_DATABASE_ID = "${expectedDbId}";`));
+  assert.equal((source.match(/"journal_meta"/g) || []).length, 1);
+  assert.equal((source.match(/"archived_months"/g) || []).length, 1);
+  assert.equal((source.match(/"tasks"/g) || []).length, 1);
+
+  const deleteFnStart = source.indexOf("export async function deleteAllFirestoreUserData");
+  assert.notEqual(deleteFnStart, -1);
+  const deleteFnSource = source.slice(deleteFnStart);
+  const metaDeleteIdx = deleteFnSource.search(/await\s+deleteDoc\(\s*metaRef\s*\)/);
+  const archivedDeleteIdx = deleteFnSource.search(/deleteCollectionInBatches\(\s*db\s*,\s*archivedMonthsCol\b/);
+  const tasksDeleteIdx = deleteFnSource.search(/deleteCollectionInBatches\(\s*db\s*,\s*tasksCol\b/);
+  assert.ok(metaDeleteIdx > 0 && metaDeleteIdx < archivedDeleteIdx && archivedDeleteIdx < tasksDeleteIdx);
+});
+
+test("export.html, delete-account.html, and firebase.json preserve DOM IDs, ARIA live regions, and strict CSP", () => {
+  const exportHtml = readFileSync(new URL("./public/export.html", import.meta.url), "utf8");
+  const deleteHtml = readFileSync(new URL("./public/delete-account.html", import.meta.url), "utf8");
+  const firebaseConfig = JSON.parse(readFileSync(new URL("../firebase.json", import.meta.url), "utf8"));
+
+  for (const id of [
+    "state-loading",
+    "state-signed-out",
+    "state-signed-in",
+    "signed-in-email",
+    "btn-sign-in",
+    "btn-export",
+    "status-banner",
+    "error-banner",
+    "success-banner",
+  ]) {
+    assert.ok(exportHtml.includes(`id="${id}"`), `export.html missing #${id}`);
+    assert.ok(deleteHtml.includes(`id="${id}"`), `delete-account.html missing #${id}`);
+  }
+  assert.ok(exportHtml.includes('id="btn-sign-out"'));
+  assert.ok(exportHtml.includes('src="/export.js"'));
+  for (const id of ["btn-cancel", "confirm-checkbox", "btn-delete", "export-success-note"]) {
+    assert.ok(deleteHtml.includes(`id="${id}"`), `delete-account.html missing #${id}`);
+  }
+  assert.ok(deleteHtml.includes('src="/delete-account.js"'));
+  assert.ok(deleteHtml.includes("Account permanently deleted."));
+  for (const html of [exportHtml, deleteHtml]) {
+    assert.ok(html.includes('role="status" aria-live="polite"'));
+    assert.ok(html.includes('role="alert"'));
+  }
+  const cspHeader = firebaseConfig.hosting.headers[0].headers.find(
+    (header) => header.key === "Content-Security-Policy"
+  );
+  assert.ok(cspHeader.value.includes("script-src 'self' https://www.gstatic.com https://apis.google.com"));
+  assert.ok(!cspHeader.value.includes("unsafe-inline"));
 });

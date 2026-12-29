@@ -8,7 +8,7 @@ Focused rules for working in this repo. See [`README.md`](./README.md) for the p
 - **Privacy by default (strict GDPR/ePrivacy/CCPA reading).** No analytics, ads, or trackers. Any non-essential collection (e.g. Crashlytics) defaults **off**, requires explicit per-device opt-in stored outside backups, treats undecided users as opted out, never uploads pre-consent data, and is as easy to withdraw. Never log task text, UIDs, or emails in diagnostics; report only via the `DiagnosticReporter` port.
 - **New synced user data → update all three lifecycle surfaces in the same change:**
   1. Export — Android (`FirestoreTaskRepository.fetchJournalExportData`, `BuildJournalExportUseCase`, `JsonJournalExportSerializer`) and Web (`hosting/public/firebase-web.js`, `journal-export-format.js` + its test).
-  2. Deletion — Android (`FirestoreTaskRepository.deleteAllUserData`) and Web (`hosting/public/delete-account.js`).
+  2. Deletion — Android (`FirestoreTaskRepository.deleteAllUserData`) and Web (`hosting/public/firebase-web.js`, `delete-account.js`).
   3. Disclosure — `hosting/public/privacy.html` (and `export.html` / `delete-account.html` if categories change).
 
 ## Architecture (Decoupled MVI + Ports & Adapters, enforced by Konsist & Detekt)

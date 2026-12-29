@@ -2,12 +2,16 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/13.4.0/firebas
 import {
   GoogleAuthProvider,
   browserPopupRedirectResolver,
+  deleteUser,
   inMemoryPersistence,
   initializeAuth,
+  reauthenticateWithPopup,
   signInWithPopup,
+  signOut,
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 import {
   collection,
+  deleteDoc,
   doc,
   documentId,
   getDoc,
@@ -17,6 +21,7 @@ import {
   orderBy,
   query,
   startAfter,
+  writeBatch,
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import {
   buildExportFilename,
@@ -26,11 +31,22 @@ import {
   normalizeTaskRecord,
   serializeExportPayload,
 } from "./journal-export-format.js";
+import { createSelfServicePage } from "./self-service-page.js";
 
 export const FIRESTORE_DATABASE_ID = "(default)";
 
 const EXPORT_PAGE_SIZE = 500;
+const DELETE_BATCH_SIZE = 450;
+const RECENT_LOGIN_MAX_AGE_MS = 4 * 60 * 1000;
 const BLOB_REVOKE_DELAY_MS = 10_000;
+
+function getUserRefs(db, uid) {
+  return {
+    metaRef: doc(db, "users", uid, "journal_meta", "state"),
+    archivedMonthsCol: collection(db, "users", uid, "archived_months"),
+    tasksCol: collection(db, "users", uid, "tasks"),
+  };
+}
 
 export async function initSeshatFirebase() {
   const response = await fetch("/__/firebase/init.json", { cache: "no-store" });
@@ -57,6 +73,10 @@ export async function signInWithGooglePopup(auth) {
   return signInWithPopup(auth, createGoogleAccountProvider());
 }
 
+export async function signOutSession(auth) {
+  return signOut(auth);
+}
+
 export function describeFirebaseError(error, fallbackMessage) {
   const code = error && typeof error.code === "string" ? error.code : "";
   switch (code) {
@@ -78,6 +98,14 @@ export function describeFirebaseError(error, fallbackMessage) {
     default:
       return fallbackMessage;
   }
+}
+
+export function isRecentLogin(user, nowMs = Date.now()) {
+  const lastSignInTime = user?.metadata?.lastSignInTime;
+  if (!lastSignInTime) return false;
+  const parsedMs = Date.parse(lastSignInTime);
+  if (!Number.isFinite(parsedMs)) return false;
+  return nowMs - parsedMs < RECENT_LOGIN_MAX_AGE_MS;
 }
 
 async function fetchPaginatedCollection(colRef, mapDoc) {
@@ -104,19 +132,18 @@ async function fetchPaginatedCollection(colRef, mapDoc) {
 }
 
 export async function fetchAllJournalExportData(db, uid, onStatus = () => {}) {
+  const { metaRef, archivedMonthsCol, tasksCol } = getUserRefs(db, uid);
+
   onStatus("Loading journal metadata…");
-  const metaRef = doc(db, "users", uid, "journal_meta", "state");
   const metaSnap = await getDoc(metaRef);
   const journalMeta = metaSnap.exists() ? normalizeJournalMeta(metaSnap.data()) : null;
 
   onStatus("Loading archived months index…");
-  const archivedMonthsCol = collection(db, "users", uid, "archived_months");
   const archivedMonths = await fetchPaginatedCollection(archivedMonthsCol, (docSnap) =>
     normalizeArchivedMonthRecord(docSnap.id, docSnap.data())
   );
 
   onStatus("Loading journal tasks and archives…");
-  const tasksCol = collection(db, "users", uid, "tasks");
   const tasks = await fetchPaginatedCollection(tasksCol, (docSnap) =>
     normalizeTaskRecord(docSnap.id, docSnap.data())
   );
@@ -152,4 +179,68 @@ export async function fetchAndDownloadJournalExport(db, user, onStatus = () => {
   const jsonContent = serializeExportPayload(payload);
   triggerJsonDownload(filename, jsonContent);
   return { filename };
+}
+
+async function deleteCollectionInBatches(db, colRef, formatStatus, onStatus) {
+  let deletedCount = 0;
+  while (true) {
+    const pageSnap = await getDocs(query(colRef, limit(DELETE_BATCH_SIZE)));
+    if (pageSnap.empty) break;
+
+    onStatus(formatStatus(deletedCount));
+
+    const batch = writeBatch(db);
+    pageSnap.forEach((docSnap) => batch.delete(docSnap.ref));
+    await batch.commit();
+    deletedCount += pageSnap.size;
+  }
+}
+
+export async function deleteAllFirestoreUserData(db, uid, onStatus = () => {}) {
+  const { metaRef, archivedMonthsCol, tasksCol } = getUserRefs(db, uid);
+
+  // Delete journal_meta/state first so Firestore rules allow deleting MIGRATED tasks.
+  onStatus("Deleting journal metadata…");
+  await deleteDoc(metaRef);
+
+  await deleteCollectionInBatches(
+    db,
+    archivedMonthsCol,
+    (deletedCount) =>
+      deletedCount === 0
+        ? "Deleting archived months index…"
+        : `Deleting archived months index (${deletedCount} removed)…`,
+    onStatus
+  );
+
+  await deleteCollectionInBatches(
+    db,
+    tasksCol,
+    (deletedCount) =>
+      deletedCount === 0
+        ? "Deleting journal tasks and archives…"
+        : `Deleting journal tasks and archives (${deletedCount} removed)…`,
+    onStatus
+  );
+}
+
+export async function deleteUserAccountAndData(db, user, onStatus = () => {}) {
+  if (!isRecentLogin(user)) {
+    onStatus("Confirming your Google account…");
+    await reauthenticateWithPopup(user, createGoogleAccountProvider());
+  }
+
+  await deleteAllFirestoreUserData(db, user.uid, onStatus);
+  onStatus("Deleting authentication account…");
+  await deleteUser(user);
+}
+
+export function initSelfServicePage(config) {
+  return createSelfServicePage(config, {
+    initFirebase: initSeshatFirebase,
+    signIn: signInWithGooglePopup,
+    signOut: signOutSession,
+    exportJournal: fetchAndDownloadJournalExport,
+    describeError: describeFirebaseError,
+  });
 }
