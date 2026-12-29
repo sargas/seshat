@@ -3,6 +3,7 @@ package net.neoturbine.seshat.data.remote
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
+import net.neoturbine.seshat.domain.model.JournalMeta
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import org.junit.Assert.assertEquals
@@ -423,5 +424,84 @@ class FirestoreModelsTest {
         assertNull(snap("2026-13", "2026-13").toArchivedYearMonthOrNull())
         assertNull(snap("bad-id", "bad-id").toArchivedYearMonthOrNull())
         assertNull(snap("2026-11", "2026-10").toArchivedYearMonthOrNull())
+    }
+
+    // --- toJournalMeta, toJournalMetaOrNull & toDomainTaskOrNull ---
+
+    @Test
+    fun `toJournalMeta reads fields directly and falls back on missing malformed or wrong-typed values`() {
+        val fallback = YearMonth.of(2026, 11)
+        assertEquals(
+            JournalMeta(activeYearMonth = fallback, lastDailyReflectionDate = null),
+            stubMetaSnapshot(exists = false).toJournalMeta(fallback),
+        )
+        assertEquals(
+            JournalMeta(activeYearMonth = YearMonth.of(2026, 12), lastDailyReflectionDate = LocalDate.of(2026, 12, 5)),
+            stubMetaSnapshot(
+                activeYearMonth = "2026-12",
+                lastDailyReflectionDate = "2026-12-05",
+            ).toJournalMeta(fallback),
+        )
+        assertEquals(
+            JournalMeta(activeYearMonth = fallback, lastDailyReflectionDate = null),
+            stubMetaSnapshot(
+                activeYearMonth = "bad-month",
+                lastDailyReflectionDate = "bad-date",
+            ).toJournalMeta(fallback),
+        )
+        val wrongTypeSnap =
+            Mockito.mock(DocumentSnapshot::class.java).also {
+                Mockito.`when`(it.exists()).thenReturn(true)
+                Mockito.`when`(it.getString("activeYearMonth")).thenThrow(RuntimeException("not a string"))
+                Mockito.`when`(it.getString("lastDailyReflectionDate")).thenThrow(RuntimeException("not a string"))
+            }
+        assertEquals(
+            JournalMeta(activeYearMonth = fallback, lastDailyReflectionDate = null),
+            wrongTypeSnap.toJournalMeta(fallback),
+        )
+    }
+
+    @Test
+    fun `toJournalMetaOrNull returns null when absent or activeYearMonth is invalid or wrong-typed`() {
+        assertNull(stubMetaSnapshot(exists = false).toJournalMetaOrNull())
+        assertNull(stubMetaSnapshot(activeYearMonth = null).toJournalMetaOrNull())
+        assertNull(stubMetaSnapshot(activeYearMonth = "2026-13").toJournalMetaOrNull())
+        val wrongTypeSnap =
+            Mockito.mock(DocumentSnapshot::class.java).also {
+                Mockito.`when`(it.exists()).thenReturn(true)
+                Mockito.`when`(it.getString("activeYearMonth")).thenThrow(RuntimeException("not a string"))
+                Mockito.`when`(it.getString("lastDailyReflectionDate")).thenThrow(RuntimeException("not a string"))
+            }
+        assertNull(wrongTypeSnap.toJournalMetaOrNull())
+        assertEquals(
+            JournalMeta(activeYearMonth = YearMonth.of(2026, 12), lastDailyReflectionDate = null),
+            stubMetaSnapshot(activeYearMonth = "2026-12", lastDailyReflectionDate = "not-a-date").toJournalMetaOrNull(),
+        )
+    }
+
+    @Test
+    fun `toDomainTaskOrNull returns null when snapshot is absent or invalid and maps valid snapshot`() {
+        val missing = Mockito.mock(DocumentSnapshot::class.java).also { Mockito.`when`(it.exists()).thenReturn(false) }
+        assertNull(missing.toDomainTaskOrNull())
+
+        val invalid =
+            Mockito.mock(DocumentSnapshot::class.java).also {
+                Mockito.`when`(it.exists()).thenReturn(true)
+                Mockito
+                    .`when`(
+                        it.toObject(FirestoreTaskDto::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE),
+                    ).thenReturn(baseDto.copy(status = "UNKNOWN"))
+            }
+        assertNull(invalid.toDomainTaskOrNull())
+
+        val valid =
+            Mockito.mock(DocumentSnapshot::class.java).also {
+                Mockito.`when`(it.exists()).thenReturn(true)
+                Mockito
+                    .`when`(
+                        it.toObject(FirestoreTaskDto::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE),
+                    ).thenReturn(baseDto)
+            }
+        assertEquals(baseDto.toDomainOrNull(), valid.toDomainTaskOrNull())
     }
 }

@@ -97,7 +97,7 @@ private fun executeRolloverTransactionBody(
     val closingRefs = request.updatedClosingTasks.map { it to request.tasksCol.document(it.id) }
     for ((_, closingRef) in closingRefs) {
         val snap = transaction.get(closingRef)
-        val status = snap.getString(FIELD_STATUS)
+        val status = snap.getString(FirestoreSchema.TaskFields.STATUS)
         if (!snap.exists() || status != TaskStatus.OPEN.name) {
             return RolloverCommitResult.TasksChanged
         }
@@ -248,5 +248,3 @@ private suspend fun applyRolloverInChunkedBatches(
         onMetaConfirmedExisting()
     }
 }
-
-private const val FIELD_STATUS = "status"

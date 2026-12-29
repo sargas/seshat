@@ -1,13 +1,8 @@
 package net.neoturbine.seshat.data.remote
 
-import androidx.annotation.Keep
-import com.google.firebase.Timestamp
-import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
-import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.QuerySnapshot
-import com.google.firebase.firestore.ServerTimestamp
 import net.neoturbine.seshat.domain.model.JournalMeta
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
@@ -15,99 +10,50 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 
-@Keep
-@IgnoreExtraProperties
-data class FirestoreJournalMetaDto(
-    @DocumentId val id: String = "",
-    val activeYearMonth: String = "",
-    val lastDailyReflectionDate: String? = null,
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null,
-)
-
-@Keep
-data class FirestoreTaskDto(
-    @DocumentId val id: String = "",
-    val title: String = "",
-    val status: String = "",
-    val loggedDate: String = "",
-    val activeMonth: String = "",
-    val targetDate: String? = null,
-    val carryoverCount: Long = -1L,
-    val originTaskId: String? = null,
-    val resolvedAtEpochMillis: Long? = null,
-    val sortOrder: Long = -1L,
-    val clientCreatedAtEpochMillis: Long = -1L,
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null,
-)
-
-fun FirestoreTaskDto.toDomainOrNull(): Task? {
-    if (carryoverCount !in 0L..Task.MAX_CARRYOVER_COUNT.toLong()) return null
-    if (sortOrder !in 0L..Task.MAX_SORT_ORDER.toLong()) return null
-    if (clientCreatedAtEpochMillis < 0L) return null
-    if (resolvedAtEpochMillis != null && resolvedAtEpochMillis < 0L) return null
-    if (createdAt == null || updatedAt == null) return null
-
-    val parsedStatus = TaskStatus.entries.firstOrNull { it.name == status } ?: return null
-    val parsedLoggedDate = runCatching { LocalDate.parse(loggedDate) }.getOrNull() ?: return null
-    val parsedActiveMonth = runCatching { YearMonth.parse(activeMonth) }.getOrNull() ?: return null
-    val parsedTargetDate =
-        targetDate?.let { value ->
-            runCatching { LocalDate.parse(value) }.getOrNull() ?: return null
-        }
-    val parsedResolvedAt = resolvedAtEpochMillis?.let(Instant::ofEpochMilli)
-
-    return runCatching {
-        Task(
-            id = id,
-            title = title,
-            status = parsedStatus,
-            loggedDate = parsedLoggedDate,
-            activeMonth = parsedActiveMonth,
-            targetDate = parsedTargetDate,
-            carryoverCount = carryoverCount.toInt(),
-            originTaskId = originTaskId,
-            resolvedAt = parsedResolvedAt,
-            createdAt = Instant.ofEpochMilli(clientCreatedAtEpochMillis),
-            sortOrder = sortOrder.toInt(),
-        )
-    }.getOrNull()
+internal fun DocumentSnapshot.toDomainTaskOrNull(): Task? {
+    if (!exists()) return null
+    return toObject(
+        FirestoreTaskDto::class.java,
+        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
+    )?.toDomainOrNull()
 }
 
 internal fun DocumentSnapshot.toJournalMeta(fallbackMonth: YearMonth): JournalMeta {
-    val dto = toJournalMetaDto()
+    if (!exists()) {
+        return JournalMeta(
+            activeYearMonth = fallbackMonth,
+            lastDailyReflectionDate = null,
+        )
+    }
     return JournalMeta(
-        activeYearMonth = dto?.parseActiveYearMonth() ?: fallbackMonth,
-        lastDailyReflectionDate = dto?.parseLastDailyReflectionDate(),
+        activeYearMonth = parseMetaActiveYearMonth() ?: fallbackMonth,
+        lastDailyReflectionDate = parseMetaLastDailyReflectionDate(),
     )
 }
 
 internal fun DocumentSnapshot.toJournalMetaOrNull(): JournalMeta? {
     if (!exists()) return null
-    val dto = toJournalMetaDto() ?: return null
-    val activeMonth = dto.parseActiveYearMonth() ?: return null
+    val activeMonth = parseMetaActiveYearMonth() ?: return null
     return JournalMeta(
         activeYearMonth = activeMonth,
-        lastDailyReflectionDate = dto.parseLastDailyReflectionDate(),
+        lastDailyReflectionDate = parseMetaLastDailyReflectionDate(),
     )
 }
 
-private fun DocumentSnapshot.toJournalMetaDto(): FirestoreJournalMetaDto? =
-    toObject(
-        FirestoreJournalMetaDto::class.java,
-        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
-    )
-
-private fun FirestoreJournalMetaDto.parseActiveYearMonth(): YearMonth? =
-    activeYearMonth
-        .takeIf { it.isNotBlank() }
+private fun DocumentSnapshot.parseMetaActiveYearMonth(): YearMonth? =
+    readStringFieldOrNull(FirestoreSchema.MetaFields.ACTIVE_YEAR_MONTH)
+        ?.takeIf { it.isNotBlank() }
         ?.let { runCatching { YearMonth.parse(it) }.getOrNull() }
 
-private fun FirestoreJournalMetaDto.parseLastDailyReflectionDate(): LocalDate? =
-    lastDailyReflectionDate
+private fun DocumentSnapshot.parseMetaLastDailyReflectionDate(): LocalDate? =
+    readStringFieldOrNull(FirestoreSchema.MetaFields.LAST_DAILY_REFLECTION_DATE)
         ?.takeIf { it.isNotBlank() }
         ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+
+private fun DocumentSnapshot.readStringFieldOrNull(field: String): String? =
+    runCatching {
+        getString(field)
+    }.getOrNull()
 
 internal fun QuerySnapshot.toDomainTasks(): List<Task> =
     toObjects(
@@ -133,18 +79,18 @@ fun Task.toFirestoreCreateMap(): Map<String, Any> {
 
     val raw: Map<String, Any?> =
         mapOf(
-            "title" to title,
-            "status" to status.name,
-            "loggedDate" to loggedDate.toString(),
-            "activeMonth" to activeMonth.toString(),
-            "targetDate" to targetDate?.toString(),
-            "carryoverCount" to carryoverCount.toLong(),
-            "originTaskId" to originTaskId,
-            "resolvedAtEpochMillis" to resolvedAtEpochMillis,
-            "sortOrder" to sortOrder.toLong(),
-            "clientCreatedAtEpochMillis" to clientCreatedAtEpochMillis,
-            "createdAt" to FieldValue.serverTimestamp(),
-            "updatedAt" to FieldValue.serverTimestamp(),
+            FirestoreSchema.TaskFields.TITLE to title,
+            FirestoreSchema.TaskFields.STATUS to status.name,
+            FirestoreSchema.TaskFields.LOGGED_DATE to loggedDate.toString(),
+            FirestoreSchema.TaskFields.ACTIVE_MONTH to activeMonth.toString(),
+            FirestoreSchema.TaskFields.TARGET_DATE to targetDate?.toString(),
+            FirestoreSchema.TaskFields.CARRYOVER_COUNT to carryoverCount.toLong(),
+            FirestoreSchema.TaskFields.ORIGIN_TASK_ID to originTaskId,
+            FirestoreSchema.TaskFields.RESOLVED_AT_EPOCH_MILLIS to resolvedAtEpochMillis,
+            FirestoreSchema.TaskFields.SORT_ORDER to sortOrder.toLong(),
+            FirestoreSchema.TaskFields.CLIENT_CREATED_AT_EPOCH_MILLIS to clientCreatedAtEpochMillis,
+            FirestoreSchema.TaskFields.CREATED_AT to FieldValue.serverTimestamp(),
+            FirestoreSchema.TaskFields.UPDATED_AT to FieldValue.serverTimestamp(),
         )
     @Suppress("UNCHECKED_CAST")
     return raw.filterValues { it != null } as Map<String, Any>
@@ -172,22 +118,24 @@ fun buildFirestoreTaskUpdateMap(
     val statusChanged = updated.status != existing.status || updated.resolvedAt != existing.resolvedAt
     if (!detailsChanged && !statusChanged) return null
 
-    val payload = mutableMapOf<String, Any>("updatedAt" to FieldValue.serverTimestamp())
+    val payload =
+        mutableMapOf<String, Any>(FirestoreSchema.TaskFields.UPDATED_AT to FieldValue.serverTimestamp())
     if (detailsChanged) {
-        payload["title"] = updated.title
-        payload["sortOrder"] = updated.sortOrder.toLong()
+        payload[FirestoreSchema.TaskFields.TITLE] = updated.title
+        payload[FirestoreSchema.TaskFields.SORT_ORDER] = updated.sortOrder.toLong()
         if (updated.targetDate != null) {
-            payload["targetDate"] = updated.targetDate.toString()
+            payload[FirestoreSchema.TaskFields.TARGET_DATE] = updated.targetDate.toString()
         } else if (existing.targetDate != null) {
-            payload["targetDate"] = FieldValue.delete()
+            payload[FirestoreSchema.TaskFields.TARGET_DATE] = FieldValue.delete()
         }
     }
     if (statusChanged) {
-        payload["status"] = updated.status.name
+        payload[FirestoreSchema.TaskFields.STATUS] = updated.status.name
         if (updated.resolvedAt != null) {
-            payload["resolvedAtEpochMillis"] = updated.resolvedAt.toFirestoreEpochMillis("resolvedAt")
+            payload[FirestoreSchema.TaskFields.RESOLVED_AT_EPOCH_MILLIS] =
+                updated.resolvedAt.toFirestoreEpochMillis(FirestoreSchema.TaskFields.RESOLVED_AT_EPOCH_MILLIS)
         } else if (existing.resolvedAt != null) {
-            payload["resolvedAtEpochMillis"] = FieldValue.delete()
+            payload[FirestoreSchema.TaskFields.RESOLVED_AT_EPOCH_MILLIS] = FieldValue.delete()
         }
     }
     return payload
@@ -201,12 +149,12 @@ fun buildJournalMetaCreateMap(
     lastDailyReflectionDate: LocalDate? = null,
 ): Map<String, Any> =
     buildMap {
-        put("activeYearMonth", activeYearMonth.toString())
+        put(FirestoreSchema.MetaFields.ACTIVE_YEAR_MONTH, activeYearMonth.toString())
         if (lastDailyReflectionDate != null) {
-            put("lastDailyReflectionDate", lastDailyReflectionDate.toString())
+            put(FirestoreSchema.MetaFields.LAST_DAILY_REFLECTION_DATE, lastDailyReflectionDate.toString())
         }
-        put("createdAt", FieldValue.serverTimestamp())
-        put("updatedAt", FieldValue.serverTimestamp())
+        put(FirestoreSchema.MetaFields.CREATED_AT, FieldValue.serverTimestamp())
+        put(FirestoreSchema.MetaFields.UPDATED_AT, FieldValue.serverTimestamp())
     }
 
 /**
@@ -219,41 +167,42 @@ fun buildJournalMetaUpdateMap(
 ): Map<String, Any> =
     buildMap {
         if (activeYearMonth != null) {
-            put("activeYearMonth", activeYearMonth.toString())
+            put(FirestoreSchema.MetaFields.ACTIVE_YEAR_MONTH, activeYearMonth.toString())
         }
         if (updateLastDailyReflectionDate) {
             put(
-                "lastDailyReflectionDate",
+                FirestoreSchema.MetaFields.LAST_DAILY_REFLECTION_DATE,
                 lastDailyReflectionDate?.toString() ?: FieldValue.delete(),
             )
         }
-        put("updatedAt", FieldValue.serverTimestamp())
+        put(FirestoreSchema.MetaFields.UPDATED_AT, FieldValue.serverTimestamp())
     }
 
 fun buildRolloverCloseUpdateMap(closingTask: Task): Map<String, Any> {
     val map =
         mutableMapOf<String, Any>(
-            "status" to closingTask.status.name,
-            "updatedAt" to FieldValue.serverTimestamp(),
+            FirestoreSchema.TaskFields.STATUS to closingTask.status.name,
+            FirestoreSchema.TaskFields.UPDATED_AT to FieldValue.serverTimestamp(),
         )
     val resolvedAt = closingTask.resolvedAt
     if (resolvedAt != null) {
-        map["resolvedAtEpochMillis"] = resolvedAt.toFirestoreEpochMillis("resolvedAt")
+        map[FirestoreSchema.TaskFields.RESOLVED_AT_EPOCH_MILLIS] =
+            resolvedAt.toFirestoreEpochMillis("resolvedAt")
     } else {
-        map["resolvedAtEpochMillis"] = FieldValue.delete()
+        map[FirestoreSchema.TaskFields.RESOLVED_AT_EPOCH_MILLIS] = FieldValue.delete()
     }
     return map
 }
 
 fun buildArchivedMonthCreateMap(yearMonth: YearMonth): Map<String, Any> =
     mapOf(
-        "yearMonth" to yearMonth.toString(),
-        "archivedAt" to FieldValue.serverTimestamp(),
+        FirestoreSchema.ArchivedMonthFields.YEAR_MONTH to yearMonth.toString(),
+        FirestoreSchema.ArchivedMonthFields.ARCHIVED_AT to FieldValue.serverTimestamp(),
     )
 
 internal fun DocumentSnapshot.toArchivedYearMonthOrNull(): YearMonth? {
     val parsedId = runCatching { YearMonth.parse(id) }.getOrNull() ?: return null
-    val fieldValue = getString("yearMonth")
+    val fieldValue = getString(FirestoreSchema.ArchivedMonthFields.YEAR_MONTH)
     if (fieldValue != null && fieldValue != id) return null
     return parsedId
 }

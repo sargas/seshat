@@ -1,14 +1,9 @@
 package net.neoturbine.seshat.data.remote
 
 import com.google.firebase.firestore.CollectionReference
-import com.google.firebase.firestore.DocumentSnapshot
-import com.google.firebase.firestore.FieldPath
-import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
-import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.Source
 import kotlinx.coroutines.tasks.await
-import kotlinx.coroutines.withTimeout
 import net.neoturbine.seshat.domain.model.ArchivedMonthsPage
 import java.time.YearMonth
 
@@ -20,8 +15,8 @@ internal suspend fun fetchArchivedMonthsPage(
 ): ArchivedMonthsPage {
     val snapshot =
         archivedMonthsCol
-            .whereLessThan(FIELD_ARCHIVED_YEAR_MONTH, beforeMonth.toString())
-            .orderBy(FIELD_ARCHIVED_YEAR_MONTH, Query.Direction.DESCENDING)
+            .whereLessThan(FirestoreSchema.ArchivedMonthFields.YEAR_MONTH, beforeMonth.toString())
+            .orderBy(FirestoreSchema.ArchivedMonthFields.YEAR_MONTH, Query.Direction.DESCENDING)
             .limit(pageSize.toLong() + 1L)
             .get(source)
             .await()
@@ -38,15 +33,12 @@ internal suspend fun fetchArchivedMonthsPage(
     )
 }
 
-private const val FIELD_ARCHIVED_YEAR_MONTH = "yearMonth"
-
 internal suspend fun fetchNonEmptyMonthsInRange(
     tasksCol: CollectionReference,
     startInclusive: YearMonth,
     endExclusive: YearMonth,
     knownNonEmptyMonths: Set<YearMonth>,
     source: Source,
-    activeMonthField: String,
 ): Set<YearMonth> {
     val discovered = mutableSetOf<YearMonth>()
     var cursor = nextUnknownMonth(startInclusive, endExclusive, knownNonEmptyMonths)
@@ -57,7 +49,6 @@ internal suspend fun fetchNonEmptyMonthsInRange(
                 startInclusive = cursor,
                 endExclusive = endExclusive,
                 source = source,
-                activeMonthField = activeMonthField,
             )
         if (foundMonth == null || foundMonth.isBefore(cursor) || !foundMonth.isBefore(endExclusive)) {
             cursor = null
@@ -86,77 +77,17 @@ private suspend fun queryEarliestMonthInRange(
     startInclusive: YearMonth,
     endExclusive: YearMonth,
     source: Source,
-    activeMonthField: String,
 ): YearMonth? {
     val snapshot =
         tasksCol
-            .whereGreaterThanOrEqualTo(activeMonthField, startInclusive.toString())
-            .whereLessThan(activeMonthField, endExclusive.toString())
-            .orderBy(activeMonthField, Query.Direction.ASCENDING)
+            .whereGreaterThanOrEqualTo(FirestoreSchema.TaskFields.ACTIVE_MONTH, startInclusive.toString())
+            .whereLessThan(FirestoreSchema.TaskFields.ACTIVE_MONTH, endExclusive.toString())
+            .orderBy(FirestoreSchema.TaskFields.ACTIVE_MONTH, Query.Direction.ASCENDING)
             .limit(1L)
             .get(source)
             .await()
     return snapshot.documents
         .firstOrNull()
-        ?.getString(activeMonthField)
+        ?.getString(FirestoreSchema.TaskFields.ACTIVE_MONTH)
         ?.let { runCatching { YearMonth.parse(it) }.getOrNull() }
-}
-
-internal suspend fun <T> fetchPaginatedServerDocuments(
-    collectionRef: CollectionReference,
-    pageSize: Long,
-    stepTimeoutMillis: Long,
-    mapPage: (QuerySnapshot) -> List<T>,
-): List<T> {
-    val ordered = collectionRef.orderBy(FieldPath.documentId())
-    val collected = mutableListOf<T>()
-    var lastDoc: DocumentSnapshot? = null
-    var hasMore = true
-    while (hasMore) {
-        val pageQuery =
-            if (lastDoc == null) {
-                ordered.limit(pageSize)
-            } else {
-                ordered.startAfter(lastDoc).limit(pageSize)
-            }
-        val page =
-            withTimeout(stepTimeoutMillis) {
-                pageQuery.get(Source.SERVER).await()
-            }
-        val docs = page.documents
-        if (page.isEmpty) {
-            hasMore = false
-        } else {
-            collected += mapPage(page)
-            hasMore = docs.size >= pageSize
-            lastDoc = docs.lastOrNull()
-        }
-    }
-    return collected
-}
-
-internal suspend fun deleteCollectionInServerBatches(
-    db: FirebaseFirestore,
-    collectionRef: CollectionReference,
-    batchSize: Long,
-    stepTimeoutMillis: Long,
-) {
-    var hasMore = true
-    while (hasMore) {
-        val page =
-            withTimeout(stepTimeoutMillis) {
-                collectionRef.limit(batchSize).get(Source.SERVER).await()
-            }
-        if (page.isEmpty) {
-            hasMore = false
-        } else {
-            val batch = db.batch()
-            page.documents.forEach { doc ->
-                batch.delete(doc.reference)
-            }
-            withTimeout(stepTimeoutMillis) {
-                batch.commit().await()
-            }
-        }
-    }
 }

@@ -27,7 +27,6 @@ import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
-import net.neoturbine.seshat.data.remote.FirestoreJournalMetaDto
 import net.neoturbine.seshat.data.remote.FirestoreTaskDto
 import net.neoturbine.seshat.domain.model.RolloverCommitResult
 import net.neoturbine.seshat.domain.model.Task
@@ -1261,20 +1260,10 @@ class FirestoreTaskRepositoryTest {
     ): DocumentSnapshot =
         Mockito.mock(DocumentSnapshot::class.java).also { snap ->
             Mockito.`when`(snap.exists()).thenReturn(exists)
-            if (exists && activeYearMonth != null) {
-                Mockito
-                    .`when`(
-                        snap.toObject(
-                            FirestoreJournalMetaDto::class.java,
-                            DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
-                        ),
-                    ).thenReturn(
-                        FirestoreJournalMetaDto(
-                            activeYearMonth = activeYearMonth,
-                            lastDailyReflectionDate = lastDailyReflectionDate,
-                        ),
-                    )
-            }
+            Mockito.`when`(snap.getString("activeYearMonth")).thenReturn(if (exists) activeYearMonth else null)
+            Mockito
+                .`when`(snap.getString("lastDailyReflectionDate"))
+                .thenReturn(if (exists) lastDailyReflectionDate else null)
         }
 
     private fun stubQuerySnapshot(vararg dtos: FirestoreTaskDto): QuerySnapshot =

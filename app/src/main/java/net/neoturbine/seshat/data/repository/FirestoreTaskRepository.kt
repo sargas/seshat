@@ -26,7 +26,7 @@ import kotlinx.coroutines.withTimeout
 import net.neoturbine.seshat.data.remote.DocumentLookupResult
 import net.neoturbine.seshat.data.remote.FirestoreRolloverExecutor
 import net.neoturbine.seshat.data.remote.FirestoreRolloverRequest
-import net.neoturbine.seshat.data.remote.FirestoreTaskDto
+import net.neoturbine.seshat.data.remote.FirestoreUserScope
 import net.neoturbine.seshat.data.remote.MetaExistence
 import net.neoturbine.seshat.data.remote.buildFirestoreTaskUpdateMap
 import net.neoturbine.seshat.data.remote.buildJournalMetaCreateMap
@@ -44,7 +44,7 @@ import net.neoturbine.seshat.data.remote.nextUnknownMonth
 import net.neoturbine.seshat.data.remote.requireValidFirestoreDocumentId
 import net.neoturbine.seshat.data.remote.resolveMetaExistence
 import net.neoturbine.seshat.data.remote.toArchivedYearMonthOrNull
-import net.neoturbine.seshat.data.remote.toDomainOrNull
+import net.neoturbine.seshat.data.remote.toDomainTaskOrNull
 import net.neoturbine.seshat.data.remote.toDomainTasks
 import net.neoturbine.seshat.data.remote.toFirestoreCreateMap
 import net.neoturbine.seshat.data.remote.toJournalMeta
@@ -98,43 +98,27 @@ class FirestoreTaskRepository(
         return currentUid
     }
 
-    private fun metaDocRef(uid: String): DocumentReference =
-        db
-            .collection(COLLECTION_USERS)
-            .document(uid)
-            .collection(COLLECTION_JOURNAL_META)
-            .document(DOC_META_STATE)
+    private fun userScope(uid: String): FirestoreUserScope = FirestoreUserScope(db, uid)
 
-    private fun tasksCollection(uid: String) =
-        db
-            .collection(COLLECTION_USERS)
-            .document(uid)
-            .collection(COLLECTION_TASKS)
+    private fun metaDocRef(uid: String): DocumentReference = userScope(uid).metaDoc
 
-    private fun archivedMonthsCollection(uid: String) =
-        db
-            .collection(COLLECTION_USERS)
-            .document(uid)
-            .collection(COLLECTION_ARCHIVED_MONTHS)
+    private fun tasksCollection(uid: String) = userScope(uid).tasksCollection
 
-    private fun tasksPath(uid: String): String = "$COLLECTION_USERS/$uid/$COLLECTION_TASKS"
+    private fun archivedMonthsCollection(uid: String) = userScope(uid).archivedMonthsCollection
 
-    private fun archivedMonthsPath(uid: String): String = "$COLLECTION_USERS/$uid/$COLLECTION_ARCHIVED_MONTHS"
+    private fun tasksPath(uid: String): String = userScope(uid).tasksPath
+
+    private fun archivedMonthsPath(uid: String): String = userScope(uid).archivedMonthsPath
 
     private fun activeMonthTasksQuery(
         uid: String,
         activeMonth: YearMonth,
-    ): Query =
-        tasksCollection(uid)
-            .whereGreaterThanOrEqualTo(FIELD_ACTIVE_MONTH, activeMonth.toString())
+    ): Query = userScope(uid).activeMonthTasksQuery(activeMonth)
 
     private fun priorOpenTasksQuery(
         uid: String,
         beforeMonth: YearMonth,
-    ): Query =
-        tasksCollection(uid)
-            .whereEqualTo(FIELD_STATUS, TaskStatus.OPEN.name)
-            .whereLessThan(FIELD_ACTIVE_MONTH, beforeMonth.toString())
+    ): Query = userScope(uid).priorOpenTasksQuery(beforeMonth)
 
     private fun QuerySnapshot.toActiveMonthTasks(): List<Task> =
         toDomainTasks().filter { it.status != TaskStatus.MIGRATED }
@@ -158,15 +142,10 @@ class FirestoreTaskRepository(
             )
         }
 
-    private fun fallbackMetaPath(): String {
-        val uid = auth.currentUser?.uid ?: "unauthenticated"
-        return "$COLLECTION_USERS/$uid/$COLLECTION_JOURNAL_META/$DOC_META_STATE"
-    }
+    private fun fallbackMetaPath(): String = userScope(auth.currentUser?.uid ?: "unauthenticated").metaPath
 
-    private fun fallbackTaskPath(taskId: String): String {
-        val uid = auth.currentUser?.uid ?: "unauthenticated"
-        return "$COLLECTION_USERS/$uid/$COLLECTION_TASKS/$taskId"
-    }
+    private fun fallbackTaskPath(taskId: String): String =
+        userScope(auth.currentUser?.uid ?: "unauthenticated").taskPath(taskId)
 
     private fun parseJournalMeta(snapshot: DocumentSnapshot): JournalMeta {
         if (snapshot.exists()) {
@@ -300,12 +279,7 @@ class FirestoreTaskRepository(
         val docRef = tasksCollection(uid).document(id)
         return runFirestoreRead(docRef.path) {
             val snapshot = getDocumentSnapshotOrNull(docRef)
-            if (snapshot == null || !snapshot.exists()) return@runFirestoreRead null
-            snapshot
-                .toObject(
-                    FirestoreTaskDto::class.java,
-                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
-                )?.toDomainOrNull()
+            snapshot?.toDomainTaskOrNull()
         }
     }
 
@@ -346,12 +320,7 @@ class FirestoreTaskRepository(
 
             when (val lookup = lookupDocumentSnapshot(docRef)) {
                 is DocumentLookupResult.Found -> {
-                    val existingTask =
-                        lookup.value
-                            .toObject(
-                                FirestoreTaskDto::class.java,
-                                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE,
-                            )?.toDomainOrNull()
+                    val existingTask = lookup.value.toDomainTaskOrNull()
                     if (existingTask == null) {
                         createTaskDocument(docRef = docRef, task = task, uid = uid)
                     } else {
@@ -446,7 +415,6 @@ class FirestoreTaskRepository(
                 endExclusive = endExclusive,
                 knownNonEmptyMonths = knownNonEmptyMonths,
                 source = source,
-                activeMonthField = FIELD_ACTIVE_MONTH,
             )
         }
     }
@@ -470,9 +438,10 @@ class FirestoreTaskRepository(
 
     override fun observeAllTasksForMonth(yearMonth: YearMonth): Flow<List<Task>> =
         observeUserStream { uid ->
-            tasksPath(uid) to
-                tasksCollection(uid)
-                    .whereEqualTo(FIELD_ACTIVE_MONTH, yearMonth.toString())
+            val scope = userScope(uid)
+            scope.tasksPath to
+                scope
+                    .monthTasksQuery(yearMonth)
                     .snapshots()
                     .map { it.toDomainTasks() }
         }
@@ -687,17 +656,9 @@ class FirestoreTaskRepository(
     }
 
     private companion object {
-        const val COLLECTION_USERS = "users"
-        const val COLLECTION_JOURNAL_META = "journal_meta"
-        const val COLLECTION_ARCHIVED_MONTHS = "archived_months"
-        const val COLLECTION_TASKS = "tasks"
-        const val DOC_META_STATE = "state"
         const val DELETE_USER_DATA_BATCH_SIZE = 450L
         const val DELETE_USER_DATA_STEP_TIMEOUT_MILLIS = 30_000L
         const val EXPORT_PAGE_SIZE = 500L
         const val EXPORT_STEP_TIMEOUT_MILLIS = 30_000L
-
-        const val FIELD_ACTIVE_MONTH = "activeMonth"
-        const val FIELD_STATUS = "status"
     }
 }
