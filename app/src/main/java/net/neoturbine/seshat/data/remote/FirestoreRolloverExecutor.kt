@@ -1,8 +1,6 @@
 package net.neoturbine.seshat.data.remote
 
-import com.google.firebase.firestore.CollectionReference
 import com.google.firebase.firestore.DocumentReference
-import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.Transaction
 import kotlinx.coroutines.tasks.await
@@ -13,9 +11,6 @@ import java.time.LocalDate
 import java.time.YearMonth
 
 internal data class FirestoreRolloverRequest(
-    val metaRef: DocumentReference,
-    val tasksCol: CollectionReference,
-    val archivedMonthsCol: CollectionReference,
     val targetMonth: YearMonth,
     val updatedClosingTasks: List<Task>,
     val insertedTargetTasks: List<Task>,
@@ -26,75 +21,64 @@ internal data class FirestoreRolloverRequest(
 
 /**
  * Executes single-batch online rollovers inside an atomic Firestore transaction with `OPEN` and
- * `activeYearMonth` preconditions, falling back to deterministic chunked `WriteBatch` commits
- * only when total writes exceed the single-transaction write limit.
+ * `activeYearMonth` preconditions, falling back to sequential `WriteBatch` commits with a
+ * server-confirmed `activeYearMonth` precondition when total writes exceed [maxOpsPerBatch].
  */
 internal object FirestoreRolloverExecutor {
     suspend fun execute(
-        db: FirebaseFirestore,
+        scope: FirestoreUserScope,
         request: FirestoreRolloverRequest,
-        checkMetaExistence: suspend (DocumentReference) -> MetaExistence,
-        commitBatchWrite: suspend (com.google.android.gms.tasks.Task<*>, Boolean) -> Unit,
-        onMetaConfirmedExisting: () -> Unit,
+        maxOpsPerBatch: Int = DEFAULT_MAX_ROLLOVER_BATCH_OPS,
     ): RolloverCommitResult =
         if (canExecuteRolloverInSingleTransaction(
                 updatedClosingTasks = request.updatedClosingTasks,
                 insertedTargetTasks = request.insertedTargetTasks,
                 includeAdvanceMeta = request.advanceActiveMonth,
                 archivedMonthsCount = request.archivedMonths.size,
-                maxOpsPerBatch = DEFAULT_MAX_ROLLOVER_BATCH_OPS,
+                maxOpsPerBatch = maxOpsPerBatch,
             )
         ) {
-            applyRolloverInTransaction(
-                db = db,
-                request = request,
-                onMetaConfirmedExisting = onMetaConfirmedExisting,
-            )
+            applyRolloverInTransaction(scope = scope, request = request)
         } else {
             applyRolloverInChunkedBatches(
-                db = db,
+                scope = scope,
                 request = request,
-                checkMetaExistence = checkMetaExistence,
-                commitBatchWrite = commitBatchWrite,
-                onMetaConfirmedExisting = onMetaConfirmedExisting,
+                maxOpsPerBatch = maxOpsPerBatch,
             )
-            RolloverCommitResult.Committed
         }
 }
 
 private suspend fun applyRolloverInTransaction(
-    db: FirebaseFirestore,
+    scope: FirestoreUserScope,
     request: FirestoreRolloverRequest,
-    onMetaConfirmedExisting: () -> Unit,
-): RolloverCommitResult {
-    val transactionResult =
-        db
-            .runTransaction { transaction ->
-                executeRolloverTransactionBody(transaction = transaction, request = request)
-            }.await()
-    if (transactionResult == RolloverCommitResult.Committed && request.advanceActiveMonth) {
-        onMetaConfirmedExisting()
-    }
-    return transactionResult
-}
+): RolloverCommitResult =
+    scope.db
+        .runTransaction { transaction ->
+            executeRolloverTransactionBody(
+                transaction = transaction,
+                scope = scope,
+                request = request,
+            )
+        }.await()
 
 private fun executeRolloverTransactionBody(
     transaction: Transaction,
+    scope: FirestoreUserScope,
     request: FirestoreRolloverRequest,
 ): RolloverCommitResult {
     // 1. Reads phase (Firestore transactions require all reads before any writes).
-    val metaSnap = transaction.get(request.metaRef)
+    val metaSnap = transaction.get(scope.metaDoc)
     val existingActiveMonth = metaSnap.toJournalMetaOrNull()?.activeYearMonth
 
     val metaConflict =
-        checkTransactionMetaPrecondition(
+        checkMetaPrecondition(
             existingActiveMonth = existingActiveMonth,
             targetMonth = request.targetMonth,
             advanceActiveMonth = request.advanceActiveMonth,
         )
     if (metaConflict != null) return metaConflict
 
-    val closingRefs = request.updatedClosingTasks.map { it to request.tasksCol.document(it.id) }
+    val closingRefs = request.updatedClosingTasks.map { it to scope.taskDoc(it.id) }
     for ((_, closingRef) in closingRefs) {
         val snap = transaction.get(closingRef)
         val status = snap.getString(FirestoreSchema.TaskFields.STATUS)
@@ -105,7 +89,7 @@ private fun executeRolloverTransactionBody(
 
     val targetRefsToCreate =
         request.insertedTargetTasks.mapNotNull { targetTask ->
-            val targetRef = request.tasksCol.document(targetTask.id)
+            val targetRef = scope.taskDoc(targetTask.id)
             val targetSnap = transaction.get(targetRef)
             if (targetSnap.exists()) null else targetTask to targetRef
         }
@@ -114,7 +98,7 @@ private fun executeRolloverTransactionBody(
         request.archivedMonths
             .sorted()
             .mapNotNull { month ->
-                val monthRef = request.archivedMonthsCol.document(month.toString())
+                val monthRef = scope.archivedMonthDoc(month)
                 val monthSnap = transaction.get(monthRef)
                 if (monthSnap.exists()) null else month to monthRef
             }
@@ -132,6 +116,7 @@ private fun executeRolloverTransactionBody(
     if (request.advanceActiveMonth) {
         writeAdvanceMeta(
             shouldCreate = !metaSnap.exists(),
+            metaRef = scope.metaDoc,
             request = request,
             set = { ref, data -> transaction.set(ref, data) },
             update = { ref, data -> transaction.update(ref, data) },
@@ -142,13 +127,14 @@ private fun executeRolloverTransactionBody(
 
 private inline fun writeAdvanceMeta(
     shouldCreate: Boolean,
+    metaRef: DocumentReference,
     request: FirestoreRolloverRequest,
     set: (DocumentReference, Map<String, Any>) -> Unit,
     update: (DocumentReference, Map<String, Any>) -> Unit,
 ) {
     if (shouldCreate) {
         set(
-            request.metaRef,
+            metaRef,
             buildJournalMetaCreateMap(
                 activeYearMonth = request.targetMonth,
                 lastDailyReflectionDate = request.dailyReflectionDate,
@@ -156,7 +142,7 @@ private inline fun writeAdvanceMeta(
         )
     } else {
         update(
-            request.metaRef,
+            metaRef,
             buildJournalMetaUpdateMap(
                 activeYearMonth = request.targetMonth,
                 updateLastDailyReflectionDate = request.dailyReflectionDate != null,
@@ -166,7 +152,7 @@ private inline fun writeAdvanceMeta(
     }
 }
 
-private fun checkTransactionMetaPrecondition(
+private fun checkMetaPrecondition(
     existingActiveMonth: YearMonth?,
     targetMonth: YearMonth,
     advanceActiveMonth: Boolean,
@@ -182,20 +168,25 @@ private fun checkTransactionMetaPrecondition(
 }
 
 private suspend fun applyRolloverInChunkedBatches(
-    db: FirebaseFirestore,
+    scope: FirestoreUserScope,
     request: FirestoreRolloverRequest,
-    checkMetaExistence: suspend (DocumentReference) -> MetaExistence,
-    commitBatchWrite: suspend (com.google.android.gms.tasks.Task<*>, Boolean) -> Unit,
-    onMetaConfirmedExisting: () -> Unit,
-) {
-    val metaExistence =
-        if (request.advanceActiveMonth) checkMetaExistence(request.metaRef) else MetaExistence.EXISTS
+    maxOpsPerBatch: Int,
+): RolloverCommitResult {
+    val metaSnap = scope.metaDoc.get(Source.SERVER).await()
+    val metaConflict =
+        checkMetaPrecondition(
+            existingActiveMonth = metaSnap.toJournalMetaOrNull()?.activeYearMonth,
+            targetMonth = request.targetMonth,
+            advanceActiveMonth = request.advanceActiveMonth,
+        )
+    if (metaConflict != null) return metaConflict
+
     val missingArchivedMonths =
         request.archivedMonths
             .sorted()
             .filter { month ->
-                !request.archivedMonthsCol
-                    .document(month.toString())
+                !scope
+                    .archivedMonthDoc(month)
                     .get(Source.SERVER)
                     .await()
                     .exists()
@@ -204,33 +195,31 @@ private suspend fun applyRolloverInChunkedBatches(
         planRolloverBatches(
             updatedClosingTasks = request.updatedClosingTasks,
             insertedTargetTasks = request.insertedTargetTasks,
-            maxOpsPerBatch = DEFAULT_MAX_ROLLOVER_BATCH_OPS,
+            maxOpsPerBatch = maxOpsPerBatch,
             includeAdvanceMeta = request.advanceActiveMonth,
             archivedMonths = missingArchivedMonths,
         )
 
-    plannedBatches.forEach { chunk ->
-        val batch = db.batch()
+    for (chunk in plannedBatches) {
+        val batch = scope.db.batch()
         chunk.forEach { op ->
             when (op) {
                 is RolloverWriteOp.CloseTask -> {
-                    val ref = request.tasksCol.document(op.task.id)
-                    batch.update(ref, buildRolloverCloseUpdateMap(op.task))
+                    batch.update(scope.taskDoc(op.task.id), buildRolloverCloseUpdateMap(op.task))
                 }
 
                 is RolloverWriteOp.CreateTargetTask -> {
-                    val ref = request.tasksCol.document(op.task.id)
-                    batch.set(ref, op.task.toFirestoreCreateMap())
+                    batch.set(scope.taskDoc(op.task.id), op.task.toFirestoreCreateMap())
                 }
 
                 is RolloverWriteOp.RecordArchivedMonth -> {
-                    val ref = request.archivedMonthsCol.document(op.yearMonth.toString())
-                    batch.set(ref, buildArchivedMonthCreateMap(op.yearMonth))
+                    batch.set(scope.archivedMonthDoc(op.yearMonth), buildArchivedMonthCreateMap(op.yearMonth))
                 }
 
                 RolloverWriteOp.AdvanceMeta -> {
                     writeAdvanceMeta(
-                        shouldCreate = metaExistence == MetaExistence.CONFIRMED_ABSENT,
+                        shouldCreate = !metaSnap.exists(),
+                        metaRef = scope.metaDoc,
                         request = request,
                         set = { ref, data -> batch.set(ref, data) },
                         update = { ref, data -> batch.update(ref, data) },
@@ -238,13 +227,7 @@ private suspend fun applyRolloverInChunkedBatches(
                 }
             }
         }
-        val hasAdvanceMeta = chunk.any { it is RolloverWriteOp.AdvanceMeta }
-        commitBatchWrite(
-            batch.commit(),
-            hasAdvanceMeta && metaExistence == MetaExistence.UNKNOWN,
-        )
+        batch.commit().await()
     }
-    if (request.advanceActiveMonth && metaExistence != MetaExistence.UNKNOWN) {
-        onMetaConfirmedExisting()
-    }
+    return RolloverCommitResult.Committed
 }

@@ -368,16 +368,11 @@ class FirestoreTaskRepository(
         runFirestoreWrite(
             initialPath = fallbackMetaPath(),
         ) { setPath ->
-            val uid = requireUserId()
-            val metaRef = metaDocRef(uid)
-            val path = metaRef.path
-            setPath(path)
+            val scope = userScope(requireUserId())
+            setPath(scope.metaPath)
 
             val request =
                 FirestoreRolloverRequest(
-                    metaRef = metaRef,
-                    tasksCol = tasksCollection(uid),
-                    archivedMonthsCol = archivedMonthsCollection(uid),
                     targetMonth = targetMonth,
                     updatedClosingTasks = updatedClosingTasks,
                     insertedTargetTasks = insertedTargetTasks,
@@ -388,14 +383,12 @@ class FirestoreTaskRepository(
 
             result =
                 FirestoreRolloverExecutor.execute(
-                    db = db,
+                    scope = scope,
                     request = request,
-                    checkMetaExistence = ::checkMetaExistence,
-                    commitBatchWrite = { task, ignoreNotFound ->
-                        commitWrite(task = task, path = path, uid = uid, ignoreNotFound = ignoreNotFound)
-                    },
-                    onMetaConfirmedExisting = { metaDocKnownToExist = true },
                 )
+        }
+        if (result == RolloverCommitResult.Committed && advanceActiveMonth) {
+            metaDocKnownToExist = true
         }
         return result
     }
