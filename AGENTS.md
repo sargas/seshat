@@ -53,7 +53,7 @@ Package root: `app/src/main/java/net/neoturbine/seshat/`
 - Verify: `./gradlew :app:check` (Spotless, Detekt + Compose Rules, strict Lint, unit/Robolectric/Konsist tests). No baselines or broad suppressions; fix violations.
 - New or materially changed UI → update `SeshatScreenshotFlowRobolectricTest` so it covers Light and Dark (run with `-PincludeScreenshots`).
 - `firestore.rules` changes → run `firestore.test.js` against the emulator.
-- Play Store metadata (`fastlane/metadata/android/en-US/`) → `bash fastlane/test-validate-metadata.sh && bash fastlane/validate-metadata.sh`. Revisit store copy/icon whenever major features, positioning, icon art, or privacy disclosures change.
+- Play Store metadata (`fastlane/metadata/android/en-US/`) → revisit store copy/icon whenever major features, positioning, icon art, or privacy disclosures change (verified via PR review and `play-metadata.yml` `validate_only: true` dry-run dispatch).
 
 ## Workflow Conventions
 

@@ -4,6 +4,11 @@ on:
   push:
     branches:
       - main
+    paths:
+      - '**/build.gradle.kts'
+      - 'settings.gradle.kts'
+      - 'gradle/**'
+      - 'gradlew*'
   workflow_dispatch:
 
 permissions:
