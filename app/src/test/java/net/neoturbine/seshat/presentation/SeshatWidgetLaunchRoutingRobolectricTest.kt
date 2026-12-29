@@ -14,6 +14,7 @@ import net.neoturbine.seshat.domain.model.AppLaunchRequest
 import net.neoturbine.seshat.domain.model.AppLaunchTarget
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.presentation.journal.JournalIntent
+import net.neoturbine.seshat.testutil.FakeTaskRepository
 import net.neoturbine.seshat.testutil.SeshatUiTestHarness
 import net.neoturbine.seshat.testutil.testTask
 import net.neoturbine.seshat.ui.theme.SeshatTheme
@@ -246,7 +247,7 @@ class SeshatWidgetLaunchRoutingRobolectricTest {
                 today = LocalDate.of(2026, 11, 15),
                 initialActiveMonth = YearMonth.of(2026, 11),
             )
-        harness.taskRepository.failNextMetaStream = true
+        harness.taskRepository.failNext(FakeTaskRepository.Op.META_STREAM)
         val requestState =
             mutableStateOf<AppLaunchRequest?>(AppLaunchRequest(id = 9L, target = AppLaunchTarget.REFLECTION))
         val handledIds = setAppContent(harness, requestState)
@@ -292,7 +293,7 @@ class SeshatWidgetLaunchRoutingRobolectricTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("settings_screen").assertIsDisplayed()
 
-        harness.taskRepository.failNextMetaStream = true
+        harness.taskRepository.failNext(FakeTaskRepository.Op.META_STREAM)
         harness.journalViewModel.onIntent(JournalIntent.RetryLoad)
         composeTestRule.waitForIdle()
 

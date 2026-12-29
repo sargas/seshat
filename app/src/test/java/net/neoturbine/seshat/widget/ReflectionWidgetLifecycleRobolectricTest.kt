@@ -21,7 +21,6 @@ import net.neoturbine.seshat.MainActivity
 import net.neoturbine.seshat.R
 import net.neoturbine.seshat.app.SeshatApplication
 import net.neoturbine.seshat.app.SeshatContainer
-import net.neoturbine.seshat.app.SeshatContainerOverrides
 import net.neoturbine.seshat.app.SeshatWorkerFactory
 import net.neoturbine.seshat.domain.model.AppLaunchTarget
 import net.neoturbine.seshat.domain.model.UserAccount
@@ -29,6 +28,7 @@ import net.neoturbine.seshat.testutil.FakeAuthSessionRepository
 import net.neoturbine.seshat.testutil.FakeClockProvider
 import net.neoturbine.seshat.testutil.FakeConnectivityRepository
 import net.neoturbine.seshat.testutil.FakeTaskRepository
+import net.neoturbine.seshat.testutil.createTestSeshatContainer
 import net.neoturbine.seshat.testutil.testTask
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -73,16 +73,14 @@ class ReflectionWidgetLifecycleRobolectricTest {
     }
 
     private fun createContainer(widgetSurface: ReflectionWidgetSurface? = null): SeshatContainer =
-        SeshatContainer(
+        createTestSeshatContainer(
             context = context,
-            overrides =
-                SeshatContainerOverrides(
-                    clockProvider = FakeClockProvider(today = LocalDate.of(2026, 11, 15)),
-                    authSessionRepository = authRepo,
-                    connectivityRepository = connectivityRepo,
-                    taskRepositoryFactory = { taskRepository },
-                    widgetSurface = widgetSurface,
-                ),
+            clockProvider = FakeClockProvider(today = LocalDate.of(2026, 11, 15)),
+            authSessionRepository = authRepo,
+            connectivityRepository = connectivityRepo,
+            taskRepositoryFactory = { taskRepository },
+            widgetSurface = widgetSurface,
+            widgetWorkScheduler = null,
         )
 
     @Test
@@ -129,7 +127,7 @@ class ReflectionWidgetLifecycleRobolectricTest {
 
             // Server fetch failure triggers retry up to MAX_RETRY_ATTEMPTS then failure
             connectivityRepo.setOffline(false)
-            taskRepository.failNextServerReflectionSnapshot = true
+            taskRepository.failNext(FakeTaskRepository.Op.SERVER_REFLECTION_SNAPSHOT)
             val retryWorker =
                 TestListenableWorkerBuilder<ReflectionWidgetRefreshWorker>(context)
                     .setWorkerFactory(factory)
@@ -138,7 +136,7 @@ class ReflectionWidgetLifecycleRobolectricTest {
             assertEquals(ListenableWorker.Result.retry(), retryWorker.doWork())
             assertEquals(ReflectionWidgetState.UNAVAILABLE, surface.renders.last())
 
-            taskRepository.failNextServerReflectionSnapshot = true
+            taskRepository.failNext(FakeTaskRepository.Op.SERVER_REFLECTION_SNAPSHOT)
             val exhaustedWorker =
                 TestListenableWorkerBuilder<ReflectionWidgetRefreshWorker>(context)
                     .setWorkerFactory(factory)

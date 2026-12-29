@@ -196,7 +196,7 @@ class MonthlyReflectionViewModelTest {
                                 loggedDate = LocalDate.of(2026, 11, 10),
                             ),
                         ),
-                ).apply { failNextCommit = true }
+                ).apply { failNext(FakeTaskRepository.Op.COMMIT_ROLLOVER) }
             val viewModel = createViewModel(repo = repo)
             advanceUntilIdle()
 
@@ -236,7 +236,7 @@ class MonthlyReflectionViewModelTest {
                                 loggedDate = LocalDate.of(2026, 11, 10),
                             ),
                         ),
-                ).apply { failNextLoad = true }
+                ).apply { failNext(FakeTaskRepository.Op.LOAD_OPEN_BEFORE_MONTH) }
             val viewModel = createViewModel(repo = repo)
             advanceUntilIdle()
 
@@ -742,7 +742,7 @@ class MonthlyReflectionViewModelTest {
                                 loggedDate = LocalDate.of(2026, 11, 29),
                             ),
                         ),
-                ).apply { failNextPriorOpenTasksStream = true }
+                ).apply { failNext(FakeTaskRepository.Op.PRIOR_OPEN_TASKS_STREAM) }
             val viewModel = createViewModel(repo = repo, today = LocalDate.of(2026, 12, 4))
             advanceUntilIdle()
 
@@ -764,12 +764,12 @@ class MonthlyReflectionViewModelTest {
                                 loggedDate = LocalDate.of(2026, 11, 10),
                             ),
                         ),
-                ).apply { failNextMetaStream = true }
+                ).apply { failNext(FakeTaskRepository.Op.META_STREAM) }
             val viewModel = createViewModel(repo = repo, today = LocalDate.of(2026, 12, 2))
             val effects = collectEffects(viewModel)
             advanceUntilIdle()
 
-            // Initial shared meta stream failed on failNextMetaStream; RetryLoad re-attaches it
+            // Initial shared meta stream failed on META_STREAM; RetryLoad re-attaches it
             assertEquals(RolloverError.LOAD_FAILED, viewModel.uiState.value.error)
             viewModel.onIntent(MonthlyReflectionIntent.RetryLoad)
             advanceUntilIdle()

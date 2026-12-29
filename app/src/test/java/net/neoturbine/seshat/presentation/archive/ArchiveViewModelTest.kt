@@ -111,7 +111,7 @@ class ArchiveViewModelTest {
             assertEquals(listOf(nov, oct), viewModel.uiState.value.closedMonths)
             assertTrue(viewModel.uiState.value.hasMoreMonths)
 
-            repo.failNextArchivedMonthsPage = true
+            repo.failNext(FakeTaskRepository.Op.ARCHIVED_MONTHS_PAGE)
             viewModel.onIntent(ArchiveIntent.LoadMore)
             advanceUntilIdle()
 
@@ -136,7 +136,7 @@ class ArchiveViewModelTest {
                 FakeTaskRepository(
                     initialMonth = dec,
                     initialArchivedMonths = setOf(nov),
-                ).apply { failNextArchivedMonthsPage = true }
+                ).apply { failNext(FakeTaskRepository.Op.ARCHIVED_MONTHS_PAGE) }
             val viewModel =
                 ArchiveViewModel(
                     taskRepository = repo,
@@ -164,7 +164,7 @@ class ArchiveViewModelTest {
                 FakeTaskRepository(
                     initialMonth = dec,
                     initialArchivedMonths = setOf(nov),
-                ).apply { failNextMetaStream = true }
+                ).apply { failNext(FakeTaskRepository.Op.META_STREAM) }
             val viewModel =
                 ArchiveViewModel(
                     taskRepository = repo,

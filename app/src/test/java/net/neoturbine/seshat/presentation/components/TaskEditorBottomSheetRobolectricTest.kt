@@ -14,6 +14,7 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
+import net.neoturbine.seshat.testutil.testTask
 import net.neoturbine.seshat.ui.theme.SeshatTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -22,30 +23,13 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.time.Instant
 import java.time.LocalDate
-import java.time.YearMonth
 
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w411dp-h915dp-xxhdpi")
 class TaskEditorBottomSheetRobolectricTest {
     @get:Rule
     val composeTestRule = createAndroidComposeRule<ComponentActivity>()
-
-    private fun sampleTask(
-        id: String = "edit-1",
-        title: String = "Draft quarterly notes",
-        status: TaskStatus = TaskStatus.OPEN,
-        targetDate: LocalDate? = LocalDate.of(2026, 12, 5),
-    ) = Task(
-        id = id,
-        title = title,
-        status = status,
-        loggedDate = LocalDate.of(2026, 11, 18),
-        activeMonth = YearMonth.of(2026, 11),
-        targetDate = targetDate,
-        createdAt = Instant.parse("2026-11-18T10:00:00Z"),
-    )
 
     @Test
     fun `edits title clears date handles date picker dialog and validates blank save`() {
@@ -56,7 +40,13 @@ class TaskEditorBottomSheetRobolectricTest {
         composeTestRule.setContent {
             SeshatTheme {
                 TaskEditorBottomSheet(
-                    task = sampleTask(),
+                    task =
+                        testTask(
+                            id = "edit-1",
+                            title = "Draft quarterly notes",
+                            loggedDate = LocalDate.of(2026, 11, 18),
+                            targetDate = LocalDate.of(2026, 12, 5),
+                        ),
                     onDismiss = { dismissCount++ },
                     onSave = { title, date ->
                         savedTitle = title
@@ -117,7 +107,13 @@ class TaskEditorBottomSheetRobolectricTest {
         composeTestRule.setContent {
             SeshatTheme {
                 TaskEditorBottomSheet(
-                    task = sampleTask(status = TaskStatus.CROSSED_OUT, targetDate = null),
+                    task =
+                        testTask(
+                            id = "edit-1",
+                            title = "Draft quarterly notes",
+                            status = TaskStatus.CROSSED_OUT,
+                            loggedDate = LocalDate.of(2026, 11, 18),
+                        ),
                     onDismiss = {},
                     onSave = { _, _ -> },
                     onToggleCrossOut = { crossOutCount++ },
@@ -145,7 +141,13 @@ class TaskEditorBottomSheetRobolectricTest {
         composeTestRule.setContent {
             SeshatTheme {
                 TaskEditorBottomSheet(
-                    task = sampleTask(title = "Short", targetDate = LocalDate.of(2026, 12, 12)),
+                    task =
+                        testTask(
+                            id = "edit-1",
+                            title = "Short",
+                            loggedDate = LocalDate.of(2026, 11, 18),
+                            targetDate = LocalDate.of(2026, 12, 12),
+                        ),
                     onDismiss = {},
                     onSave = { title, date ->
                         savedTitle = title

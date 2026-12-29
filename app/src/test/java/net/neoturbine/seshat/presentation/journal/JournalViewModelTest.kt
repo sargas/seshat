@@ -698,7 +698,7 @@ class JournalViewModelTest {
             collectUiState(vm)
             advanceUntilIdle()
 
-            fakeTaskRepo.failNextWrite = true
+            fakeTaskRepo.failNext(FakeTaskRepository.Op.WRITE)
             capture("  Call the plumber  ", vm)
 
             assertEquals("Call the plumber", vm.captureText.value)
@@ -713,7 +713,7 @@ class JournalViewModelTest {
             collectUiState()
             advanceUntilIdle()
 
-            fakeTaskRepo.failNextWrite = true
+            fakeTaskRepo.failNext(FakeTaskRepository.Op.WRITE)
             viewModel.onIntent(JournalIntent.CaptureTextChanged("First draft"))
             viewModel.onIntent(JournalIntent.SubmitCapture)
             // User begins typing a new task before the failing write coroutine completes
@@ -734,7 +734,7 @@ class JournalViewModelTest {
                             testTask(id = "nov-1", title = "Recovered task", loggedDate = LocalDate.of(2026, 11, 27)),
                         ),
                 ).apply {
-                    failNextMetaStream = true
+                    failNext(FakeTaskRepository.Op.META_STREAM)
                 }
             val vm = createViewModel(taskRepository = repo)
             collectUiState(vm)
@@ -769,7 +769,7 @@ class JournalViewModelTest {
                             testTask(id = "nov-1", title = "Recovered task", loggedDate = LocalDate.of(2026, 11, 27)),
                         ),
                 ).apply {
-                    failNextActiveMonthStream = true
+                    failNext(FakeTaskRepository.Op.ACTIVE_MONTH_STREAM)
                 }
             val vm = createViewModel(taskRepository = repo)
             collectUiState(vm)
@@ -851,7 +851,7 @@ class JournalViewModelTest {
             advanceUntilIdle()
             assertEquals("nov-1", vm.editingTask.value?.id)
 
-            repo.failNextActiveMonthStream = true
+            repo.failNext(FakeTaskRepository.Op.ACTIVE_MONTH_STREAM)
             vm.onIntent(JournalIntent.RetryLoad)
             advanceUntilIdle()
 
@@ -1273,7 +1273,7 @@ class JournalViewModelTest {
             assertEquals(ReflectionStatus.MONTHLY_PENDING, refreshed.reflectionStatus)
 
             // Load failure resolves refreshClockAndAwaitState with hasLoadError = true
-            repo.failNextMetaStream = true
+            repo.failNext(FakeTaskRepository.Op.META_STREAM)
             vm.onIntent(JournalIntent.RetryLoad)
             advanceUntilIdle()
             val errorState = vm.refreshClockAndAwaitState()

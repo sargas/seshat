@@ -20,9 +20,9 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import net.neoturbine.seshat.domain.model.Task
-import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.presentation.rollover.RolloverDraftChoice
 import net.neoturbine.seshat.presentation.rollover.RolloverTriageItem
+import net.neoturbine.seshat.testutil.testTask
 import net.neoturbine.seshat.ui.theme.SeshatTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -32,9 +32,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.time.Instant
 import java.time.LocalDate
-import java.time.YearMonth
 
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w411dp-h915dp-xxhdpi")
@@ -44,27 +42,18 @@ class RolloverTriageCardRobolectricTest {
 
     private val today = LocalDate.of(2026, 12, 2)
 
-    private fun sampleTask(
-        id: String = "roll-1",
-        targetDate: LocalDate? = LocalDate.of(2026, 12, 15),
-        carryoverCount: Int = 2,
-    ) = Task(
-        id = id,
-        title = "Review annual insurance",
-        status = TaskStatus.OPEN,
-        loggedDate = LocalDate.of(2026, 11, 5),
-        activeMonth = YearMonth.of(2026, 11),
-        targetDate = targetDate,
-        carryoverCount = carryoverCount,
-        originTaskId = if (carryoverCount > 0) "origin-$id" else null,
-        createdAt = Instant.parse("2026-11-05T10:00:00Z"),
-    )
-
     @Test
     fun `shows context pills selects choices and expands inline editor with blank error and date actions`() {
         var item by mutableStateOf(
             RolloverTriageItem(
-                task = sampleTask(),
+                task =
+                    testTask(
+                        id = "roll-1",
+                        title = "Review annual insurance",
+                        loggedDate = LocalDate.of(2026, 11, 5),
+                        targetDate = LocalDate.of(2026, 12, 15),
+                        carryoverCount = 2,
+                    ),
                 selectedChoice = null,
                 editedTitle = "Review annual insurance",
                 editedTargetDate = LocalDate.of(2026, 12, 15),
@@ -145,8 +134,10 @@ class RolloverTriageCardRobolectricTest {
     @Test
     fun `omits past target date pill and carryover badge for fresh tasks`() {
         val pastTask =
-            sampleTask(
+            testTask(
                 id = "roll-past",
+                title = "Review annual insurance",
+                loggedDate = LocalDate.of(2026, 11, 5),
                 targetDate = LocalDate.of(2026, 11, 20),
                 carryoverCount = 0,
             )
@@ -173,7 +164,14 @@ class RolloverTriageCardRobolectricTest {
     fun `renders distinct glyphs and title styling for every rollover selection without leaking glyphs to TalkBack`() {
         var item by mutableStateOf(
             RolloverTriageItem(
-                task = sampleTask(),
+                task =
+                    testTask(
+                        id = "roll-1",
+                        title = "Review annual insurance",
+                        loggedDate = LocalDate.of(2026, 11, 5),
+                        targetDate = LocalDate.of(2026, 12, 15),
+                        carryoverCount = 2,
+                    ),
                 selectedChoice = null,
                 editedTitle = "Review annual insurance",
                 editedTargetDate = LocalDate.of(2026, 12, 15),

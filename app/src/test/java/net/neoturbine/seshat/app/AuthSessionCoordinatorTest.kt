@@ -21,11 +21,11 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import net.neoturbine.seshat.domain.model.UserAccount
-import net.neoturbine.seshat.domain.port.TaskRepository
 import net.neoturbine.seshat.presentation.settings.AccountDeletionError
 import net.neoturbine.seshat.presentation.settings.AccountDeletionUiState
 import net.neoturbine.seshat.testutil.FakeAuthSessionRepository
 import net.neoturbine.seshat.testutil.FakeConnectivityRepository
+import net.neoturbine.seshat.testutil.FakeGoogleCredentialAuthController
 import net.neoturbine.seshat.testutil.FakeTaskRepository
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -586,7 +586,7 @@ class AuthSessionCoordinatorTest {
     ): AuthSessionCoordinator {
         val authRepo = FakeAuthSessionRepository(accountFlow = authFlow, onObserve = onObserve)
         val controller =
-            fakeAuthController(
+            FakeGoogleCredentialAuthController(
                 onAttemptAutoSignIn = onAttemptAutoSignIn,
                 onSignInInteractively = onSignInInteractively,
                 onSignOut = onSignOut,
@@ -608,27 +608,4 @@ class AuthSessionCoordinatorTest {
             coordinatorScope = coordinatorScope,
         )
     }
-
-    private fun fakeAuthController(
-        onAttemptAutoSignIn: suspend () -> Boolean = { false },
-        onSignInInteractively: suspend () -> SignInOutcome = { SignInOutcome.CANCELLED },
-        onSignOut: suspend () -> Unit = {},
-        onDeleteAccount: suspend (onAccountDeleted: () -> Unit) -> AccountDeletionOutcome = {
-            AccountDeletionOutcome.SUCCESS
-        },
-    ): GoogleCredentialAuthController =
-        object : GoogleCredentialAuthController() {
-            override suspend fun attemptAutoSignIn(context: Context): Boolean = onAttemptAutoSignIn()
-
-            override suspend fun signInInteractively(activity: Activity): SignInOutcome = onSignInInteractively()
-
-            override suspend fun signOut(context: Context) = onSignOut()
-
-            override suspend fun deleteAccount(
-                activity: Activity,
-                taskRepository: TaskRepository,
-                isOffline: () -> Boolean,
-                onAccountDeleted: () -> Unit,
-            ): AccountDeletionOutcome = onDeleteAccount(onAccountDeleted)
-        }
 }

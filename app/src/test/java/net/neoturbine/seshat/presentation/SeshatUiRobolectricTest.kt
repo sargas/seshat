@@ -39,6 +39,7 @@ import net.neoturbine.seshat.presentation.settings.AccountDeletionError
 import net.neoturbine.seshat.presentation.settings.AccountDeletionUiState
 import net.neoturbine.seshat.presentation.settings.AccountManagementActions
 import net.neoturbine.seshat.presentation.settings.SettingsUiState
+import net.neoturbine.seshat.testutil.FakeTaskRepository
 import net.neoturbine.seshat.testutil.SeshatUiTestHarness
 import net.neoturbine.seshat.testutil.testTask
 import net.neoturbine.seshat.ui.theme.SeshatTheme
@@ -783,7 +784,7 @@ class SeshatUiRobolectricTest {
                         ),
                     ),
             )
-        harness.taskRepository.failNextActiveMonthStream = true
+        harness.taskRepository.failNext(FakeTaskRepository.Op.ACTIVE_MONTH_STREAM)
         setAppContent(harness)
 
         composeTestRule.onNodeWithTag("feed_load_error_state").assertIsDisplayed()
@@ -813,7 +814,7 @@ class SeshatUiRobolectricTest {
         setAppContent(harness)
 
         // Fail archive list load on first open, then recover via Retry
-        harness.taskRepository.failNextArchivedMonthsPage = true
+        harness.taskRepository.failNext(FakeTaskRepository.Op.ARCHIVED_MONTHS_PAGE)
         composeTestRule.onNodeWithTag("header_overflow_menu_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("menu_past_months_archive").performClick()
@@ -826,7 +827,7 @@ class SeshatUiRobolectricTest {
         composeTestRule.onNodeWithTag("archive_month_card_2026-11").assertIsDisplayed()
 
         // Fail archive month detail load, then recover via Retry
-        harness.taskRepository.failNextMonthDetailStream = true
+        harness.taskRepository.failNext(FakeTaskRepository.Op.MONTH_DETAIL_STREAM)
         composeTestRule.onNodeWithTag("archive_month_card_2026-11").performClick()
         composeTestRule.waitForIdle()
 
@@ -889,7 +890,7 @@ class SeshatUiRobolectricTest {
         composeTestRule.onNodeWithTag("archive_load_more_button").assertIsDisplayed()
 
         // Fail page 2 load -> page 1 cards remain visible and inline retry recovers cleanly
-        harness.taskRepository.failNextArchivedMonthsPage = true
+        harness.taskRepository.failNext(FakeTaskRepository.Op.ARCHIVED_MONTHS_PAGE)
         composeTestRule.onNodeWithTag("archive_load_more_button").performClick()
         composeTestRule.waitForIdle()
 

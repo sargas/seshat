@@ -93,7 +93,7 @@ class ArchiveMonthViewModelTest {
                                 loggedDate = LocalDate.of(2026, 11, 10),
                             ),
                         ),
-                ).apply { failNextMonthDetailStream = true }
+                ).apply { failNext(FakeTaskRepository.Op.MONTH_DETAIL_STREAM) }
             val viewModel =
                 ArchiveMonthViewModel(
                     yearMonth = nov,

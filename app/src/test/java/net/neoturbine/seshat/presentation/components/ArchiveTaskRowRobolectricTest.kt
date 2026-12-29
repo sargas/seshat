@@ -8,15 +8,14 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
+import net.neoturbine.seshat.testutil.testTask
 import net.neoturbine.seshat.ui.theme.SeshatTheme
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -26,38 +25,44 @@ class ArchiveTaskRowRobolectricTest {
     @get:Rule
     val composeTestRule = createAndroidComposeRule<ComponentActivity>()
 
-    private fun archivedTask(
-        id: String,
-        title: String,
-        status: TaskStatus,
-        targetDate: LocalDate? = null,
-        carryoverCount: Int = 0,
-    ) = Task(
-        id = id,
-        title = title,
-        status = status,
-        loggedDate = LocalDate.of(2026, 10, 12),
-        activeMonth = YearMonth.of(2026, 10),
-        targetDate = targetDate,
-        carryoverCount = carryoverCount,
-        originTaskId = if (carryoverCount > 0) "origin-$id" else null,
-        resolvedAt = if (status != TaskStatus.OPEN) Instant.parse("2026-10-31T20:00:00Z") else null,
-        createdAt = Instant.parse("2026-10-12T08:00:00Z"),
-    )
-
     @Test
     fun `renders read-only glyphs and metadata pills for all task statuses`() {
-        val done = archivedTask(id = "done", title = "File receipts", status = TaskStatus.DONE)
-        val crossed = archivedTask(id = "crossed", title = "Drop old hobby", status = TaskStatus.CROSSED_OUT)
+        val archivedDate = LocalDate.of(2026, 10, 12)
+        val archivedMonth = YearMonth.of(2026, 10)
+        val done =
+            testTask(
+                id = "done",
+                title = "File receipts",
+                status = TaskStatus.DONE,
+                loggedDate = archivedDate,
+                activeMonth = archivedMonth,
+            )
+        val crossed =
+            testTask(
+                id = "crossed",
+                title = "Drop old hobby",
+                status = TaskStatus.CROSSED_OUT,
+                loggedDate = archivedDate,
+                activeMonth = archivedMonth,
+            )
         val migrated =
-            archivedTask(
+            testTask(
                 id = "migrated",
                 title = "Renew passport",
                 status = TaskStatus.MIGRATED,
+                loggedDate = archivedDate,
+                activeMonth = archivedMonth,
                 targetDate = LocalDate.of(2026, 11, 20),
                 carryoverCount = 3,
             )
-        val open = archivedTask(id = "open", title = "Legacy open note", status = TaskStatus.OPEN)
+        val open =
+            testTask(
+                id = "open",
+                title = "Legacy open note",
+                status = TaskStatus.OPEN,
+                loggedDate = archivedDate,
+                activeMonth = archivedMonth,
+            )
 
         composeTestRule.setContent {
             SeshatTheme {

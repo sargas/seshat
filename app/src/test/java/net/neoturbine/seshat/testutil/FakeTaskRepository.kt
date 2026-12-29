@@ -41,20 +41,22 @@ class FakeTaskRepository(
                     .toSet(),
         )
 
-    var failNextWrite: Boolean = false
-    var failNextLoad: Boolean = false
-    var failNextCommit: Boolean = false
-    var failNextMetaStream: Boolean = false
-    var failNextActiveMonthStream: Boolean = false
-    var failNextPriorOpenTasksStream: Boolean = false
-    var failNextArchivedMonthsPage: Boolean = false
-    var failNextMonthDetailStream: Boolean = false
-    var failNextDeleteAllUserData: Boolean = false
-    var failNextJournalExport: Boolean = false
+    enum class Op {
+        WRITE,
+        LOAD_OPEN_BEFORE_MONTH,
+        COMMIT_ROLLOVER,
+        META_STREAM,
+        ACTIVE_MONTH_STREAM,
+        PRIOR_OPEN_TASKS_STREAM,
+        ARCHIVED_MONTHS_PAGE,
+        MONTH_DETAIL_STREAM,
+        JOURNAL_EXPORT,
+        SERVER_REFLECTION_SNAPSHOT,
+    }
+
+    private val nextFailures = mutableMapOf<Op, Throwable>()
     var journalMetaExists: Boolean = true
-    var failNextServerReflectionSnapshot: Boolean = false
     var nextRolloverCommitResult: RolloverCommitResult? = null
-    var deleteAllUserDataCalls: Int = 0
     var rolloverCalls: Int = 0
     var lastRecordedArchivedMonths: Set<YearMonth> = emptySet()
     var archivedMonthsPageCalls: Int = 0
@@ -67,6 +69,17 @@ class FakeTaskRepository(
     val currentMonth: YearMonth get() = activeMonth.value
     val lastDailyReflectionDateValue: LocalDate? get() = lastDailyReflectionDate.value
 
+    fun failNext(
+        op: Op,
+        error: Throwable = IOException("Simulated ${op.name.lowercase()} failure"),
+    ) {
+        nextFailures[op] = error
+    }
+
+    private fun checkFailure(op: Op) {
+        nextFailures.remove(op)?.let { throw it }
+    }
+
     fun setActiveMonth(month: YearMonth) {
         activeMonth.value = month
     }
@@ -76,10 +89,7 @@ class FakeTaskRepository(
     override fun observeJournalMeta(): Flow<JournalMeta> =
         flow {
             metaSubscriptionCount++
-            if (failNextMetaStream) {
-                failNextMetaStream = false
-                throw IOException("Simulated metadata stream failure")
-            }
+            checkFailure(Op.META_STREAM)
             emitAll(
                 combine(activeMonth, lastDailyReflectionDate) { month, reflectionDate ->
                     JournalMeta(
@@ -91,19 +101,13 @@ class FakeTaskRepository(
         }
 
     override suspend fun setLastDailyReflectionDate(date: LocalDate?) {
-        if (failNextWrite) {
-            failNextWrite = false
-            throw IOException("Simulated disk failure")
-        }
+        checkFailure(Op.WRITE)
         lastDailyReflectionDate.value = date
     }
 
     override fun observeActiveMonthTasks(activeMonth: YearMonth): Flow<List<Task>> =
         flow {
-            if (failNextActiveMonthStream) {
-                failNextActiveMonthStream = false
-                throw IOException("Simulated active month stream failure")
-            }
+            checkFailure(Op.ACTIVE_MONTH_STREAM)
             emitAll(
                 store.map { map ->
                     map.values.filter { !it.activeMonth.isBefore(activeMonth) && it.status != TaskStatus.MIGRATED }
@@ -113,10 +117,7 @@ class FakeTaskRepository(
 
     override fun observeOpenTasksBeforeMonth(beforeMonth: YearMonth): Flow<List<Task>> =
         flow {
-            if (failNextPriorOpenTasksStream) {
-                failNextPriorOpenTasksStream = false
-                throw IOException("Simulated prior open tasks stream failure")
-            }
+            checkFailure(Op.PRIOR_OPEN_TASKS_STREAM)
             emitAll(
                 store.map { map ->
                     map.values.filter { it.activeMonth.isBefore(beforeMonth) && it.status == TaskStatus.OPEN }
@@ -125,18 +126,12 @@ class FakeTaskRepository(
         }
 
     override suspend fun getOpenTasksBeforeMonth(beforeMonth: YearMonth): List<Task> {
-        if (failNextLoad) {
-            failNextLoad = false
-            throw IOException("Simulated load error")
-        }
+        checkFailure(Op.LOAD_OPEN_BEFORE_MONTH)
         return store.value.values.filter { it.activeMonth.isBefore(beforeMonth) && it.status == TaskStatus.OPEN }
     }
 
     override suspend fun fetchServerReflectionSnapshot(): ReflectionSnapshot {
-        if (failNextServerReflectionSnapshot) {
-            failNextServerReflectionSnapshot = false
-            throw IOException("Simulated server reflection snapshot failure")
-        }
+        checkFailure(Op.SERVER_REFLECTION_SNAPSHOT)
         val currentActiveMonth = activeMonth.value
         val allTasks = store.value.values
         return ReflectionSnapshot(
@@ -159,10 +154,7 @@ class FakeTaskRepository(
 
     override suspend fun createTask(task: Task) {
         require(task.status != TaskStatus.MIGRATED) { "Cannot create a task directly in MIGRATED status" }
-        if (failNextWrite) {
-            failNextWrite = false
-            throw IOException("Simulated disk failure")
-        }
+        checkFailure(Op.WRITE)
         createTaskCalls++
         store.value = store.value + (task.id to task)
     }
@@ -173,10 +165,7 @@ class FakeTaskRepository(
     ) {
         require(updated.id == existing.id) { "Updated task ID must match the existing task ID" }
         require(existing.status != TaskStatus.MIGRATED) { "Cannot update a terminal MIGRATED task" }
-        if (failNextWrite) {
-            failNextWrite = false
-            throw IOException("Simulated disk failure")
-        }
+        checkFailure(Op.WRITE)
         updateTaskCalls++
         store.value = store.value + (updated.id to updated)
     }
@@ -188,20 +177,14 @@ class FakeTaskRepository(
         } else {
             require(existing.status != TaskStatus.MIGRATED) { "Cannot update a terminal MIGRATED task" }
         }
-        if (failNextWrite) {
-            failNextWrite = false
-            throw IOException("Simulated disk failure")
-        }
+        checkFailure(Op.WRITE)
         upsertTaskCalls++
         store.value = store.value + (task.id to task)
     }
 
     override suspend fun deleteTask(id: String) {
         require(Task.isValidId(id)) { "Invalid task ID: $id" }
-        if (failNextWrite) {
-            failNextWrite = false
-            throw IOException("Simulated disk failure")
-        }
+        checkFailure(Op.WRITE)
         store.value = store.value - id
     }
 
@@ -216,59 +199,45 @@ class FakeTaskRepository(
         insertedTargetTasks.forEach { task ->
             require(task.status != TaskStatus.MIGRATED) { "Cannot create a task directly in MIGRATED status" }
         }
-        if (failNextCommit) {
-            failNextCommit = false
-            throw IOException("Simulated transaction error")
-        }
-        val forced = nextRolloverCommitResult?.also { nextRolloverCommitResult = null }
+        checkFailure(Op.COMMIT_ROLLOVER)
+        nextRolloverCommitResult?.also { nextRolloverCommitResult = null }?.let { return it }
+
         val currentActive = activeMonth.value
-        val currentStore = store.value
         val alreadyUpToDate =
             if (advanceActiveMonth) {
                 !targetMonth.isAfter(currentActive)
             } else {
                 targetMonth.isBefore(currentActive)
             }
+        if (alreadyUpToDate) return RolloverCommitResult.AlreadyUpToDate(currentActive)
+
+        val currentStore = store.value
         val allClosingStillOpen =
             updatedClosingTasks.all { closing ->
                 currentStore[closing.id]?.status == TaskStatus.OPEN
             }
-        return when {
-            forced != null -> {
-                forced
-            }
+        if (!allClosingStillOpen) return RolloverCommitResult.TasksChanged
 
-            alreadyUpToDate -> {
-                RolloverCommitResult.AlreadyUpToDate(currentActive)
-            }
-
-            !allClosingStillOpen -> {
-                RolloverCommitResult.TasksChanged
-            }
-
-            else -> {
-                rolloverCalls++
-                lastRecordedArchivedMonths = archivedMonths
-                val next = currentStore.toMutableMap()
-                updatedClosingTasks.forEach { next[it.id] = it }
-                insertedTargetTasks.forEach { target ->
-                    if (target.id !in next) {
-                        next[target.id] = target
-                    }
-                }
-                store.value = next
-                if (archivedMonths.isNotEmpty()) {
-                    this.archivedMonths.value = this.archivedMonths.value + archivedMonths
-                }
-                if (advanceActiveMonth) {
-                    activeMonth.value = targetMonth
-                    if (dailyReflectionDate != null) {
-                        lastDailyReflectionDate.value = dailyReflectionDate
-                    }
-                }
-                RolloverCommitResult.Committed
+        rolloverCalls++
+        lastRecordedArchivedMonths = archivedMonths
+        val next = currentStore.toMutableMap()
+        updatedClosingTasks.forEach { next[it.id] = it }
+        insertedTargetTasks.forEach { target ->
+            if (target.id !in next) {
+                next[target.id] = target
             }
         }
+        store.value = next
+        if (archivedMonths.isNotEmpty()) {
+            this.archivedMonths.value = this.archivedMonths.value + archivedMonths
+        }
+        if (advanceActiveMonth) {
+            activeMonth.value = targetMonth
+            if (dailyReflectionDate != null) {
+                lastDailyReflectionDate.value = dailyReflectionDate
+            }
+        }
+        return RolloverCommitResult.Committed
     }
 
     override suspend fun getNonEmptyMonthsInRange(
@@ -291,10 +260,7 @@ class FakeTaskRepository(
     ): ArchivedMonthsPage {
         require(pageSize > 0) { "pageSize must be positive, was $pageSize" }
         archivedMonthsPageCalls++
-        if (failNextArchivedMonthsPage) {
-            failNextArchivedMonthsPage = false
-            throw IOException("Simulated archived months page failure")
-        }
+        checkFailure(Op.ARCHIVED_MONTHS_PAGE)
         val matching =
             archivedMonths.value
                 .filter { it.isBefore(beforeMonth) }
@@ -307,19 +273,13 @@ class FakeTaskRepository(
 
     override fun observeAllTasksForMonth(yearMonth: YearMonth): Flow<List<Task>> =
         flow {
-            if (failNextMonthDetailStream) {
-                failNextMonthDetailStream = false
-                throw IOException("Simulated archive month detail stream failure")
-            }
+            checkFailure(Op.MONTH_DETAIL_STREAM)
             emitAll(store.map { map -> map.values.filter { it.activeMonth == yearMonth } })
         }.onStart { activeMonthDetailSubscriptions++ }
             .onCompletion { activeMonthDetailSubscriptions-- }
 
     override suspend fun fetchJournalExportData(): JournalExportData {
-        if (failNextJournalExport) {
-            failNextJournalExport = false
-            throw IOException("Simulated journal export fetch error")
-        }
+        checkFailure(Op.JOURNAL_EXPORT)
         val meta =
             if (journalMetaExists) {
                 JournalMeta(
@@ -337,11 +297,6 @@ class FakeTaskRepository(
     }
 
     override suspend fun deleteAllUserData() {
-        if (failNextDeleteAllUserData) {
-            failNextDeleteAllUserData = false
-            throw IOException("Simulated account data wipe error")
-        }
-        deleteAllUserDataCalls++
         store.value = emptyMap()
         archivedMonths.value = emptySet()
         lastDailyReflectionDate.value = null

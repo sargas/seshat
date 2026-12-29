@@ -211,7 +211,10 @@ class BuildJournalExportUseCaseTest {
         runTest {
             val dispatcher = StandardTestDispatcher(testScheduler)
             val connectivity = FakeConnectivityRepository(initialOffline = false)
-            val repo = FakeTaskRepository(YearMonth.of(2026, 12)).apply { failNextJournalExport = true }
+            val repo =
+                FakeTaskRepository(YearMonth.of(2026, 12)).apply {
+                    failNext(FakeTaskRepository.Op.JOURNAL_EXPORT)
+                }
             val useCase =
                 BuildJournalExportUseCase(
                     taskRepository = repo,

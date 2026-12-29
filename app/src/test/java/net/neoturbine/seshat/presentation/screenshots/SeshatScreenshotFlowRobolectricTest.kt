@@ -25,6 +25,7 @@ import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.model.ThemePreference
 import net.neoturbine.seshat.presentation.journal.JournalIntent
+import net.neoturbine.seshat.testutil.FakeTaskRepository
 import net.neoturbine.seshat.testutil.SeshatUiTestHarness
 import net.neoturbine.seshat.widget.ReflectionWidgetPresentationRobolectricTest
 import net.neoturbine.seshat.widget.ReflectionWidgetRenderer
@@ -957,7 +958,7 @@ class SeshatScreenshotFlowRobolectricTest {
         )
 
         // Capture actionable load-error & Retry state on October 2026 archive, then recover via Retry
-        harness.taskRepository.failNextMonthDetailStream = true
+        harness.taskRepository.failNext(FakeTaskRepository.Op.MONTH_DETAIL_STREAM)
         composeTestRule.onNodeWithTag("archive_month_card_2026-10").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("archive_month_load_error_state").assertIsDisplayed()

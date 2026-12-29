@@ -115,7 +115,10 @@ class ReflectionWidgetCoordinatorTest {
         runTest {
             val recordedErrors = mutableListOf<Pair<String, Map<String, String>>>()
             val reporter = DiagnosticReporter { category, _, _, attributes -> recordedErrors += category to attributes }
-            val failingRepo = FakeTaskRepository(november).apply { failNextServerReflectionSnapshot = true }
+            val failingRepo =
+                FakeTaskRepository(november).apply {
+                    failNext(FakeTaskRepository.Op.SERVER_REFLECTION_SNAPSHOT)
+                }
             val surface = FakeWidgetSurface(installed = true)
             val failingCoordinator =
                 createCoordinator(

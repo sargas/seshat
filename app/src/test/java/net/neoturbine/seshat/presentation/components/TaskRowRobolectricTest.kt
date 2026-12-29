@@ -10,8 +10,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
-import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
+import net.neoturbine.seshat.testutil.testTask
 import net.neoturbine.seshat.ui.theme.SeshatTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -21,7 +21,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.time.Instant
 import java.time.LocalDate
-import java.time.YearMonth
 
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w411dp-h915dp-xxhdpi")
@@ -31,25 +30,6 @@ class TaskRowRobolectricTest {
 
     private val today = LocalDate.of(2026, 11, 18)
 
-    private fun sampleTask(
-        id: String = "t-1",
-        title: String = "Prepare weekly notes",
-        status: TaskStatus = TaskStatus.OPEN,
-        targetDate: LocalDate? = null,
-        carryoverCount: Int = 0,
-    ) = Task(
-        id = id,
-        title = title,
-        status = status,
-        loggedDate = today,
-        activeMonth = YearMonth.from(today),
-        targetDate = targetDate,
-        carryoverCount = carryoverCount,
-        originTaskId = if (carryoverCount > 0) "origin-$id" else null,
-        resolvedAt = if (status != TaskStatus.OPEN) Instant.parse("2026-11-18T14:00:00Z") else null,
-        createdAt = Instant.parse("2026-11-18T09:00:00Z"),
-    )
-
     @Test
     fun `renders metadata pills and routes sighted taps to glyph toggle row edit and overflow menu`() {
         var toggleCount = 0
@@ -58,9 +38,10 @@ class TaskRowRobolectricTest {
         var deleteCount = 0
 
         val task =
-            sampleTask(
+            testTask(
                 id = "t-rich",
                 title = "Renew library card",
+                loggedDate = today,
                 targetDate = LocalDate.of(2026, 11, 22),
                 carryoverCount = 2,
             )
@@ -127,7 +108,14 @@ class TaskRowRobolectricTest {
     fun `crossed out task glyph opens overflow menu with Restore to open label`() {
         var toggleCount = 0
         var crossOutCount = 0
-        val crossed = sampleTask(id = "t-cross", title = "Skip optional errand", status = TaskStatus.CROSSED_OUT)
+        val crossed =
+            testTask(
+                id = "t-cross",
+                title = "Skip optional errand",
+                status = TaskStatus.CROSSED_OUT,
+                loggedDate = today,
+                resolvedAt = Instant.parse("2026-11-18T14:00:00Z"),
+            )
 
         composeTestRule.setContent {
             SeshatTheme {

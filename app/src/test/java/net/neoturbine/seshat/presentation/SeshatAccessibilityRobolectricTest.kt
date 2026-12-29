@@ -78,7 +78,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -96,23 +95,6 @@ class SeshatAccessibilityRobolectricTest {
             displayName = "Example User",
             email = "example@example.com",
         )
-
-    private fun sampleTask(
-        id: String,
-        title: String,
-        status: TaskStatus = TaskStatus.OPEN,
-        targetDate: LocalDate? = null,
-        carryoverCount: Int = 0,
-    ) = testTask(
-        id = id,
-        title = title,
-        status = status,
-        loggedDate = sampleToday,
-        activeMonth = sampleMonth,
-        targetDate = targetDate,
-        carryoverCount = carryoverCount,
-        createdAt = Instant.parse("2026-11-18T12:00:00Z"),
-    )
 
     private fun SemanticsNodeInteraction.assertTouchTargetAtLeast48dp(): SemanticsNodeInteraction {
         val touchBounds = fetchSemanticsNode().touchBoundsInRoot
@@ -143,9 +125,30 @@ class SeshatAccessibilityRobolectricTest {
         var crossedOutId: String? = null
         var deletedId: String? = null
 
-        val openTask = sampleTask(id = "t-open", title = "Buy coffee filters", status = TaskStatus.OPEN)
-        val doneTask = sampleTask(id = "t-done", title = "Send status update", status = TaskStatus.DONE)
-        val crossedTask = sampleTask(id = "t-crossed", title = "Cancel newsletter", status = TaskStatus.CROSSED_OUT)
+        val openTask =
+            testTask(
+                id = "t-open",
+                title = "Buy coffee filters",
+                status = TaskStatus.OPEN,
+                loggedDate = sampleToday,
+                activeMonth = sampleMonth,
+            )
+        val doneTask =
+            testTask(
+                id = "t-done",
+                title = "Send status update",
+                status = TaskStatus.DONE,
+                loggedDate = sampleToday,
+                activeMonth = sampleMonth,
+            )
+        val crossedTask =
+            testTask(
+                id = "t-crossed",
+                title = "Cancel newsletter",
+                status = TaskStatus.CROSSED_OUT,
+                loggedDate = sampleToday,
+                activeMonth = sampleMonth,
+            )
 
         composeTestRule.enableAccessibilityChecks()
         composeTestRule.setContent {
@@ -228,30 +231,38 @@ class SeshatAccessibilityRobolectricTest {
     @Test
     fun `prompt banners and archive task row avoid duplicate merged announcements`() {
         val archivedDone =
-            sampleTask(
+            testTask(
                 id = "arch-done",
                 title = "File receipts",
                 status = TaskStatus.DONE,
+                loggedDate = sampleToday,
+                activeMonth = sampleMonth,
             )
         val archivedCrossed =
-            sampleTask(
+            testTask(
                 id = "arch-crossed",
                 title = "Drop old hobby",
                 status = TaskStatus.CROSSED_OUT,
+                loggedDate = sampleToday,
+                activeMonth = sampleMonth,
             )
         val archivedMigrated =
-            sampleTask(
+            testTask(
                 id = "arch-1",
                 title = "Draft architecture notes",
                 status = TaskStatus.MIGRATED,
+                loggedDate = sampleToday,
+                activeMonth = sampleMonth,
                 targetDate = LocalDate.of(2026, 11, 25),
                 carryoverCount = 1,
             )
         val archivedOpen =
-            sampleTask(
+            testTask(
                 id = "arch-open",
                 title = "Legacy open note",
                 status = TaskStatus.OPEN,
+                loggedDate = sampleToday,
+                activeMonth = sampleMonth,
             )
 
         composeTestRule.enableAccessibilityChecks()
@@ -323,9 +334,25 @@ class SeshatAccessibilityRobolectricTest {
                 initialSignedIn = true,
                 initialTasks =
                     listOf(
-                        sampleTask(id = "t0", title = "Yesterday item").copy(loggedDate = sampleToday.minusDays(1)),
-                        sampleTask(id = "t1", title = "Daily item"),
-                        sampleTask(id = "t2", title = "Carried item", carryoverCount = 1),
+                        testTask(
+                            id = "t0",
+                            title = "Yesterday item",
+                            loggedDate = sampleToday.minusDays(1),
+                            activeMonth = sampleMonth,
+                        ),
+                        testTask(
+                            id = "t1",
+                            title = "Daily item",
+                            loggedDate = sampleToday,
+                            activeMonth = sampleMonth,
+                        ),
+                        testTask(
+                            id = "t2",
+                            title = "Carried item",
+                            loggedDate = sampleToday,
+                            activeMonth = sampleMonth,
+                            carryoverCount = 1,
+                        ),
                     ),
             )
         harness.isOffline.value = true
@@ -414,9 +441,11 @@ class SeshatAccessibilityRobolectricTest {
     @Test
     fun `task editor bottom sheet and rollover commit bar enforce 48dp targets headings and live regions`() {
         val taskWithDate =
-            sampleTask(
+            testTask(
                 id = "edit-1",
                 title = "Prepare quarterly notes",
+                loggedDate = sampleToday,
+                activeMonth = sampleMonth,
                 targetDate = LocalDate.of(2026, 11, 24),
             )
 
@@ -667,9 +696,11 @@ class SeshatAccessibilityRobolectricTest {
     @Config(qualifiers = "w360dp-h780dp-xxhdpi", fontScale = 2.0f)
     fun `feed daily reflection and settings screens adapt gracefully at narrow 2x font scale`() {
         val openTask =
-            sampleTask(
+            testTask(
                 id = "narrow-1",
                 title = "Review annual dental insurance coverage options",
+                loggedDate = sampleToday,
+                activeMonth = sampleMonth,
                 targetDate = LocalDate.of(2026, 11, 22),
                 carryoverCount = 2,
             )
@@ -679,7 +710,17 @@ class SeshatAccessibilityRobolectricTest {
                 monthlySpread = listOf(openTask),
                 dailyLogs =
                     listOf(
-                        DailyLogSection(sampleToday, listOf(sampleTask("narrow-2", "Water plants"))),
+                        DailyLogSection(
+                            sampleToday,
+                            listOf(
+                                testTask(
+                                    id = "narrow-2",
+                                    title = "Water plants",
+                                    loggedDate = sampleToday,
+                                    activeMonth = sampleMonth,
+                                ),
+                            ),
+                        ),
                     ),
             )
         val feedUiState =
@@ -810,9 +851,11 @@ class SeshatAccessibilityRobolectricTest {
     @Config(qualifiers = "w360dp-h780dp-xxhdpi", fontScale = 2.0f)
     fun `task editor bottom sheet and monthly reflection remain scrollable and accessible at narrow 2x font scale`() {
         val task =
-            sampleTask(
+            testTask(
                 id = "sheet-2x",
                 title = "Finalize year-end tax receipts",
+                loggedDate = sampleToday,
+                activeMonth = sampleMonth,
                 targetDate = LocalDate.of(2026, 11, 29),
             )
         composeTestRule.enableAccessibilityChecks()
@@ -840,34 +883,44 @@ class SeshatAccessibilityRobolectricTest {
     @Config(qualifiers = "w360dp-h780dp-xxhdpi", fontScale = 2.0f)
     fun `monthly reflection and archive month screens remain accessible at narrow 2x font scale`() {
         val undecidedTask =
-            sampleTask(
+            testTask(
                 id = "roll-undecided-2x",
                 title = "Organize seasonal utility bills",
+                loggedDate = sampleToday,
+                activeMonth = sampleMonth,
             )
         val carryTask =
-            sampleTask(
+            testTask(
                 id = "roll-carry-2x",
                 title = "Renew neighborhood library card",
+                loggedDate = sampleToday,
+                activeMonth = sampleMonth,
                 targetDate = LocalDate.of(2026, 12, 5),
                 carryoverCount = 2,
             )
         val editTask =
-            sampleTask(
+            testTask(
                 id = "roll-edit-2x",
                 title = "Schedule annual physical appointment",
+                loggedDate = sampleToday,
+                activeMonth = sampleMonth,
                 targetDate = LocalDate.of(2026, 12, 10),
                 carryoverCount = 1,
             )
         val doneTask =
-            sampleTask(
+            testTask(
                 id = "roll-done-2x",
                 title = "Order winter windshield wipers",
+                loggedDate = sampleToday,
+                activeMonth = sampleMonth,
                 targetDate = LocalDate.of(2026, 12, 4),
             )
         val crossOutTask =
-            sampleTask(
+            testTask(
                 id = "roll-cross-2x",
                 title = "Compare unused streaming bundles",
+                loggedDate = sampleToday,
+                activeMonth = sampleMonth,
                 carryoverCount = 1,
             )
         composeTestRule.enableAccessibilityChecks()
@@ -942,7 +995,16 @@ class SeshatAccessibilityRobolectricTest {
                     listOf(
                         DailyLogSection(
                             date = LocalDate.of(2026, 10, 15),
-                            tasks = listOf(sampleTask("oct-1", "Renew driver license", TaskStatus.DONE)),
+                            tasks =
+                                listOf(
+                                    testTask(
+                                        id = "oct-1",
+                                        title = "Renew driver license",
+                                        status = TaskStatus.DONE,
+                                        loggedDate = sampleToday,
+                                        activeMonth = sampleMonth,
+                                    ),
+                                ),
                         ),
                     ),
             )
@@ -974,7 +1036,15 @@ class SeshatAccessibilityRobolectricTest {
                 today = sampleToday,
                 initialTheme = ThemePreference.LIGHT,
                 initialSignedIn = true,
-                initialTasks = listOf(sampleTask(id = "focus-1", title = "Review PR comments")),
+                initialTasks =
+                    listOf(
+                        testTask(
+                            id = "focus-1",
+                            title = "Review PR comments",
+                            loggedDate = sampleToday,
+                            activeMonth = sampleMonth,
+                        ),
+                    ),
             )
 
         composeTestRule.setContent {
@@ -1080,7 +1150,13 @@ class SeshatAccessibilityRobolectricTest {
     @Test
     fun `dark theme daily reflection completion footer passes compose accessibility checks`() {
         val priorDay = sampleToday.minusDays(1)
-        val task = sampleTask(id = "dark-1", title = "Read two chapters").copy(loggedDate = priorDay)
+        val task =
+            testTask(
+                id = "dark-1",
+                title = "Read two chapters",
+                loggedDate = priorDay,
+                activeMonth = sampleMonth,
+            )
         val feed =
             MonthFeed(
                 activeMonth = sampleMonth,
@@ -1139,7 +1215,13 @@ class SeshatAccessibilityRobolectricTest {
 
     @Test
     fun `rollover choice row exposes selectable group semantics`() {
-        val task = sampleTask(id = "roll-a11y-1", title = "Review budget")
+        val task =
+            testTask(
+                id = "roll-a11y-1",
+                title = "Review budget",
+                loggedDate = sampleToday,
+                activeMonth = sampleMonth,
+            )
         composeTestRule.setContent {
             SeshatTheme {
                 RolloverTriageCard(
@@ -1185,9 +1267,20 @@ class SeshatAccessibilityRobolectricTest {
                 initialActiveMonth = nov,
                 initialTasks =
                     listOf(
-                        sampleTask(id = "oct-a11y-1", title = "Archived October entry", status = TaskStatus.DONE)
-                            .copy(loggedDate = LocalDate.of(2026, 10, 12), activeMonth = oct),
-                        sampleTask(id = "nov-a11y-1", title = "Active November entry", status = TaskStatus.OPEN),
+                        testTask(
+                            id = "oct-a11y-1",
+                            title = "Archived October entry",
+                            status = TaskStatus.DONE,
+                            loggedDate = LocalDate.of(2026, 10, 12),
+                            activeMonth = oct,
+                        ),
+                        testTask(
+                            id = "nov-a11y-1",
+                            title = "Active November entry",
+                            status = TaskStatus.OPEN,
+                            loggedDate = sampleToday,
+                            activeMonth = sampleMonth,
+                        ),
                     ),
             )
         composeTestRule.enableAccessibilityChecks()

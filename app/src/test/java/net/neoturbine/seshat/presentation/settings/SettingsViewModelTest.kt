@@ -287,7 +287,7 @@ class SettingsViewModelTest {
 
             // Fetch failure -> GENERIC
             connectivity.setOffline(false)
-            taskRepo.failNextJournalExport = true
+            taskRepo.failNext(FakeTaskRepository.Op.JOURNAL_EXPORT)
             viewModel.onIntent(SettingsIntent.RequestExportJournal)
             advanceUntilIdle()
             assertEquals(JournalExportError.GENERIC, viewModel.uiState.value.exportError)
