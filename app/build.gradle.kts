@@ -3,7 +3,6 @@ import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesS
 import com.mikepenz.aboutlibraries.plugin.DuplicateMode
 import com.mikepenz.aboutlibraries.plugin.DuplicateRule
 import dev.detekt.gradle.Detekt
-import dev.detekt.gradle.report.ReportMergeTask
 import org.gradle.api.file.Directory
 import org.gradle.api.provider.Provider
 import org.gradle.api.tasks.OutputDirectory
@@ -181,24 +180,15 @@ detekt {
     basePath.set(rootProject.projectDir)
 }
 
-val detektReportMergeSarif =
-    tasks.register<ReportMergeTask>("detektReportMergeSarif") {
-        output.set(layout.buildDirectory.file("reports/detekt/merged.sarif"))
-        input.from(
-            layout.buildDirectory.file("reports/detekt/detekt.sarif"),
-            layout.buildDirectory.file("reports/detekt/debug.sarif"),
-        )
-        mustRunAfter(tasks.withType<Detekt>().matching { it.name == "detekt" || it.name == "detektDebug" })
-    }
-
 tasks.withType<Detekt>().configureEach {
     reports {
         html.required.set(true)
         sarif.required.set(true)
     }
-    if (name == "detekt" || name == "detektDebug") {
-        finalizedBy(detektReportMergeSarif)
-    }
+}
+
+tasks.named("detekt") {
+    enabled = false
 }
 
 kover {

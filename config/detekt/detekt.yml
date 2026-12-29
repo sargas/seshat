@@ -8,26 +8,14 @@ config:
 complexity:
   ComplexCondition:
     active: true
-    excludes:
-      - '**/test/**'
-      - '**/androidTest/**'
   CyclomaticComplexMethod:
     active: true
     allowedComplexity: 18
-    excludes:
-      - '**/test/**'
-      - '**/androidTest/**'
   LargeClass:
     active: true
-    excludes:
-      - '**/test/**'
-      - '**/androidTest/**'
   LongMethod:
     active: true
     allowedLines: 80
-    excludes:
-      - '**/test/**'
-      - '**/androidTest/**'
   LongParameterList:
     active: true
     allowedFunctionParameters: 8
@@ -42,8 +30,6 @@ complexity:
     allowedFunctionsPerObject: 15
     ignorePrivate: true
     ignoreOverridden: true
-    ignoreAnnotatedFunctions:
-      - 'Test'
 
 naming:
   FunctionNaming:
@@ -51,7 +37,6 @@ naming:
     ignoreAnnotated:
       - 'Composable'
       - 'Preview'
-      - 'Test'
   TopLevelPropertyNaming:
     active: true
     constantPattern: '[A-Z][A-Za-z0-9_]*'
@@ -60,8 +45,6 @@ style:
   ForbiddenMethodCall:
     active: true
     excludes:
-      - '**/test/**'
-      - '**/androidTest/**'
       - '**/domain/port/ClockProvider.kt'
     methods:
       - value: 'java.time.LocalDate.now'
@@ -81,8 +64,6 @@ style:
   MagicNumber:
     active: true
     excludes:
-      - '**/test/**'
-      - '**/androidTest/**'
       - '**/ui/theme/**'
       - '**/presentation/**'
     ignoreNumbers:

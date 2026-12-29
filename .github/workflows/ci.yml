@@ -149,11 +149,11 @@ jobs:
           category: android-lint
 
       - name: Upload Detekt SARIF to GitHub Code Scanning
-        if: ${{ !cancelled() && hashFiles('app/build/reports/detekt/merged.sarif') != '' }}
+        if: ${{ !cancelled() && hashFiles('app/build/reports/detekt/debug.sarif') != '' }}
         continue-on-error: true
         uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4
         with:
-          sarif_file: app/build/reports/detekt/merged.sarif
+          sarif_file: app/build/reports/detekt/debug.sarif
           category: detekt
 
       - name: Upload Android Lint HTML report
@@ -165,24 +165,11 @@ jobs:
           retention-days: 30
           if-no-files-found: warn
 
-      - name: Stage Detekt debug HTML report with descriptive filename
-        if: ${{ !cancelled() && hashFiles('app/build/reports/detekt/debug.html') != '' }}
-        run: cp app/build/reports/detekt/debug.html "$RUNNER_TEMP/detekt-debug.html"
-
       - name: Upload Detekt debug HTML report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: ${{ runner.temp }}/detekt-debug.html
-          archive: false
-          retention-days: 30
-          if-no-files-found: warn
-
-      - name: Upload Detekt all-sources HTML report
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          path: app/build/reports/detekt/detekt.html
+          path: app/build/reports/detekt/debug.html
           archive: false
           retention-days: 30
           if-no-files-found: warn
