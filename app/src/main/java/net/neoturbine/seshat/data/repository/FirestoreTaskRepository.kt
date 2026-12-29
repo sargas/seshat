@@ -38,6 +38,7 @@ import net.neoturbine.seshat.data.remote.fetchArchivedMonthsPage
 import net.neoturbine.seshat.data.remote.fetchNonEmptyMonthsInRange
 import net.neoturbine.seshat.data.remote.fetchPaginatedServerDocuments
 import net.neoturbine.seshat.data.remote.findFirestoreException
+import net.neoturbine.seshat.data.remote.isFatalFirestoreWriteFailure
 import net.neoturbine.seshat.data.remote.logFirestoreFailure
 import net.neoturbine.seshat.data.remote.lookupFirestoreDocument
 import net.neoturbine.seshat.data.remote.nextUnknownMonth
@@ -382,10 +383,20 @@ class FirestoreTaskRepository(
                 )
 
             result =
-                FirestoreRolloverExecutor.execute(
-                    scope = scope,
-                    request = request,
-                )
+                runCatching {
+                    FirestoreRolloverExecutor.execute(
+                        scope = scope,
+                        request = request,
+                    )
+                }.getOrElse { error ->
+                    if (error is Exception &&
+                        auth.currentUser?.uid == scope.uid &&
+                        isFatalFirestoreWriteFailure(error)
+                    ) {
+                        onFatalWriteError(error)
+                    }
+                    throw error
+                }
         }
         if (result == RolloverCommitResult.Committed && advanceActiveMonth) {
             metaDocKnownToExist = true

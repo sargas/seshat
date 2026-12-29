@@ -22,7 +22,7 @@ internal data class FirestoreRolloverRequest(
 /**
  * Executes single-batch online rollovers inside an atomic Firestore transaction with `OPEN` and
  * `activeYearMonth` preconditions, falling back to sequential `WriteBatch` commits with a
- * server-confirmed `activeYearMonth` precondition when total writes exceed [maxOpsPerBatch].
+ * server-confirmed `activeYearMonth` precondition when total writes exceed `maxOpsPerBatch`.
  */
 internal object FirestoreRolloverExecutor {
     suspend fun execute(

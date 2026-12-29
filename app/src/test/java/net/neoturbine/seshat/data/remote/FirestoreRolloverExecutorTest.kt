@@ -456,6 +456,7 @@ class FirestoreRolloverExecutorTest {
             advanceTimeBy(10_000L)
             runCurrent()
             assertFalse("Chunked rollover must not complete or time out before chunk 1 acks", deferred.isCompleted)
+            Mockito.verify(env.db, Mockito.times(1)).batch()
             Mockito.verify(batch1).commit()
             Mockito.verify(batch2, Mockito.never()).commit()
 

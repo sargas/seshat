@@ -277,6 +277,89 @@ class FirestoreTaskRepositoryTest {
         }
 
     @Test
+    fun `applyRollover triggers onFatalWriteError for signed-in fatal failures and skips transient or user switch`() =
+        runTest {
+            val permissionDenied =
+                FirebaseFirestoreException("denied", FirebaseFirestoreException.Code.PERMISSION_DENIED)
+            val unavailable = FirebaseFirestoreException("offline", FirebaseFirestoreException.Code.UNAVAILABLE)
+
+            // Fatal while same user -> onFatalWriteError + diagnostic report
+            val fatalErrors = mutableListOf<Throwable>()
+            val reportedErrors = mutableListOf<Throwable>()
+            Mockito
+                .`when`(db.runTransaction(Mockito.any<Transaction.Function<RolloverCommitResult>>()))
+                .thenReturn(Tasks.forException(permissionDenied))
+
+            val fatalThrown =
+                runCatching {
+                    repository(
+                        connectivityRepository = onlineConnectivity,
+                        onFatalWriteError = { fatalErrors += it },
+                        diagnosticReporter = { _, _, error, _ -> reportedErrors += error },
+                    ).applyRollover(
+                        targetMonth = YearMonth.of(2026, 12),
+                        updatedClosingTasks = emptyList(),
+                        insertedTargetTasks = emptyList(),
+                        dailyReflectionDate = LocalDate.of(2026, 12, 1),
+                    )
+                }.exceptionOrNull()
+
+            assertSame(permissionDenied, fatalThrown)
+            assertEquals(listOf<Throwable>(permissionDenied), fatalErrors)
+            assertEquals(listOf<Throwable>(permissionDenied), reportedErrors)
+
+            // Transient UNAVAILABLE -> neither fatal crash nor diagnostic report
+            val transientFatal = mutableListOf<Throwable>()
+            val transientReported = mutableListOf<Throwable>()
+            Mockito
+                .`when`(db.runTransaction(Mockito.any<Transaction.Function<RolloverCommitResult>>()))
+                .thenReturn(Tasks.forException(unavailable))
+
+            val transientThrown =
+                runCatching {
+                    repository(
+                        connectivityRepository = onlineConnectivity,
+                        onFatalWriteError = { transientFatal += it },
+                        diagnosticReporter = { _, _, error, _ -> transientReported += error },
+                    ).applyRollover(
+                        targetMonth = YearMonth.of(2026, 12),
+                        updatedClosingTasks = emptyList(),
+                        insertedTargetTasks = emptyList(),
+                        dailyReflectionDate = LocalDate.of(2026, 12, 1),
+                    )
+                }.exceptionOrNull()
+
+            assertSame(unavailable, transientThrown)
+            assertTrue(transientFatal.isEmpty())
+            assertTrue(transientReported.isEmpty())
+
+            // Fatal after user switch -> skips onFatalWriteError
+            val switchedFatal = mutableListOf<Throwable>()
+            Mockito
+                .`when`(db.runTransaction(Mockito.any<Transaction.Function<RolloverCommitResult>>()))
+                .thenAnswer {
+                    Mockito.`when`(user.uid).thenReturn("bob_uid_456")
+                    Tasks.forException<RolloverCommitResult>(permissionDenied)
+                }
+
+            val switchedThrown =
+                runCatching {
+                    repository(
+                        connectivityRepository = onlineConnectivity,
+                        onFatalWriteError = { switchedFatal += it },
+                    ).applyRollover(
+                        targetMonth = YearMonth.of(2026, 12),
+                        updatedClosingTasks = emptyList(),
+                        insertedTargetTasks = emptyList(),
+                        dailyReflectionDate = LocalDate.of(2026, 12, 1),
+                    )
+                }.exceptionOrNull()
+
+            assertSame(permissionDenied, switchedThrown)
+            assertTrue(switchedFatal.isEmpty())
+        }
+
+    @Test
     fun `applyRollover runs single-batch online rollover inside a Firestore transaction with OPEN preconditions`() =
         runTest {
             val targetTask =
