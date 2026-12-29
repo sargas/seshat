@@ -24,6 +24,7 @@ import net.neoturbine.seshat.data.repository.DataStoreDiagnosticsConsentReposito
 import net.neoturbine.seshat.data.repository.DataStorePreferencesRepository
 import net.neoturbine.seshat.data.repository.DataStoreQuickCaptureDraftRepository
 import net.neoturbine.seshat.data.repository.DataStoreRolloverDraftRepository
+import net.neoturbine.seshat.data.repository.DataStoreSilentSignInSuppressionStore
 import net.neoturbine.seshat.data.repository.FirebaseAuthSessionRepository
 import net.neoturbine.seshat.data.repository.FirestoreTaskRepository
 import net.neoturbine.seshat.data.repository.RawOpenSourceLicensesRepository
@@ -106,6 +107,10 @@ class SeshatContainer internal constructor(
         DataStorePreferencesRepository(context = appContext)
     }
 
+    private val dataStoreSilentSignInSuppressionStore: DataStoreSilentSignInSuppressionStore by lazy {
+        DataStoreSilentSignInSuppressionStore(context = appContext)
+    }
+
     val preferencesRepository: JournalPreferencesRepository
         get() = overrides.preferencesRepository ?: dataStorePreferencesRepository
 
@@ -131,7 +136,7 @@ class SeshatContainer internal constructor(
     }
 
     private val silentSignInSuppressionStore: SilentSignInSuppressionStore
-        get() = overrides.silentSignInSuppressionStore ?: dataStorePreferencesRepository
+        get() = overrides.silentSignInSuppressionStore ?: dataStoreSilentSignInSuppressionStore
 
     val authController: GoogleCredentialAuthController by lazy {
         overrides.authController

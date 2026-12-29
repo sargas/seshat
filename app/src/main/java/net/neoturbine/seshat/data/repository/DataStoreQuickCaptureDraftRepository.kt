@@ -2,22 +2,13 @@ package net.neoturbine.seshat.data.repository
 
 import android.content.Context
 import androidx.datastore.core.DataStore
-import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.port.QuickCaptureDraftRepository
-
-internal val Context.seshatDraftsDataStore: DataStore<Preferences> by preferencesDataStore(
-    name = "seshat_drafts",
-    // Unfinished drafts are ephemeral local scratchpad state; recover cleanly if corrupted.
-    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
-)
 
 /**
  * Local per-user [QuickCaptureDraftRepository] backed by the shared local drafts Preferences

@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    Include only per-device Jetpack DataStore appearance preferences so Firestore's
-    internal SQLite cache (domain="database"), uncommitted local drafts, and
-    per-device crash-diagnostics consent (datastore/seshat_diagnostics_consent.preferences_pb)
-    are excluded from Android Auto Backup and device-to-device transfers.
+    Include only per-device Jetpack DataStore appearance preferences
+    (datastore/seshat_preferences.preferences_pb) so Firestore's internal SQLite cache
+    (domain="database"), device-local auth state (datastore/seshat_auth_state.preferences_pb),
+    uncommitted local drafts (seshat_drafts), and per-device crash-diagnostics consent
+    (seshat_diagnostics_consent) are excluded from Android Auto Backup and device-to-device
+    transfers.
 -->
 <data-extraction-rules>
     <cloud-backup disableIfNoEncryptionCapabilities="true">

@@ -1,17 +1,11 @@
 package net.neoturbine.seshat.data.repository
 
-import androidx.datastore.core.DataStore
-import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.preferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.runTest
@@ -22,16 +16,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import java.io.File
 import java.io.IOException
-
-internal fun failingPreferencesDataStore(error: Throwable): DataStore<Preferences> =
-    object : DataStore<Preferences> {
-        override val data: Flow<Preferences> = flow { throw error }
-
-        override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences =
-            transform(emptyPreferences())
-    }
 
 class DataStorePreferencesRepositoryTest {
     @get:Rule
@@ -40,11 +25,7 @@ class DataStorePreferencesRepositoryTest {
     @Test
     fun `emits default preferences and persists theme and dynamicColor updates independently`() =
         runTest {
-            val dataStore =
-                PreferenceDataStoreFactory.create(
-                    scope = backgroundScope,
-                    produceFile = { File(tempFolder.newFolder(), "display_prefs.preferences_pb") },
-                )
+            val dataStore = testPreferencesDataStore(tempFolder, "display_prefs")
             val repo = DataStorePreferencesRepository(dataStore)
 
             assertEquals(
@@ -79,49 +60,9 @@ class DataStorePreferencesRepositoryTest {
         }
 
     @Test
-    fun `silent sign in suppression persists across DataStore recreation and can be cleared`() =
-        runTest {
-            val file = File(tempFolder.newFolder(), "auth_prefs.preferences_pb")
-            val firstJob = SupervisorJob()
-            val firstScope = CoroutineScope(firstJob + Dispatchers.IO)
-            val firstDataStore =
-                PreferenceDataStoreFactory.create(
-                    scope = firstScope,
-                    produceFile = { file },
-                )
-            val firstRepository = DataStorePreferencesRepository(firstDataStore)
-
-            assertEquals(false, firstRepository.isSilentSignInSuppressed())
-            firstRepository.setSilentSignInSuppressed(true)
-            assertEquals(true, firstRepository.isSilentSignInSuppressed())
-            firstJob.cancelAndJoin()
-
-            val restartedJob = SupervisorJob()
-            val restartedScope = CoroutineScope(restartedJob + Dispatchers.IO)
-            try {
-                val restartedDataStore =
-                    PreferenceDataStoreFactory.create(
-                        scope = restartedScope,
-                        produceFile = { file },
-                    )
-                val restartedRepository = DataStorePreferencesRepository(restartedDataStore)
-
-                assertEquals(true, restartedRepository.isSilentSignInSuppressed())
-                restartedRepository.setSilentSignInSuppressed(false)
-                assertEquals(false, restartedRepository.isSilentSignInSuppressed())
-            } finally {
-                restartedJob.cancelAndJoin()
-            }
-        }
-
-    @Test
     fun `falls back to SYSTEM theme when stored theme preference string is unrecognized`() =
         runTest {
-            val dataStore =
-                PreferenceDataStoreFactory.create(
-                    scope = backgroundScope,
-                    produceFile = { File(tempFolder.newFolder(), "unknown_enum.preferences_pb") },
-                )
+            val dataStore = testPreferencesDataStore(tempFolder, "unknown_enum")
             dataStore.edit { preferences ->
                 preferences[stringPreferencesKey("theme_preference")] = "LEGACY_SEPIA_THEME"
                 preferences[booleanPreferencesKey("dynamic_color")] = true
@@ -153,13 +94,45 @@ class DataStorePreferencesRepositoryTest {
         }
 
     @Test
-    fun `recovers from IOException on read stream by emitting default preferences and unsuppressed sign-in`() =
+    fun `safeData emits emptyPreferences on IOException and rethrows non-IO errors`() =
         runTest {
-            val repo = DataStorePreferencesRepository(failingPreferencesDataStore(IOException("disk error")))
+            val recovered =
+                failingPreferencesDataStore(readError = IOException("disk read error"))
+                    .safeData
+                    .first()
+            assertEquals(emptyPreferences(), recovered)
+
+            assertThrows(IllegalStateException::class.java) {
+                runTest {
+                    failingPreferencesDataStore(readError = IllegalStateException("unexpected failure"))
+                        .safeData
+                        .first()
+                }
+            }
+        }
+
+    @Test
+    fun `getEnumOrDefault resolves valid enum names and falls back on missing or unknown values`() {
+        val key = stringPreferencesKey("theme_preference")
+        assertEquals(ThemePreference.SYSTEM, emptyPreferences().getEnumOrDefault(key, ThemePreference.SYSTEM))
+        assertEquals(
+            ThemePreference.DARK,
+            preferencesOf(key to "DARK").getEnumOrDefault(key, ThemePreference.SYSTEM),
+        )
+        assertEquals(
+            ThemePreference.SYSTEM,
+            preferencesOf(key to "UNKNOWN_THEME").getEnumOrDefault(key, ThemePreference.SYSTEM),
+        )
+    }
+
+    @Test
+    fun `recovers from IOException on read stream by emitting default preferences`() =
+        runTest {
+            val repo =
+                DataStorePreferencesRepository(failingPreferencesDataStore(readError = IOException("disk error")))
             assertEquals(
                 DisplayPreferences(ThemePreference.SYSTEM, dynamicColor = false),
                 repo.observeDisplayPreferences().first(),
             )
-            assertEquals(false, repo.isSilentSignInSuppressed())
         }
 }

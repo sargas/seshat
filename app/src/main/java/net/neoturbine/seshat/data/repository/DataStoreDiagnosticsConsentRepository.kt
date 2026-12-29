@@ -2,25 +2,16 @@ package net.neoturbine.seshat.data.repository
 
 import android.content.Context
 import androidx.datastore.core.DataStore
-import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import net.neoturbine.seshat.domain.model.CrashDiagnosticsDecision
 import net.neoturbine.seshat.domain.model.DiagnosticsConsentState
 import net.neoturbine.seshat.domain.port.DiagnosticsConsentRepository
-
-private val Context.seshatDiagnosticsConsentDataStore: DataStore<Preferences> by preferencesDataStore(
-    name = "seshat_diagnostics_consent",
-    // Failing closed to emptyPreferences() ensures corrupted files default to opted out.
-    corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
-)
 
 /**
  * Local per-device [DiagnosticsConsentRepository] backed by a dedicated Preferences [DataStore]
