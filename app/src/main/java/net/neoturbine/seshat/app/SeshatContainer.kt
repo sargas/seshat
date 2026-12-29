@@ -65,11 +65,9 @@ class ActiveUserSession internal constructor(
     val userId: String,
     val scope: SeshatContainer.UserSessionScope,
     override val viewModelStore: ViewModelStore = ViewModelStore(),
-    private val onCleared: () -> Unit = {},
 ) : ViewModelStoreOwner {
     internal fun clear() {
         viewModelStore.clear()
-        onCleared()
     }
 }
 
@@ -188,57 +186,45 @@ class SeshatContainer internal constructor(
         lazy {
             AuthSessionCoordinator(
                 appContext = appContext,
-                authSessionRepository = authSessionRepository,
+                authSessionRepository =
+                    object : AuthSessionRepository {
+                        override fun observeSignedInAccount() = authSessionRepository.observeSignedInAccount()
+
+                        override fun currentAccount() = authSessionRepository.currentAccount()
+                    },
                 authController = authController,
                 connectivityRepository = connectivityRepository,
                 taskRepositoryForUser = ::taskRepositoryForUser,
-                createAuthSessionCleanup = ::createAuthSessionCleanup,
+                createActiveSession = { userId ->
+                    ActiveUserSession(
+                        userId = userId,
+                        scope = UserSessionScope(userId),
+                    )
+                },
+                clearUserDrafts = { userId -> createUserDraftsRepository(userId).clearAllDrafts() },
+                clearFirestorePersistence = firestoreManager::clearPersistence,
+                onAccountTransition = { newUserId -> reflectionWidgetCoordinator.onAuthTransition(newUserId) },
             )
         }
 
     val authSessionCoordinator: AuthSessionCoordinator
         get() = authSessionCoordinatorLazy.value
 
-    private val sessionLock = Any()
-    private var currentSession: ActiveUserSession? = null
-
-    fun activeSession(userId: String): ActiveUserSession =
-        synchronized(sessionLock) {
-            val existing = currentSession
-            if (existing != null && existing.userId == userId) {
-                return existing
-            }
-            existing?.clear()
-            ActiveUserSession(
-                userId = userId,
-                scope = UserSessionScope(userId),
-                onCleared = {
-                    if (authSessionCoordinatorLazy.isInitialized()) {
-                        authSessionCoordinatorLazy.value.onSessionCleared()
-                    }
-                },
-            ).also { currentSession = it }
-        }
+    fun activeSession(userId: String): ActiveUserSession = authSessionCoordinator.activeSession(userId)
 
     fun clearActiveSession() {
-        synchronized(sessionLock) {
-            currentSession?.clear()
-            currentSession = null
+        if (authSessionCoordinatorLazy.isInitialized()) {
+            authSessionCoordinatorLazy.value.clearActiveSession()
         }
     }
 
     internal val activeSessionUserId: String?
-        get() = synchronized(sessionLock) { currentSession?.userId }
-
-    internal fun createAuthSessionCleanup(onCleanupStateChanged: (Boolean) -> Unit = {}): AuthSessionCleanup =
-        AuthSessionCleanup(
-            initialUserId = authSessionRepository.currentAccount()?.uid ?: activeSessionUserId,
-            clearUserDrafts = { userId -> createUserDraftsRepository(userId).clearAllDrafts() },
-            clearActiveSession = ::clearActiveSession,
-            clearFirestorePersistence = firestoreManager::clearPersistence,
-            onAccountTransition = { newUserId -> reflectionWidgetCoordinator.onAuthTransition(newUserId) },
-            onCleanupStateChanged = onCleanupStateChanged,
-        )
+        get() =
+            if (authSessionCoordinatorLazy.isInitialized()) {
+                authSessionCoordinatorLazy.value.activeSessionUserId
+            } else {
+                null
+            }
 
     private fun createTaskRepository(userId: String): TaskRepository =
         overrides.taskRepositoryFactory?.invoke(userId)
@@ -258,8 +244,13 @@ class SeshatContainer internal constructor(
             )
 
     internal fun taskRepositoryForUser(userId: String): TaskRepository =
-        synchronized(sessionLock) {
-            currentSession?.takeIf { it.userId == userId }?.scope?.taskRepository
+        if (authSessionCoordinatorLazy.isInitialized()) {
+            authSessionCoordinatorLazy.value
+                .activeSessionIfMatching(userId)
+                ?.scope
+                ?.taskRepository
+        } else {
+            null
         } ?: createTaskRepository(userId)
 
     /**

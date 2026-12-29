@@ -6,11 +6,13 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import net.neoturbine.seshat.domain.model.UserAccount
 import net.neoturbine.seshat.domain.port.AuthSessionRepository
 import net.neoturbine.seshat.domain.port.ConnectivityRepository
@@ -29,8 +31,9 @@ internal sealed interface AuthRootState {
 }
 
 /**
- * Coordinates authentication root state transitions, sign-out, and account deletion across
- * configuration changes while isolating per-session action state with a monotonic session generation.
+ * Coordinates process-scoped authentication root state, active user session lifecycle,
+ * sign-out cleanup, and account deletion across configuration changes while isolating
+ * per-session action state with a monotonic session generation.
  */
 class AuthSessionCoordinator internal constructor(
     appContext: Context,
@@ -38,21 +41,74 @@ class AuthSessionCoordinator internal constructor(
     private val authController: GoogleCredentialAuthController,
     private val connectivityRepository: ConnectivityRepository,
     private val taskRepositoryForUser: (String) -> TaskRepository,
-    private val createAuthSessionCleanup: (onCleanupStateChanged: (Boolean) -> Unit) -> AuthSessionCleanup,
+    private val createActiveSession: (String) -> ActiveUserSession,
+    private val clearUserDrafts: suspend (String) -> Unit,
+    private val clearFirestorePersistence: suspend () -> Unit,
+    private val onAccountTransition: (String?) -> Unit = {},
     private val dispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
+    coordinatorScope: CoroutineScope? = null,
 ) {
     private val applicationContext = appContext.applicationContext ?: appContext
+    private val scope: CoroutineScope = coordinatorScope ?: CoroutineScope(SupervisorJob() + dispatcher)
 
     private val lock = Any()
+    private var currentSession: ActiveUserSession? = null
     private var activeSessionGeneration: Long = 0L
     private var activeSessionJob: Job = SupervisorJob()
     private var isAuthActionInFlight: Boolean = false
+    private var isObserving: Boolean = false
+    private var observedUserId: String? = null
+    private var observedUserIdInitialized: Boolean = false
+    private var hasAttemptedAutoSignIn: Boolean = false
+    private var isAutoSignInInFlight: Boolean = false
+    private var isCleanupInFlight: Boolean = false
+    private var authRootStateFlow: MutableStateFlow<AuthRootState>? = null
+
+    internal val authRootState: StateFlow<AuthRootState>
+        get() {
+            val stateFlow = synchronized(lock) { authRootStateFlowLocked() }
+            ensureObserving()
+            return stateFlow.asStateFlow()
+        }
+
+    internal val activeSessionUserId: String?
+        get() = synchronized(lock) { currentSession?.userId }
 
     private val _accountDeletedConfirmation = MutableStateFlow(false)
     val accountDeletedConfirmation: StateFlow<Boolean> = _accountDeletedConfirmation.asStateFlow()
 
     private val _accountDeletionState = MutableStateFlow(AccountDeletionUiState())
     val accountDeletionState: StateFlow<AccountDeletionUiState> = _accountDeletionState.asStateFlow()
+
+    fun activeSession(userId: String): ActiveUserSession {
+        val (session, sessionToClear, jobToCancel) =
+            synchronized(lock) {
+                val existing = currentSession
+                if (existing != null && existing.userId == userId) {
+                    return existing
+                }
+                val nextSession = createActiveSession(userId)
+                currentSession = nextSession
+                Triple(nextSession, existing, resetSessionActionStateLocked())
+            }
+        sessionToClear?.clear()
+        jobToCancel.cancel()
+        return session
+    }
+
+    fun clearActiveSession() {
+        val (sessionToClear, jobToCancel) =
+            synchronized(lock) {
+                val previous = currentSession
+                currentSession = null
+                previous to resetSessionActionStateLocked()
+            }
+        sessionToClear?.clear()
+        jobToCancel.cancel()
+    }
+
+    internal fun activeSessionIfMatching(userId: String): ActiveUserSession? =
+        synchronized(lock) { currentSession?.takeIf { it.userId == userId } }
 
     fun markAccountDeleted() {
         _accountDeletedConfirmation.value = true
@@ -90,19 +146,192 @@ class AuthSessionCoordinator internal constructor(
         )
     }
 
+    internal suspend fun attemptAutoSignInIfNeeded(activity: Activity) {
+        ensureObserving()
+        val shouldAttempt =
+            synchronized(lock) {
+                val stateFlow = authRootStateFlowLocked()
+                val isBlocked = hasAttemptedAutoSignIn || isAutoSignInInFlight || isCleanupInFlight
+                if (isBlocked || authSessionRepository.currentAccount() != null) {
+                    false
+                } else {
+                    isAutoSignInInFlight = true
+                    stateFlow.value = AuthRootState.Checking
+                    true
+                }
+            }
+        if (!shouldAttempt) return
+
+        var completed = false
+        try {
+            authController.attemptAutoSignIn(context = activity)
+            completed = true
+        } finally {
+            synchronized(lock) {
+                isAutoSignInInFlight = false
+                if (completed) {
+                    hasAttemptedAutoSignIn = true
+                    if (!isCleanupInFlight) {
+                        val current = authSessionRepository.currentAccount()
+                        authRootStateFlowLocked().value =
+                            if (current != null) {
+                                AuthRootState.SignedIn(current)
+                            } else {
+                                AuthRootState.Unauthenticated
+                            }
+                    }
+                }
+            }
+        }
+    }
+
+    internal suspend fun handleAccountChanged(account: UserAccount?) {
+        val userId = account?.uid
+        val transition = synchronized(lock) { recordAccountTransitionLocked(account) }
+        transition.sessionToClear?.clear()
+        transition.jobToCancel?.cancel()
+        try {
+            if (transition.changed) {
+                onAccountTransition(userId)
+            }
+            if (transition.signedOutUserId != null) {
+                runSignOutCleanup(transition.signedOutUserId)
+            }
+            synchronized(lock) {
+                updateRootStateAfterTransitionLocked(account)
+                if (transition.signedOutUserId != null) {
+                    isCleanupInFlight = false
+                }
+            }
+        } finally {
+            if (transition.signedOutUserId != null) {
+                synchronized(lock) {
+                    isCleanupInFlight = false
+                }
+            }
+        }
+    }
+
+    private fun ensureObserving() {
+        val shouldLaunch =
+            synchronized(lock) {
+                if (isObserving) {
+                    false
+                } else {
+                    isObserving = true
+                    true
+                }
+            }
+        if (!shouldLaunch) return
+        scope.launch {
+            authSessionRepository.observeSignedInAccount().collect(::handleAccountChanged)
+        }
+    }
+
+    private fun authRootStateFlowLocked(): MutableStateFlow<AuthRootState> =
+        authRootStateFlow ?: run {
+            val current = authSessionRepository.currentAccount()
+            if (!observedUserIdInitialized) {
+                observedUserId = current?.uid ?: currentSession?.userId
+                observedUserIdInitialized = true
+            }
+            val initial = if (current != null) AuthRootState.SignedIn(current) else AuthRootState.Checking
+            MutableStateFlow(initial).also { authRootStateFlow = it }
+        }
+
+    private fun recordAccountTransitionLocked(account: UserAccount?): AccountTransition {
+        val userId = account?.uid
+        if (!observedUserIdInitialized) {
+            observedUserId = authSessionRepository.currentAccount()?.uid ?: currentSession?.userId
+            observedUserIdInitialized = true
+        }
+        val previousUserId = observedUserId
+        observedUserId = userId
+        val changed = previousUserId != userId
+        val isDirectSwitch = previousUserId != null && userId != null && changed
+        val signedOutUserId = previousUserId?.takeIf { it.isNotBlank() && userId == null }
+
+        var sessionToClear: ActiveUserSession? = null
+        var jobToCancel: Job? = null
+        if (isDirectSwitch) {
+            if (currentSession?.userId != userId) {
+                sessionToClear = currentSession
+                currentSession = null
+            }
+            jobToCancel = resetSessionActionStateLocked()
+        }
+        if (signedOutUserId != null) {
+            hasAttemptedAutoSignIn = true
+            isCleanupInFlight = true
+            authRootStateFlowLocked().value = AuthRootState.Checking
+        }
+        return AccountTransition(
+            changed = changed,
+            signedOutUserId = signedOutUserId,
+            sessionToClear = sessionToClear,
+            jobToCancel = jobToCancel,
+        )
+    }
+
+    private fun updateRootStateAfterTransitionLocked(account: UserAccount?) {
+        if (account != null) {
+            hasAttemptedAutoSignIn = true
+        }
+        authRootStateFlowLocked().value =
+            when {
+                account != null -> AuthRootState.SignedIn(account)
+                authSessionRepository.currentAccount() != null -> AuthRootState.Checking
+                hasAttemptedAutoSignIn -> AuthRootState.Unauthenticated
+                else -> AuthRootState.Checking
+            }
+    }
+
+    private suspend fun runSignOutCleanup(signedOutUserId: String) {
+        val firstFailure =
+            withContext(NonCancellable) {
+                val cleanupSteps: List<suspend () -> Unit> =
+                    listOf(
+                        { clearActiveSession() },
+                        { clearUserDrafts(signedOutUserId) },
+                        { clearFirestorePersistence() },
+                    )
+                var failure: Throwable? = null
+                for (step in cleanupSteps) {
+                    runCatching { step() }.onFailure { error ->
+                        if (failure == null) {
+                            failure = error
+                        } else {
+                            failure.addSuppressed(error)
+                        }
+                    }
+                }
+                failure
+            }
+        firstFailure?.let { throw it }
+    }
+
+    private fun resetSessionActionStateLocked(): Job {
+        activeSessionGeneration++
+        val previousJob = activeSessionJob
+        activeSessionJob = SupervisorJob()
+        isAuthActionInFlight = false
+        _accountDeletionState.value = AccountDeletionUiState()
+        return previousJob
+    }
+
     private fun <T : Any> launchAuthAction(
         onStart: () -> Unit = {},
         onComplete: (T) -> Unit = {},
         action: suspend () -> T,
     ) {
-        val (generation, scope) =
+        val (generation, actionScope) =
             synchronized(lock) {
                 if (isAuthActionInFlight) return
                 isAuthActionInFlight = true
                 onStart()
                 activeSessionGeneration to CoroutineScope(activeSessionJob + dispatcher)
             }
-        scope.launch {
+        actionScope.launch {
             var result: T? = null
             try {
                 result = action()
@@ -119,55 +348,12 @@ class AuthSessionCoordinator internal constructor(
         }
     }
 
-    internal fun onSessionCleared() {
-        val jobToCancel =
-            synchronized(lock) {
-                activeSessionGeneration++
-                val previousJob = activeSessionJob
-                activeSessionJob = SupervisorJob()
-                isAuthActionInFlight = false
-                _accountDeletionState.value = AccountDeletionUiState()
-                previousJob
-            }
-        jobToCancel.cancel()
-    }
-
-    internal fun initialAuthRootState(hasAttemptedAutoSignIn: Boolean): AuthRootState {
-        val current = authSessionRepository.currentAccount()
-        return when {
-            current != null -> AuthRootState.SignedIn(current)
-            hasAttemptedAutoSignIn -> AuthRootState.Unauthenticated
-            else -> AuthRootState.Checking
-        }
-    }
-
-    internal suspend fun collectAuthRootState(
-        activity: Activity,
-        hasAttemptedAutoSignIn: () -> Boolean,
-        onAutoSignInAttempted: () -> Unit,
-        onStateChanged: (AuthRootState) -> Unit,
-    ) {
-        val cleanup =
-            createAuthSessionCleanup { isCleaning ->
-                if (isCleaning) onStateChanged(AuthRootState.Checking)
-            }
-        authSessionRepository.observeSignedInAccount().collect { account ->
-            cleanup.onAccountChanged(account?.uid)
-            if (account != null) {
-                onAutoSignInAttempted()
-                onStateChanged(AuthRootState.SignedIn(account))
-            } else {
-                if (!hasAttemptedAutoSignIn()) {
-                    onStateChanged(AuthRootState.Checking)
-                    authController.attemptAutoSignIn(context = activity)
-                    onAutoSignInAttempted()
-                }
-                if (authSessionRepository.currentAccount() == null) {
-                    onStateChanged(AuthRootState.Unauthenticated)
-                }
-            }
-        }
-    }
+    private data class AccountTransition(
+        val changed: Boolean,
+        val signedOutUserId: String?,
+        val sessionToClear: ActiveUserSession?,
+        val jobToCancel: Job?,
+    )
 }
 
 private fun AccountDeletionOutcome.toUiState(): AccountDeletionUiState =

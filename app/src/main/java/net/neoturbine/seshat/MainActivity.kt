@@ -203,20 +203,10 @@ internal fun SeshatAuthenticatedRoot(
     val consentState by container.diagnosticsConsentRepository
         .observeConsentState()
         .collectAsStateWithLifecycle(initialValue = initialConsentState)
-    var hasAttemptedAutoSignIn by rememberSaveable {
-        mutableStateOf(container.authSessionRepository.currentAccount() != null)
-    }
-    var authState by remember(container) {
-        mutableStateOf(authCoordinator.initialAuthRootState(hasAttemptedAutoSignIn))
-    }
+    val authState by authCoordinator.authRootState.collectAsStateWithLifecycle()
 
-    LaunchedEffect(container) {
-        authCoordinator.collectAuthRootState(
-            activity = activity,
-            hasAttemptedAutoSignIn = { hasAttemptedAutoSignIn },
-            onAutoSignInAttempted = { hasAttemptedAutoSignIn = true },
-            onStateChanged = { authState = it },
-        )
+    LaunchedEffect(authCoordinator, activity) {
+        authCoordinator.attemptAutoSignInIfNeeded(activity)
     }
 
     var lastDiscardedLaunchRequestId by rememberSaveable { mutableLongStateOf(0L) }

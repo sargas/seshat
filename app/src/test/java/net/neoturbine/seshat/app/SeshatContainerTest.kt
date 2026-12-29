@@ -152,9 +152,9 @@ class SeshatContainerTest {
             assertSame(aliceRepo, container.taskRepositoryForUser("alice_uid_123"))
             assertNull(container.activeSessionUserId)
 
-            val cleanup = container.createAuthSessionCleanup()
-            cleanup.onAccountChanged("alice_uid_123")
-            cleanup.onAccountChanged(null)
+            val alice = UserAccount(uid = "alice_uid_123", displayName = "Example User", email = "example@example.com")
+            container.authSessionCoordinator.handleAccountChanged(alice)
+            container.authSessionCoordinator.handleAccountChanged(null)
 
             assertTrue(firestoreCleared)
             assertNull(container.activeSessionUserId)
