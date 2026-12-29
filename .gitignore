@@ -23,7 +23,6 @@ upload_certificate.pem
 app/google-services.json
 .firebase/
 *-debug.log
-/public/assets/aistudio/
 .junie
 
 # Ephemeral agent planning artifacts (superpowers specs/plans); keep out of the repo.

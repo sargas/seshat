@@ -32,7 +32,7 @@
 
 1. **Firebase Configuration** *(for running on a device or emulator)*:
    - To refresh `.github/firebase-deploy/package-lock.json`, use Node.js `22` to match the Firestore deploy workflow and run `npm install --package-lock-only --ignore-scripts --no-audit --no-fund --prefix .github/firebase-deploy`.
-   - Place your Firebase Android config at `app/google-services.json` and ensure `firestore_database_id` in `app/src/main/res/values/firebase_applet_config.xml` matches your Cloud Firestore database ID (`(default)` by default, or a custom named database aligned across `firebase_applet_config.xml`, `firebase.json`, and `hosting/public/firebase-web.js`).
+   - Place your Firebase Android config at `app/google-services.json` and ensure `firestore_database_id` in `app/src/main/res/values/firebase_config.xml` matches your Cloud Firestore database ID (`(default)` by default, or a custom named database aligned across `firebase_config.xml`, `firebase.json`, and `hosting/public/firebase-web.js`).
    - Deploy `firestore.rules` and `firestore.indexes.json` to your Firebase database (e.g., `firebase deploy --only firestore:rules,firestore:indexes`).
    - Never commit real credentials, API keys, `.env` files, or keystores to the repository.
 2. **Debug Signing**:

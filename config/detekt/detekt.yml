@@ -6,24 +6,15 @@ config:
   warningsAsErrors: true
 
 complexity:
-  ComplexCondition:
-    active: true
   CyclomaticComplexMethod:
-    active: true
     allowedComplexity: 18
-  LargeClass:
-    active: true
   LongMethod:
-    active: true
     allowedLines: 80
   LongParameterList:
-    active: true
     allowedFunctionParameters: 8
     allowedConstructorParameters: 8
     ignoreDefaultParameters: true
-    ignoreDataClasses: true
   TooManyFunctions:
-    active: true
     allowedFunctionsPerFile: 20
     allowedFunctionsPerClass: 20
     allowedFunctionsPerInterface: 20
@@ -33,12 +24,10 @@ complexity:
 
 naming:
   FunctionNaming:
-    active: true
     ignoreAnnotated:
       - 'Composable'
       - 'Preview'
   TopLevelPropertyNaming:
-    active: true
     constantPattern: '[A-Z][A-Za-z0-9_]*'
 
 style:
@@ -62,35 +51,22 @@ style:
       - value: 'java.util.Locale.getDefault'
         reason: 'Use LocaleListCompat or Compose LocalConfiguration locale instead of Locale.getDefault().'
   MagicNumber:
-    active: true
     excludes:
       - '**/ui/theme/**'
       - '**/presentation/**'
-    ignoreNumbers:
-      - '-1'
-      - '0'
-      - '1'
-      - '2'
-    ignoreHashCodeFunction: true
-    ignorePropertyDeclaration: true
-    ignoreConstantDeclaration: true
-    ignoreCompanionObjectPropertyDeclaration: true
     ignoreEnums: true
     ignoreRanges: true
   MaxLineLength:
     active: false # Owned by ktlint (.editorconfig)
   UnusedPrivateFunction:
-    active: true
     ignoreAnnotated:
       - 'Preview'
   WildcardImport:
     active: false # Owned by ktlint (.editorconfig)
   ReturnCount:
-    active: true
     max: 4
     excludeGuardClauses: true
 
 Compose:
   CompositionLocalAllowlist:
-    active: true
     allowedCompositionLocals: LocalSeshatExtendedColors

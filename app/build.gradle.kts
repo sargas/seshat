@@ -62,15 +62,15 @@ android {
         versionName = resolvedVersionName
     }
 
-    // Do not remove or modify these signingConfigs. They are necessary for building, installing,
-    // and updating Android apps in AI Studio.
     signingConfigs {
         create("release") {
-            val keystorePath = System.getenv("KEYSTORE_PATH") ?: "$rootDir/my-upload-key.jks"
-            storeFile = file(keystorePath)
-            storePassword = System.getenv("STORE_PASSWORD")
+            val keystorePath = providers.environmentVariable("KEYSTORE_PATH").orNull
+            if (!keystorePath.isNullOrBlank()) {
+                storeFile = file(keystorePath)
+            }
+            storePassword = providers.environmentVariable("STORE_PASSWORD").orNull
             keyAlias = "upload"
-            keyPassword = System.getenv("KEY_PASSWORD")
+            keyPassword = providers.environmentVariable("KEY_PASSWORD").orNull
         }
         create("debugConfig") {
             storeFile = file("$rootDir/debug.keystore")
@@ -89,8 +89,6 @@ android {
             configure<CrashlyticsExtension> {
                 mappingFileUploadEnabled = !providers.gradleProperty("skipCrashlyticsMappingUpload").isPresent
             }
-            // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
-            // AI Studio.
             signingConfig = signingConfigs.getByName("release")
         }
         debug {
@@ -195,7 +193,6 @@ kover {
     reports {
         filters {
             excludes {
-                androidGeneratedClasses()
                 classes("*.BuildConfig", "*.R", "*.R$*")
                 annotatedBy("androidx.compose.ui.tooling.preview.Preview")
             }
@@ -279,7 +276,6 @@ dependencies {
     implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.core.splashscreen)
-    implementation(libs.androidx.datastore)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.runtime.ktx)
@@ -288,9 +284,7 @@ dependencies {
     implementation(libs.androidx.profileinstaller)
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.kotlinx.coroutines.android)
-    implementation(libs.kotlinx.coroutines.core)
     implementation(libs.kotlinx.coroutines.play.services)
-    implementation(libs.kotlinx.serialization.core)
     implementation(libs.kotlinx.serialization.json)
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.crashlytics)
