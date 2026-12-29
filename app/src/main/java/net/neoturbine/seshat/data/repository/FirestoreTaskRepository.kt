@@ -8,7 +8,6 @@ import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
-import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.snapshots
@@ -23,11 +22,9 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeout
-import net.neoturbine.seshat.data.remote.DocumentLookupResult
 import net.neoturbine.seshat.data.remote.FirestoreRolloverExecutor
 import net.neoturbine.seshat.data.remote.FirestoreRolloverRequest
 import net.neoturbine.seshat.data.remote.FirestoreUserScope
-import net.neoturbine.seshat.data.remote.MetaExistence
 import net.neoturbine.seshat.data.remote.buildFirestoreTaskUpdateMap
 import net.neoturbine.seshat.data.remote.buildJournalMetaCreateMap
 import net.neoturbine.seshat.data.remote.buildJournalMetaUpdateMap
@@ -40,10 +37,8 @@ import net.neoturbine.seshat.data.remote.fetchPaginatedServerDocuments
 import net.neoturbine.seshat.data.remote.findFirestoreException
 import net.neoturbine.seshat.data.remote.isFatalFirestoreWriteFailure
 import net.neoturbine.seshat.data.remote.logFirestoreFailure
-import net.neoturbine.seshat.data.remote.lookupFirestoreDocument
 import net.neoturbine.seshat.data.remote.nextUnknownMonth
 import net.neoturbine.seshat.data.remote.requireValidFirestoreDocumentId
-import net.neoturbine.seshat.data.remote.resolveMetaExistence
 import net.neoturbine.seshat.data.remote.toArchivedYearMonthOrNull
 import net.neoturbine.seshat.data.remote.toDomainTaskOrNull
 import net.neoturbine.seshat.data.remote.toDomainTasks
@@ -65,11 +60,57 @@ import java.time.LocalDate
 import java.time.YearMonth
 
 /**
+ * Tri-state existence result for `users/{uid}/journal_meta/state`, confined to
+ * [FirestoreTaskRepository.setLastDailyReflectionDate].
+ *
+ * Separating [CONFIRMED_ABSENT] from [UNKNOWN] prevents offline cache misses or transient
+ * exceptions from speculatively issuing `set(... createdAt)` against an existing server document
+ * (which `firestore.rules` rejects with `PERMISSION_DENIED`).
+ */
+internal enum class MetaExistence {
+    EXISTS,
+    CONFIRMED_ABSENT,
+    UNKNOWN,
+}
+
+internal sealed interface DocumentLookupResult<out T> {
+    data class Found<T>(
+        val value: T,
+    ) : DocumentLookupResult<T>
+
+    data object ConfirmedMissing : DocumentLookupResult<Nothing>
+
+    data object CacheMissUnavailable : DocumentLookupResult<Nothing>
+}
+
+internal fun resolveMetaExistence(
+    knownToExist: Boolean,
+    isOffline: Boolean,
+    lookupResult: DocumentLookupResult<*>,
+): MetaExistence {
+    if (knownToExist) return MetaExistence.EXISTS
+    return when (lookupResult) {
+        is DocumentLookupResult.Found -> {
+            MetaExistence.EXISTS
+        }
+
+        DocumentLookupResult.ConfirmedMissing -> {
+            if (isOffline) MetaExistence.UNKNOWN else MetaExistence.CONFIRMED_ABSENT
+        }
+
+        DocumentLookupResult.CacheMissUnavailable -> {
+            MetaExistence.UNKNOWN
+        }
+    }
+}
+
+/**
  * Cloud-backed [TaskRepository] adapter using user-scoped Firebase Firestore collections:
  * - `/users/{uid}/journal_meta/state`
  * - `/users/{uid}/tasks/{taskId}`
+ * - `/users/{uid}/archived_months/{YYYY-MM}`
  *
- * All reads and writes enforce authenticated ownership via [requireUserId] and mirror
+ * All reads and writes enforce authenticated ownership via [requireUserScope] and mirror
  * `firestore.rules` 1:1. Firestore's built-in persistent local cache keeps reads and
  * writes responsive offline.
  */
@@ -88,7 +129,7 @@ class FirestoreTaskRepository(
     @Volatile
     private var metaDocKnownToExist: Boolean = false
 
-    private fun requireUserId(): String {
+    private fun requireUserScope(): FirestoreUserScope {
         val currentUid = auth.currentUser?.uid
         check(!currentUid.isNullOrBlank()) {
             "User must be signed in with Google before accessing Firestore."
@@ -96,30 +137,8 @@ class FirestoreTaskRepository(
         check(scopedUserId == null || scopedUserId == currentUid) {
             "Signed-in user changed; refusing cross-user Firestore operation."
         }
-        return currentUid
+        return FirestoreUserScope(db, currentUid)
     }
-
-    private fun userScope(uid: String): FirestoreUserScope = FirestoreUserScope(db, uid)
-
-    private fun metaDocRef(uid: String): DocumentReference = userScope(uid).metaDoc
-
-    private fun tasksCollection(uid: String) = userScope(uid).tasksCollection
-
-    private fun archivedMonthsCollection(uid: String) = userScope(uid).archivedMonthsCollection
-
-    private fun tasksPath(uid: String): String = userScope(uid).tasksPath
-
-    private fun archivedMonthsPath(uid: String): String = userScope(uid).archivedMonthsPath
-
-    private fun activeMonthTasksQuery(
-        uid: String,
-        activeMonth: YearMonth,
-    ): Query = userScope(uid).activeMonthTasksQuery(activeMonth)
-
-    private fun priorOpenTasksQuery(
-        uid: String,
-        beforeMonth: YearMonth,
-    ): Query = userScope(uid).priorOpenTasksQuery(beforeMonth)
 
     private fun QuerySnapshot.toActiveMonthTasks(): List<Task> =
         toDomainTasks().filter { it.status != TaskStatus.MIGRATED }
@@ -129,24 +148,19 @@ class FirestoreTaskRepository(
             it.status == TaskStatus.OPEN && it.activeMonth.isBefore(beforeMonth)
         }
 
-    private fun <T> observeUserStream(createStream: (uid: String) -> Pair<String, Flow<T>>): Flow<T> =
+    private fun <T> observeUserStream(createStream: (scope: FirestoreUserScope) -> Pair<String, Flow<T>>): Flow<T> =
         flow {
-            val uid = requireUserId()
-            val (path, upstream) = createStream(uid)
+            val scope = requireUserScope()
+            val (path, upstream) = createStream(scope)
             emitAll(
                 upstream
                     .distinctUntilChanged()
                     .catch { error ->
-                        handleFlowError(error, path, uid)
+                        handleFlowError(error, path, scope.uid)
                         throw error
                     },
             )
         }
-
-    private fun fallbackMetaPath(): String = userScope(auth.currentUser?.uid ?: "unauthenticated").metaPath
-
-    private fun fallbackTaskPath(taskId: String): String =
-        userScope(auth.currentUser?.uid ?: "unauthenticated").taskPath(taskId)
 
     private fun parseJournalMeta(snapshot: DocumentSnapshot): JournalMeta {
         if (snapshot.exists()) {
@@ -156,21 +170,14 @@ class FirestoreTaskRepository(
     }
 
     override fun observeJournalMeta(): Flow<JournalMeta> =
-        observeUserStream { uid ->
-            val docRef = metaDocRef(uid)
-            docRef.path to docRef.snapshots().map(::parseJournalMeta)
+        observeUserStream { scope ->
+            scope.metaPath to scope.metaDoc.snapshots().map(::parseJournalMeta)
         }
 
-    override suspend fun setLastDailyReflectionDate(date: LocalDate?) =
-        runFirestoreWrite(
-            initialPath = fallbackMetaPath(),
-        ) { setPath ->
-            val uid = requireUserId()
-            val metaRef = metaDocRef(uid)
-            val docPath = metaRef.path
-            setPath(docPath)
-
-            when (val metaExistence = checkMetaExistence(metaRef)) {
+    override suspend fun setLastDailyReflectionDate(date: LocalDate?) {
+        val scope = requireUserScope()
+        runFirestoreOp(scope.metaPath, scope.uid) {
+            when (val metaExistence = checkMetaExistence(scope.metaDoc)) {
                 MetaExistence.EXISTS, MetaExistence.UNKNOWN -> {
                     val updateMap =
                         buildJournalMetaUpdateMap(
@@ -179,20 +186,19 @@ class FirestoreTaskRepository(
                         )
                     try {
                         commitWrite(
-                            task = metaRef.update(updateMap),
-                            path = docPath,
-                            uid = uid,
+                            task = scope.metaDoc.update(updateMap),
+                            path = scope.metaPath,
+                            uid = scope.uid,
                             ignoreNotFound = metaExistence == MetaExistence.UNKNOWN,
                         )
                     } catch (e: FirebaseFirestoreException) {
                         if (e.code != FirebaseFirestoreException.Code.NOT_FOUND) throw e
-                        if (metaExistence == MetaExistence.EXISTS && auth.currentUser?.uid == uid) {
-                            logFirestoreFailure(docPath, e, diagnosticReporter)
+                        if (metaExistence == MetaExistence.EXISTS && auth.currentUser?.uid == scope.uid) {
+                            logFirestoreFailure(scope.metaPath, e, diagnosticReporter)
                         }
-                        if (date != null) {
+                        if (date != null && auth.currentUser?.uid == scope.uid) {
                             createJournalMeta(
-                                metaRef = metaRef,
-                                uid = uid,
+                                scope = scope,
                                 activeYearMonth = clockProvider.currentYearMonth(),
                                 lastDailyReflectionDate = date,
                             )
@@ -203,8 +209,7 @@ class FirestoreTaskRepository(
                 MetaExistence.CONFIRMED_ABSENT -> {
                     if (date != null) {
                         createJournalMeta(
-                            metaRef = metaRef,
-                            uid = uid,
+                            scope = scope,
                             activeYearMonth = clockProvider.currentYearMonth(),
                             lastDailyReflectionDate = date,
                         )
@@ -212,28 +217,32 @@ class FirestoreTaskRepository(
                 }
             }
         }
+    }
 
     override fun observeActiveMonthTasks(activeMonth: YearMonth): Flow<List<Task>> =
-        observeUserStream { uid ->
-            tasksPath(uid) to
-                activeMonthTasksQuery(uid, activeMonth)
+        observeUserStream { scope ->
+            scope.tasksPath to
+                scope
+                    .activeMonthTasksQuery(activeMonth)
                     .snapshots()
                     .map { it.toActiveMonthTasks() }
         }
 
     override fun observeOpenTasksBeforeMonth(beforeMonth: YearMonth): Flow<List<Task>> =
-        observeUserStream { uid ->
-            tasksPath(uid) to
-                priorOpenTasksQuery(uid, beforeMonth)
+        observeUserStream { scope ->
+            scope.tasksPath to
+                scope
+                    .priorOpenTasksQuery(beforeMonth)
                     .snapshots()
                     .map { it.toPriorOpenTasks(beforeMonth) }
         }
 
     override suspend fun getOpenTasksBeforeMonth(beforeMonth: YearMonth): List<Task> {
-        val uid = requireUserId()
-        return runFirestoreRead(tasksPath(uid)) {
+        val scope = requireUserScope()
+        return runFirestoreOp(scope.tasksPath, scope.uid) {
             val source = if (connectivityRepository.isCurrentlyOffline()) Source.CACHE else Source.SERVER
-            priorOpenTasksQuery(uid, beforeMonth)
+            scope
+                .priorOpenTasksQuery(beforeMonth)
                 .get(source)
                 .await()
                 .toPriorOpenTasks(beforeMonth)
@@ -241,25 +250,26 @@ class FirestoreTaskRepository(
     }
 
     override suspend fun fetchServerReflectionSnapshot(): ReflectionSnapshot {
-        val uid = requireUserId()
-        val metaRef = metaDocRef(uid)
+        val scope = requireUserScope()
         val meta =
-            runFirestoreRead(metaRef.path) {
-                parseJournalMeta(metaRef.get(Source.SERVER).await())
+            runFirestoreOp(scope.metaPath, scope.uid) {
+                parseJournalMeta(scope.metaDoc.get(Source.SERVER).await())
             }
         val (activeTasks, priorOpenTasks) =
-            runFirestoreRead(tasksPath(uid)) {
+            runFirestoreOp(scope.tasksPath, scope.uid) {
                 coroutineScope {
                     val activeDeferred =
                         async {
-                            activeMonthTasksQuery(uid, meta.activeYearMonth)
+                            scope
+                                .activeMonthTasksQuery(meta.activeYearMonth)
                                 .get(Source.SERVER)
                                 .await()
                                 .toActiveMonthTasks()
                         }
                     val priorOpenDeferred =
                         async {
-                            priorOpenTasksQuery(uid, meta.activeYearMonth)
+                            scope
+                                .priorOpenTasksQuery(meta.activeYearMonth)
                                 .get(Source.SERVER)
                                 .await()
                                 .toPriorOpenTasks(meta.activeYearMonth)
@@ -276,63 +286,50 @@ class FirestoreTaskRepository(
 
     override suspend fun getTaskById(id: String): Task? {
         requireValidFirestoreDocumentId(id)
-        val uid = requireUserId()
-        val docRef = tasksCollection(uid).document(id)
-        return runFirestoreRead(docRef.path) {
-            val snapshot = getDocumentSnapshotOrNull(docRef)
-            snapshot?.toDomainTaskOrNull()
+        val scope = requireUserScope()
+        return runFirestoreOp(scope.taskPath(id), scope.uid) {
+            getDocumentSnapshotOrNull(scope.taskDoc(id))?.toDomainTaskOrNull()
         }
     }
 
-    override suspend fun createTask(task: Task) =
-        runFirestoreWrite(
-            initialPath = fallbackTaskPath(task.id),
-        ) { setPath ->
-            val uid = requireUserId()
-            val docRef = tasksCollection(uid).document(task.id)
-            setPath(docRef.path)
-            createTaskDocument(docRef = docRef, task = task, uid = uid)
+    override suspend fun createTask(task: Task) {
+        val scope = requireUserScope()
+        runFirestoreOp(scope.taskPath(task.id), scope.uid) {
+            createTaskDocument(scope = scope, task = task)
         }
+    }
 
     override suspend fun updateTask(
         existing: Task,
         updated: Task,
-    ) = runFirestoreWrite(
-        initialPath = fallbackTaskPath(updated.id),
-    ) { setPath ->
-        val uid = requireUserId()
-        val docRef = tasksCollection(uid).document(updated.id)
-        val docPath = docRef.path
-        setPath(docPath)
-
-        buildFirestoreTaskUpdateMap(existing, updated)?.let { updatePayload ->
-            commitWrite(docRef.update(updatePayload), docPath, uid)
+    ) {
+        val scope = requireUserScope()
+        val updatePayload = buildFirestoreTaskUpdateMap(existing, updated) ?: return
+        val docPath = scope.taskPath(updated.id)
+        runFirestoreOp(docPath, scope.uid) {
+            commitWrite(scope.taskDoc(updated.id).update(updatePayload), docPath, scope.uid)
         }
     }
 
-    override suspend fun upsertTask(task: Task) =
-        runFirestoreWrite(
-            initialPath = fallbackTaskPath(task.id),
-        ) { setPath ->
-            val uid = requireUserId()
-            val docRef = tasksCollection(uid).document(task.id)
-            val docPath = docRef.path
-            setPath(docPath)
-
+    override suspend fun upsertTask(task: Task) {
+        val scope = requireUserScope()
+        val docPath = scope.taskPath(task.id)
+        runFirestoreOp(docPath, scope.uid) {
+            val docRef = scope.taskDoc(task.id)
             when (val lookup = lookupDocumentSnapshot(docRef)) {
                 is DocumentLookupResult.Found -> {
                     val existingTask = lookup.value.toDomainTaskOrNull()
                     if (existingTask == null) {
-                        createTaskDocument(docRef = docRef, task = task, uid = uid)
+                        createTaskDocument(scope = scope, task = task)
                     } else {
                         buildFirestoreTaskUpdateMap(existingTask, task)?.let { updatePayload ->
-                            commitWrite(docRef.update(updatePayload), docPath, uid)
+                            commitWrite(docRef.update(updatePayload), docPath, scope.uid)
                         }
                     }
                 }
 
                 DocumentLookupResult.ConfirmedMissing -> {
-                    createTaskDocument(docRef = docRef, task = task, uid = uid)
+                    createTaskDocument(scope = scope, task = task)
                 }
 
                 DocumentLookupResult.CacheMissUnavailable -> {
@@ -342,17 +339,16 @@ class FirestoreTaskRepository(
                 }
             }
         }
+    }
 
-    override suspend fun deleteTask(id: String) =
-        runFirestoreWrite(
-            initialPath = fallbackTaskPath(id),
-        ) { setPath ->
-            requireValidFirestoreDocumentId(id)
-            val uid = requireUserId()
-            val docRef = tasksCollection(uid).document(id)
-            setPath(docRef.path)
-            commitWrite(docRef.delete(), docRef.path, uid)
+    override suspend fun deleteTask(id: String) {
+        requireValidFirestoreDocumentId(id)
+        val scope = requireUserScope()
+        val docPath = scope.taskPath(id)
+        runFirestoreOp(docPath, scope.uid) {
+            commitWrite(scope.taskDoc(id).delete(), docPath, scope.uid)
         }
+    }
 
     override suspend fun applyRollover(
         targetMonth: YearMonth,
@@ -365,24 +361,18 @@ class FirestoreTaskRepository(
         if (connectivityRepository.isCurrentlyOffline()) {
             return RolloverCommitResult.Offline
         }
-        var result: RolloverCommitResult = RolloverCommitResult.Committed
-        runFirestoreWrite(
-            initialPath = fallbackMetaPath(),
-        ) { setPath ->
-            val scope = userScope(requireUserId())
-            setPath(scope.metaPath)
-
-            val request =
-                FirestoreRolloverRequest(
-                    targetMonth = targetMonth,
-                    updatedClosingTasks = updatedClosingTasks,
-                    insertedTargetTasks = insertedTargetTasks,
-                    dailyReflectionDate = dailyReflectionDate,
-                    advanceActiveMonth = advanceActiveMonth,
-                    archivedMonths = archivedMonths,
-                )
-
-            result =
+        val scope = requireUserScope()
+        val request =
+            FirestoreRolloverRequest(
+                targetMonth = targetMonth,
+                updatedClosingTasks = updatedClosingTasks,
+                insertedTargetTasks = insertedTargetTasks,
+                dailyReflectionDate = dailyReflectionDate,
+                advanceActiveMonth = advanceActiveMonth,
+                archivedMonths = archivedMonths,
+            )
+        val result =
+            runFirestoreOp(scope.metaPath, scope.uid) {
                 runCatching {
                     FirestoreRolloverExecutor.execute(
                         scope = scope,
@@ -397,7 +387,7 @@ class FirestoreTaskRepository(
                     }
                     throw error
                 }
-        }
+            }
         if (result == RolloverCommitResult.Committed && advanceActiveMonth) {
             metaDocKnownToExist = true
         }
@@ -410,11 +400,11 @@ class FirestoreTaskRepository(
         knownNonEmptyMonths: Set<YearMonth>,
     ): Set<YearMonth> {
         val firstUnknown = nextUnknownMonth(startInclusive, endExclusive, knownNonEmptyMonths) ?: return emptySet()
-        val uid = requireUserId()
-        return runFirestoreRead(tasksPath(uid)) {
+        val scope = requireUserScope()
+        return runFirestoreOp(scope.tasksPath, scope.uid) {
             val source = if (connectivityRepository.isCurrentlyOffline()) Source.CACHE else Source.SERVER
             fetchNonEmptyMonthsInRange(
-                tasksCol = tasksCollection(uid),
+                tasksCol = scope.tasksCollection,
                 startInclusive = firstUnknown,
                 endExclusive = endExclusive,
                 knownNonEmptyMonths = knownNonEmptyMonths,
@@ -428,11 +418,11 @@ class FirestoreTaskRepository(
         pageSize: Int,
     ): ArchivedMonthsPage {
         require(pageSize > 0) { "pageSize must be positive, was $pageSize" }
-        val uid = requireUserId()
-        return runFirestoreRead(archivedMonthsPath(uid)) {
+        val scope = requireUserScope()
+        return runFirestoreOp(scope.archivedMonthsPath, scope.uid) {
             val source = if (connectivityRepository.isCurrentlyOffline()) Source.CACHE else Source.SERVER
             fetchArchivedMonthsPage(
-                archivedMonthsCol = archivedMonthsCollection(uid),
+                archivedMonthsCol = scope.archivedMonthsCollection,
                 beforeMonth = beforeMonth,
                 pageSize = pageSize,
                 source = source,
@@ -441,8 +431,7 @@ class FirestoreTaskRepository(
     }
 
     override fun observeAllTasksForMonth(yearMonth: YearMonth): Flow<List<Task>> =
-        observeUserStream { uid ->
-            val scope = userScope(uid)
+        observeUserStream { scope ->
             scope.tasksPath to
                 scope
                     .monthTasksQuery(yearMonth)
@@ -454,26 +443,25 @@ class FirestoreTaskRepository(
         check(!connectivityRepository.isCurrentlyOffline()) {
             "Journal export requires an active internet connection."
         }
-        val uid = requireUserId()
-        val metaRef = metaDocRef(uid)
+        val scope = requireUserScope()
         val journalMeta =
-            runFirestoreRead(metaRef.path) {
+            runFirestoreOp(scope.metaPath, scope.uid) {
                 withTimeout(exportStepTimeoutMillis) {
-                    metaRef.get(Source.SERVER).await()
+                    scope.metaDoc.get(Source.SERVER).await()
                 }.toJournalMetaOrNull()
             }
         val archivedMonths =
-            runFirestoreRead(archivedMonthsPath(uid)) {
+            runFirestoreOp(scope.archivedMonthsPath, scope.uid) {
                 fetchPaginatedServerDocuments(
-                    collectionRef = archivedMonthsCollection(uid),
+                    collectionRef = scope.archivedMonthsCollection,
                     pageSize = exportPageSize,
                     stepTimeoutMillis = exportStepTimeoutMillis,
                 ) { page -> page.documents.mapNotNull { it.toArchivedYearMonthOrNull() } }
             }
         val tasks =
-            runFirestoreRead(tasksPath(uid)) {
+            runFirestoreOp(scope.tasksPath, scope.uid) {
                 fetchPaginatedServerDocuments(
-                    collectionRef = tasksCollection(uid),
+                    collectionRef = scope.tasksCollection,
                     pageSize = exportPageSize,
                     stepTimeoutMillis = exportStepTimeoutMillis,
                 ) { page -> page.toDomainTasks() }
@@ -485,69 +473,50 @@ class FirestoreTaskRepository(
         )
     }
 
-    override suspend fun deleteAllUserData() =
-        runFirestoreWrite(
-            initialPath = fallbackMetaPath(),
-        ) { setPath ->
-            check(!connectivityRepository.isCurrentlyOffline()) {
-                "Account deletion requires an active internet connection."
-            }
-            val uid = requireUserId()
-            val metaRef = metaDocRef(uid)
-            setPath(metaRef.path)
+    override suspend fun deleteAllUserData() {
+        check(!connectivityRepository.isCurrentlyOffline()) {
+            "Account deletion requires an active internet connection."
+        }
+        val scope = requireUserScope()
+        runFirestoreOp(scope.metaPath, scope.uid) {
             withTimeout(deleteUserDataStepTimeoutMillis) {
-                metaRef.delete().await()
+                scope.metaDoc.delete().await()
             }
             metaDocKnownToExist = false
-
-            setPath(archivedMonthsPath(uid))
+        }
+        runFirestoreOp(scope.archivedMonthsPath, scope.uid) {
             deleteCollectionInServerBatches(
                 db = db,
-                collectionRef = archivedMonthsCollection(uid),
-                batchSize = DELETE_USER_DATA_BATCH_SIZE,
-                stepTimeoutMillis = deleteUserDataStepTimeoutMillis,
-            )
-            setPath(tasksPath(uid))
-            deleteCollectionInServerBatches(
-                db = db,
-                collectionRef = tasksCollection(uid),
+                collectionRef = scope.archivedMonthsCollection,
                 batchSize = DELETE_USER_DATA_BATCH_SIZE,
                 stepTimeoutMillis = deleteUserDataStepTimeoutMillis,
             )
         }
+        runFirestoreOp(scope.tasksPath, scope.uid) {
+            deleteCollectionInServerBatches(
+                db = db,
+                collectionRef = scope.tasksCollection,
+                batchSize = DELETE_USER_DATA_BATCH_SIZE,
+                stepTimeoutMillis = deleteUserDataStepTimeoutMillis,
+            )
+        }
+    }
 
-    private suspend fun <T> runFirestoreRead(
+    private suspend fun <T> runFirestoreOp(
         path: String,
+        uid: String,
         block: suspend () -> T,
     ): T =
-        try {
-            block()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: FirebaseException) {
-            logFirestoreFailure(path, e, diagnosticReporter)
-            throw e
-        } catch (e: IllegalStateException) {
-            logFirestoreFailure(path, e, diagnosticReporter)
-            throw e
-        }
-
-    private suspend fun runFirestoreWrite(
-        initialPath: String,
-        block: suspend (updatePath: (String) -> Unit) -> Unit,
-    ) {
-        var docPath = initialPath
         runCatching {
-            block { docPath = it }
+            block()
         }.getOrElse { error ->
-            val isPlainCancellation =
-                error is CancellationException && findFirestoreException(error) == null
-            if (error is Exception && !isPlainCancellation) {
-                logFirestoreFailure(docPath, error, diagnosticReporter)
+            val firestoreError = findFirestoreException(error)
+            val isPlainCancellation = error is CancellationException && firestoreError == null
+            if (error is Exception && !isPlainCancellation && auth.currentUser?.uid == uid) {
+                logFirestoreFailure(path, error, diagnosticReporter)
             }
             throw error
         }
-    }
 
     private suspend fun checkMetaExistence(metaRef: DocumentReference): MetaExistence {
         if (metaDocKnownToExist) return MetaExistence.EXISTS
@@ -573,55 +542,92 @@ class FirestoreTaskRepository(
     }
 
     private suspend fun createTaskDocument(
-        docRef: DocumentReference,
+        scope: FirestoreUserScope,
         task: Task,
-        uid: String,
     ) {
-        commitWrite(docRef.set(task.toFirestoreCreateMap()), docRef.path, uid)
-        ensureMetaInitializedIfConfirmedAbsent(uid, task.activeMonth)
+        commitWrite(
+            task = scope.taskDoc(task.id).set(task.toFirestoreCreateMap()),
+            path = scope.taskPath(task.id),
+            uid = scope.uid,
+        )
+        ensureMetaInitializedIfConfirmedAbsent(scope = scope, fallbackActiveMonth = task.activeMonth)
     }
 
     private suspend fun createJournalMeta(
-        metaRef: DocumentReference,
-        uid: String,
+        scope: FirestoreUserScope,
         activeYearMonth: YearMonth,
         lastDailyReflectionDate: LocalDate? = null,
     ) {
         commitWrite(
-            metaRef.set(
-                buildJournalMetaCreateMap(
-                    activeYearMonth = activeYearMonth,
-                    lastDailyReflectionDate = lastDailyReflectionDate,
+            task =
+                scope.metaDoc.set(
+                    buildJournalMetaCreateMap(
+                        activeYearMonth = activeYearMonth,
+                        lastDailyReflectionDate = lastDailyReflectionDate,
+                    ),
                 ),
-            ),
-            metaRef.path,
-            uid,
+            path = scope.metaPath,
+            uid = scope.uid,
         )
         metaDocKnownToExist = true
     }
 
     private suspend fun ensureMetaInitializedIfConfirmedAbsent(
-        uid: String,
+        scope: FirestoreUserScope,
         fallbackActiveMonth: YearMonth,
     ) {
         if (metaDocKnownToExist || connectivityRepository.isCurrentlyOffline()) return
-        val metaRef = metaDocRef(uid)
-        if (checkMetaExistence(metaRef) != MetaExistence.CONFIRMED_ABSENT) return
+        val exists =
+            try {
+                scope.metaDoc
+                    .get(Source.DEFAULT)
+                    .await()
+                    .exists()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: FirebaseException) {
+                return
+            }
+        if (exists) {
+            metaDocKnownToExist = true
+            return
+        }
         try {
             createJournalMeta(
-                metaRef = metaRef,
-                uid = uid,
+                scope = scope,
                 activeYearMonth = fallbackActiveMonth,
             )
         } catch (e: CancellationException) {
             throw e
         } catch (e: FirebaseException) {
-            logFirestoreFailure(metaRef.path, e, diagnosticReporter)
+            if (auth.currentUser?.uid == scope.uid) {
+                logFirestoreFailure(scope.metaPath, e, diagnosticReporter)
+            }
         }
     }
 
-    private suspend fun lookupDocumentSnapshot(docRef: DocumentReference): DocumentLookupResult<DocumentSnapshot> =
-        lookupFirestoreDocument(docRef, isOffline = connectivityRepository.isCurrentlyOffline())
+    private suspend fun lookupDocumentSnapshot(docRef: DocumentReference): DocumentLookupResult<DocumentSnapshot> {
+        val snapshot =
+            if (connectivityRepository.isCurrentlyOffline()) {
+                try {
+                    docRef.get(Source.CACHE).await()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: FirebaseFirestoreException) {
+                    if (e.code == FirebaseFirestoreException.Code.UNAVAILABLE) {
+                        return DocumentLookupResult.CacheMissUnavailable
+                    }
+                    throw e
+                }
+            } else {
+                docRef.get(Source.DEFAULT).await()
+            }
+        return if (snapshot.exists()) {
+            DocumentLookupResult.Found(snapshot)
+        } else {
+            DocumentLookupResult.ConfirmedMissing
+        }
+    }
 
     private suspend fun getDocumentSnapshotOrNull(docRef: DocumentReference): DocumentSnapshot? =
         when (val lookup = lookupDocumentSnapshot(docRef)) {
@@ -653,9 +659,8 @@ class FirestoreTaskRepository(
         if (firestoreError == null && error is CancellationException) {
             throw error
         }
-        val exceptionToLog = firestoreError ?: error
         if (auth.currentUser?.uid == uid) {
-            logFirestoreFailure(path, exceptionToLog, diagnosticReporter)
+            logFirestoreFailure(path, error, diagnosticReporter)
         }
     }
 
