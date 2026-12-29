@@ -21,6 +21,7 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import net.neoturbine.seshat.MainActivity
 import net.neoturbine.seshat.R
+import net.neoturbine.seshat.app.SignInOutcome
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.model.ThemePreference
@@ -249,7 +250,8 @@ class SeshatScreenshotFlowRobolectricTest {
         )
 
         // Show retryable inline error banner when sign-in fails or is unreachable
-        harness.authErrorMessage.value = "Couldn't reach Google Sign-In. Check your connection and try again."
+        harness.nextSignInOutcome = SignInOutcome.FAILED
+        composeTestRule.onNodeWithTag("auth_google_sign_in_button").performScrollTo().performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("auth_error_banner").performScrollTo().assertIsDisplayed()
         snap(

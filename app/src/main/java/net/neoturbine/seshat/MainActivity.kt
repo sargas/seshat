@@ -255,7 +255,7 @@ internal fun SeshatAuthenticatedRoot(
 }
 
 @Composable
-private fun SeshatUnauthenticatedRoot(
+internal fun SeshatUnauthenticatedRoot(
     activity: Activity,
     container: SeshatContainer,
     consentState: DiagnosticsConsentState,

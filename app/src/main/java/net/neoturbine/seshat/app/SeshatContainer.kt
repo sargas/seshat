@@ -1,6 +1,7 @@
 package net.neoturbine.seshat.app
 
 import android.content.Context
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
@@ -286,16 +287,34 @@ class SeshatContainer internal constructor(
         val viewModelFactory: ViewModelProvider.Factory by lazy {
             viewModelFactory {
                 initializer {
-                    JournalViewModel(
-                        taskRepository = taskRepository,
-                        buildMonthFeedUseCase = buildMonthFeedUseCase,
-                        evaluateReflectionStatusUseCase = evaluateReflectionStatusUseCase,
-                        clockProvider = clockProvider,
-                        connectivityRepository = connectivityRepository,
-                        userDraftsRepository = userDraftsRepository,
-                        savedStateHandle = createSavedStateHandle(),
-                        reflectionStatusObserver = reflectionWidgetCoordinator.observerForUser(userId),
-                    )
+                    val taskIdGenerator = overrides.taskIdGenerator
+                    val savedStateHandle =
+                        overrides.journalSavedStateHandleProvider?.invoke() ?: createSavedStateHandle()
+                    val reflectionStatusObserver = reflectionWidgetCoordinator.observerForUser(userId)
+                    if (taskIdGenerator != null) {
+                        JournalViewModel(
+                            taskRepository = taskRepository,
+                            buildMonthFeedUseCase = buildMonthFeedUseCase,
+                            evaluateReflectionStatusUseCase = evaluateReflectionStatusUseCase,
+                            clockProvider = clockProvider,
+                            connectivityRepository = connectivityRepository,
+                            userDraftsRepository = userDraftsRepository,
+                            savedStateHandle = savedStateHandle,
+                            reflectionStatusObserver = reflectionStatusObserver,
+                            idGenerator = taskIdGenerator,
+                        )
+                    } else {
+                        JournalViewModel(
+                            taskRepository = taskRepository,
+                            buildMonthFeedUseCase = buildMonthFeedUseCase,
+                            evaluateReflectionStatusUseCase = evaluateReflectionStatusUseCase,
+                            clockProvider = clockProvider,
+                            connectivityRepository = connectivityRepository,
+                            userDraftsRepository = userDraftsRepository,
+                            savedStateHandle = savedStateHandle,
+                            reflectionStatusObserver = reflectionStatusObserver,
+                        )
+                    }
                 }
                 initializer {
                     MonthlyReflectionViewModel(
@@ -312,6 +331,7 @@ class SeshatContainer internal constructor(
                         taskRepository = taskRepository,
                         buildArchiveUseCase = buildArchiveUseCase,
                         clockProvider = clockProvider,
+                        pageSize = overrides.archivePageSize,
                     )
                 }
                 initializer {
@@ -355,4 +375,7 @@ internal data class SeshatContainerOverrides(
     val firestoreManager: FirestoreInstanceManager? = null,
     val widgetSurface: ReflectionWidgetSurface? = null,
     val widgetWorkScheduler: ReflectionWidgetWorkScheduler? = null,
+    val archivePageSize: Int = ArchiveViewModel.DEFAULT_PAGE_SIZE,
+    val taskIdGenerator: (() -> String)? = null,
+    val journalSavedStateHandleProvider: (() -> SavedStateHandle)? = null,
 )

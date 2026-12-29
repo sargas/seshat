@@ -1,6 +1,7 @@
 package net.neoturbine.seshat.ui.theme
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.Typeface
 import android.util.TypedValue
 import android.view.ContextThemeWrapper
@@ -10,6 +11,7 @@ import androidx.compose.ui.text.font.createFontFamilyResolver
 import androidx.test.core.app.ApplicationProvider
 import net.neoturbine.seshat.R
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -62,6 +64,19 @@ class ThemeResourcesRobolectricTest {
                 distinctTypefaces.size,
             )
         }
+    }
+
+    @Test
+    fun `manifest defaults firebase_crashlytics_collection_enabled metadata to false`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val appInfo =
+            context.packageManager.getApplicationInfo(
+                context.packageName,
+                PackageManager.ApplicationInfoFlags.of(PackageManager.GET_META_DATA.toLong()),
+            )
+        val metaData = requireNotNull(appInfo.metaData)
+        assertTrue(metaData.containsKey("firebase_crashlytics_collection_enabled"))
+        assertFalse(metaData.getBoolean("firebase_crashlytics_collection_enabled", true))
     }
 
     private fun assertThemeBackgrounds(expectedArgb: Int) {

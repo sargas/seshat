@@ -2,6 +2,7 @@ package net.neoturbine.seshat.testutil
 
 import android.app.Activity
 import android.content.Context
+import androidx.lifecycle.SavedStateHandle
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import net.neoturbine.seshat.app.AccountDeletionOutcome
@@ -18,6 +19,7 @@ import net.neoturbine.seshat.domain.port.JournalPreferencesRepository
 import net.neoturbine.seshat.domain.port.OpenSourceLicensesRepository
 import net.neoturbine.seshat.domain.port.TaskRepository
 import net.neoturbine.seshat.domain.port.UserDraftsRepository
+import net.neoturbine.seshat.presentation.archive.ArchiveViewModel
 import net.neoturbine.seshat.widget.ReflectionWidgetState
 import net.neoturbine.seshat.widget.ReflectionWidgetSurface
 import net.neoturbine.seshat.widget.ReflectionWidgetWorkScheduler
@@ -86,6 +88,9 @@ internal fun createTestSeshatContainer(
     onClearFirestorePersistence: suspend () -> Unit = {},
     widgetSurface: ReflectionWidgetSurface? = NoOpReflectionWidgetSurface,
     widgetWorkScheduler: ReflectionWidgetWorkScheduler? = NoOpReflectionWidgetWorkScheduler,
+    archivePageSize: Int = ArchiveViewModel.DEFAULT_PAGE_SIZE,
+    taskIdGenerator: (() -> String)? = null,
+    journalSavedStateHandleProvider: (() -> SavedStateHandle)? = null,
 ): SeshatContainer =
     SeshatContainer(
         context = context,
@@ -107,5 +112,8 @@ internal fun createTestSeshatContainer(
                     },
                 widgetSurface = widgetSurface,
                 widgetWorkScheduler = widgetWorkScheduler,
+                archivePageSize = archivePageSize,
+                taskIdGenerator = taskIdGenerator,
+                journalSavedStateHandleProvider = journalSavedStateHandleProvider,
             ),
     )

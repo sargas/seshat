@@ -1,50 +1,33 @@
 package net.neoturbine.seshat.testutil
 
+import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.launch
-import net.neoturbine.seshat.data.export.JsonJournalExportSerializer
+import net.neoturbine.seshat.SeshatAuthenticatedRoot
+import net.neoturbine.seshat.app.SeshatContainer
+import net.neoturbine.seshat.app.SignInOutcome
 import net.neoturbine.seshat.domain.model.DiagnosticsConsentState
 import net.neoturbine.seshat.domain.model.DisplayPreferences
-import net.neoturbine.seshat.domain.model.RolloverDraft
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.ThemePreference
 import net.neoturbine.seshat.domain.model.UserAccount
-import net.neoturbine.seshat.domain.usecase.BuildArchiveUseCase
-import net.neoturbine.seshat.domain.usecase.BuildJournalExportUseCase
-import net.neoturbine.seshat.domain.usecase.BuildMonthFeedUseCase
-import net.neoturbine.seshat.domain.usecase.BuildRolloverQueueUseCase
-import net.neoturbine.seshat.domain.usecase.ExecuteMonthlyReflectionUseCase
-import net.neoturbine.seshat.presentation.SeshatApp
-import net.neoturbine.seshat.presentation.archive.ArchiveMonthViewModel
 import net.neoturbine.seshat.presentation.archive.ArchiveViewModel
 import net.neoturbine.seshat.presentation.journal.JournalIntent
 import net.neoturbine.seshat.presentation.journal.JournalViewModel
-import net.neoturbine.seshat.presentation.licenses.OpenSourceLicensesViewModel
-import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionViewModel
-import net.neoturbine.seshat.presentation.screens.AuthScreen
-import net.neoturbine.seshat.presentation.screens.OnboardingCrashDiagnosticsScreen
-import net.neoturbine.seshat.presentation.screens.OnboardingWelcomeScreen
-import net.neoturbine.seshat.presentation.settings.AccountManagementActions
-import net.neoturbine.seshat.presentation.settings.SettingsViewModel
 import net.neoturbine.seshat.ui.theme.SeshatTheme
 import java.time.LocalDate
 import java.time.YearMonth
 import java.time.ZoneOffset
 
 /**
- * Full-app in-memory harness wired with real Seshat UseCases, ViewModels, and a [FakeClockProvider]
- * for Robolectric UI, resilience, accessibility, and multi-month screenshot tests.
+ * Full-app in-memory harness wired to the production [SeshatContainer] and root composables
+ * with a [FakeClockProvider] for Robolectric UI, resilience, accessibility, and multi-month
+ * screenshot tests.
  */
 class SeshatUiTestHarness(
     today: LocalDate = LocalDate.of(2026, 11, 27),
@@ -94,27 +77,54 @@ class SeshatUiTestHarness(
     val displayPrefs: MutableStateFlow<DisplayPreferences> get() = preferencesRepository.displayPreferences
     val isOffline: MutableStateFlow<Boolean> get() = connectivityRepository.isOffline
     val signedInAccount: MutableStateFlow<UserAccount?> get() = authSessionRepository.accountFlow
-    val authErrorMessage = MutableStateFlow<String?>(null)
+    var nextSignInOutcome: SignInOutcome? = null
+
+    val authController =
+        FakeGoogleCredentialAuthController(
+            onSignInInteractively = {
+                val forcedOutcome = nextSignInOutcome
+                if (forcedOutcome != null) {
+                    nextSignInOutcome = null
+                    forcedOutcome
+                } else {
+                    signedInAccount.value = defaultAccount
+                    SignInOutcome.SUCCESS
+                }
+            },
+            onSignOut = { signedInAccount.value = null },
+        )
 
     private var nextTaskNumber = 1
-    private var nextCarryoverNumber = 1
+    private var journalSavedStateHandle: SavedStateHandle = initialSavedStateHandle
 
-    var journalSavedStateHandle: SavedStateHandle = initialSavedStateHandle
-        private set
-
-    var journalViewModel: JournalViewModel = createJournalViewModel(journalSavedStateHandle)
-        private set
-
-    fun createJournalViewModel(savedStateHandle: SavedStateHandle): JournalViewModel =
-        JournalViewModel(
-            taskRepository = taskRepository,
-            buildMonthFeedUseCase = BuildMonthFeedUseCase(),
+    val container: SeshatContainer =
+        createTestSeshatContainer(
+            context = ApplicationProvider.getApplicationContext(),
             clockProvider = clock,
+            authController = authController,
+            preferencesRepository = preferencesRepository,
+            diagnosticsConsentRepository = diagnosticsConsentRepository,
+            authSessionRepository = authSessionRepository,
             connectivityRepository = connectivityRepository,
-            userDraftsRepository = userDraftsRepository,
-            idGenerator = { "task-${nextTaskNumber++}" },
-            savedStateHandle = savedStateHandle,
+            openSourceLicensesRepository = openSourceLicensesRepository,
+            taskRepositoryFactory = { taskRepository },
+            userDraftsRepositoryFactory = { userDraftsRepository },
+            archivePageSize = archivePageSize,
+            taskIdGenerator = { "task-${nextTaskNumber++}" },
+            journalSavedStateHandleProvider = { journalSavedStateHandle },
         )
+
+    val viewModelFactory: ViewModelProvider.Factory
+        get() = container.activeSession(defaultAccount.uid).scope.viewModelFactory
+
+    val journalViewModel: JournalViewModel
+        get() {
+            val session = container.activeSession(defaultAccount.uid)
+            return ViewModelProvider(session, session.scope.viewModelFactory)[
+                session.userId,
+                JournalViewModel::class.java,
+            ]
+        }
 
     fun simulateProcessDeathForJournalViewModel() {
         val savedEditingId = journalSavedStateHandle.get<String>(JournalViewModel.KEY_EDITING_TASK_ID)
@@ -126,68 +136,8 @@ class SeshatUiTestHarness(
                     }
                 },
             )
-        journalViewModel = createJournalViewModel(journalSavedStateHandle)
+        container.clearActiveSession()
     }
-
-    val viewModelFactory: ViewModelProvider.Factory =
-        viewModelFactory {
-            initializer { journalViewModel }
-            initializer {
-                val queueUseCase = BuildRolloverQueueUseCase()
-                val executeUseCase =
-                    ExecuteMonthlyReflectionUseCase(
-                        taskRepository = taskRepository,
-                        buildRolloverQueueUseCase = queueUseCase,
-                        clockProvider = clock,
-                        connectivityRepository = connectivityRepository,
-                        idGenerator = { _, _ -> "carried-${nextCarryoverNumber++}" },
-                    )
-                MonthlyReflectionViewModel(
-                    taskRepository = taskRepository,
-                    buildRolloverQueueUseCase = queueUseCase,
-                    executeMonthlyReflectionUseCase = executeUseCase,
-                    clockProvider = clock,
-                    connectivityRepository = connectivityRepository,
-                    userDraftsRepository = userDraftsRepository,
-                )
-            }
-            initializer {
-                ArchiveViewModel(
-                    taskRepository = taskRepository,
-                    buildArchiveUseCase = BuildArchiveUseCase(),
-                    clockProvider = clock,
-                    pageSize = archivePageSize,
-                )
-            }
-            initializer {
-                ArchiveMonthViewModel(
-                    yearMonth = requireNotNull(this[ArchiveMonthViewModel.YEAR_MONTH_KEY]),
-                    taskRepository = taskRepository,
-                    buildArchiveUseCase = BuildArchiveUseCase(),
-                )
-            }
-            initializer {
-                SettingsViewModel(
-                    preferencesRepository = preferencesRepository,
-                    authSessionRepository = authSessionRepository,
-                    connectivityRepository = connectivityRepository,
-                    buildJournalExportUseCase =
-                        BuildJournalExportUseCase(
-                            taskRepository = taskRepository,
-                            authSessionRepository = authSessionRepository,
-                            connectivityRepository = connectivityRepository,
-                            clockProvider = clock,
-                            serializer = JsonJournalExportSerializer(),
-                        ),
-                    diagnosticsConsentRepository = diagnosticsConsentRepository,
-                )
-            }
-            initializer {
-                OpenSourceLicensesViewModel(
-                    licensesRepository = openSourceLicensesRepository,
-                )
-            }
-        }
 
     /**
      * Jumps the simulated clock forward and dispatches [JournalIntent.RefreshClock],
@@ -213,11 +163,9 @@ class SeshatUiTestHarness(
 
     @Composable
     fun AppContent(defaultDarkTheme: Boolean = false) {
+        val activity = checkNotNull(LocalActivity.current) { "SeshatUiTestHarness.AppContent requires a host Activity" }
         val prefs by displayPrefs.collectAsStateWithLifecycle()
         val consent by diagnosticsConsentRepository.consentState.collectAsStateWithLifecycle()
-        val account by signedInAccount.collectAsStateWithLifecycle()
-        val authError by authErrorMessage.collectAsStateWithLifecycle()
-        val coroutineScope = rememberCoroutineScope()
         val isDarkTheme =
             when (prefs.themePreference) {
                 ThemePreference.SYSTEM -> defaultDarkTheme
@@ -228,65 +176,11 @@ class SeshatUiTestHarness(
             darkTheme = isDarkTheme,
             dynamicColor = prefs.dynamicColor,
         ) {
-            if (account == null) {
-                var onboardingStep by rememberSaveable {
-                    mutableStateOf(if (consent.hasCompletedOnboarding) 2 else 0)
-                }
-                var canNavigateBackFromSignIn by rememberSaveable { mutableStateOf(false) }
-                when (onboardingStep) {
-                    0 -> {
-                        OnboardingWelcomeScreen(
-                            onContinue = { onboardingStep = 1 },
-                        )
-                    }
-
-                    1 -> {
-                        OnboardingCrashDiagnosticsScreen(
-                            initialOptIn = consent.isEnabled,
-                            onContinue = { optIn ->
-                                coroutineScope.launch {
-                                    diagnosticsConsentRepository.completeOnboarding(crashDiagnosticsOptIn = optIn)
-                                    canNavigateBackFromSignIn = true
-                                    onboardingStep = 2
-                                }
-                            },
-                            onBack = { onboardingStep = 0 },
-                        )
-                    }
-
-                    else -> {
-                        AuthScreen(
-                            isLoading = false,
-                            errorMessage = authError,
-                            onContinueWithGoogle = {
-                                authErrorMessage.value = null
-                                signedInAccount.value = defaultAccount
-                            },
-                            onDismissError = { authErrorMessage.value = null },
-                            onNavigateBack =
-                                if (canNavigateBackFromSignIn) {
-                                    { onboardingStep = 1 }
-                                } else {
-                                    null
-                                },
-                        )
-                    }
-                }
-            } else {
-                SeshatApp(
-                    viewModelFactory = viewModelFactory,
-                    viewModel = journalViewModel,
-                    accountManagement =
-                        AccountManagementActions(
-                            onSignOut = {
-                                userDraftsRepository.quickCaptureDraftFlow.value = ""
-                                userDraftsRepository.rolloverDraftFlow.value = RolloverDraft.EMPTY
-                                authErrorMessage.value = null
-                                signedInAccount.value = null
-                            },
-                        ),
-                )
-            }
+            SeshatAuthenticatedRoot(
+                activity = activity,
+                container = container,
+                initialConsentState = consent,
+            )
         }
     }
 }
