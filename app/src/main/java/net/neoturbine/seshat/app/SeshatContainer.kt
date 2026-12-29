@@ -18,6 +18,7 @@ import net.neoturbine.seshat.MainActivity
 import net.neoturbine.seshat.R
 import net.neoturbine.seshat.data.export.JsonJournalExportSerializer
 import net.neoturbine.seshat.data.remote.CrashlyticsDiagnosticReporter
+import net.neoturbine.seshat.data.remote.LogcatDiagnosticReporter
 import net.neoturbine.seshat.data.repository.AndroidConnectivityRepository
 import net.neoturbine.seshat.data.repository.DataStoreDiagnosticsConsentRepository
 import net.neoturbine.seshat.data.repository.DataStorePreferencesRepository
@@ -95,7 +96,12 @@ class SeshatContainer internal constructor(
             allowCollection = !BuildConfig.DEBUG,
         )
     val diagnosticReporter: DiagnosticReporter =
-        overrides.diagnosticReporter ?: crashlyticsDiagnosticReporter
+        overrides.diagnosticReporter
+            ?: if (BuildConfig.DEBUG) {
+                LogcatDiagnosticReporter()
+            } else {
+                crashlyticsDiagnosticReporter
+            }
     private val dataStorePreferencesRepository: DataStorePreferencesRepository by lazy {
         DataStorePreferencesRepository(context = appContext)
     }

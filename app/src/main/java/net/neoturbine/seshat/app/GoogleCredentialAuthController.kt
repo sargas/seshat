@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.content.res.Resources
-import android.util.Log
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CredentialOption
@@ -31,7 +30,6 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
-import net.neoturbine.seshat.BuildConfig
 import net.neoturbine.seshat.data.repository.SilentSignInSuppressionStore
 import net.neoturbine.seshat.domain.port.DiagnosticReporter
 import net.neoturbine.seshat.domain.port.TaskRepository
@@ -152,20 +150,18 @@ open class GoogleCredentialAuthController(
             onCredential(authCredential)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: GetCredentialCancellationException) {
-            logWarn("Google $actionLabel cancelled or dismissed", e)
+        } catch (_: GetCredentialCancellationException) {
             onCancelled
-        } catch (e: NoCredentialException) {
-            logWarn("No Google credentials available for $actionLabel", e)
+        } catch (_: NoCredentialException) {
             onFailed
         } catch (e: GetCredentialException) {
-            logError("Credential Manager $actionLabel failed", e)
+            reportAuthError("Credential Manager $actionLabel failed", e)
             onFailed
         } catch (e: GoogleIdTokenParsingException) {
-            logError("Google ID token parsing failed during $actionLabel", e)
+            reportAuthError("Google ID token parsing failed during $actionLabel", e)
             onFailed
         } catch (e: FirebaseException) {
-            logError("Firebase $actionLabel failed", e)
+            reportAuthError("Firebase $actionLabel failed", e)
             onFailed
         }
     }
@@ -203,7 +199,6 @@ open class GoogleCredentialAuthController(
                 AccountDeletionOutcome.SUCCESS
             } catch (e: FirebaseAuthException) {
                 if (e.errorCode == ERROR_USER_MISMATCH) {
-                    logWarn("Re-authentication rejected mismatched Google account", e)
                     AccountDeletionOutcome.WRONG_ACCOUNT
                 } else {
                     throw e
@@ -227,15 +222,15 @@ open class GoogleCredentialAuthController(
                 clearCredentialStateSafe(appContext)
                 AccountDeletionOutcome.SUCCESS
             } catch (e: TimeoutCancellationException) {
-                logError("Account deletion timed out", e)
+                reportAuthError("Account deletion timed out", e)
                 if (isOffline()) AccountDeletionOutcome.OFFLINE else AccountDeletionOutcome.FAILED
             } catch (e: CancellationException) {
                 throw e
             } catch (e: FirebaseException) {
-                logError("Account deletion failed", e)
+                reportAuthError("Account deletion failed", e)
                 if (isOffline()) AccountDeletionOutcome.OFFLINE else AccountDeletionOutcome.FAILED
             } catch (e: IllegalStateException) {
-                logError("Account deletion rejected by state precondition", e)
+                reportAuthError("Account deletion rejected by state precondition", e)
                 if (isOffline()) AccountDeletionOutcome.OFFLINE else AccountDeletionOutcome.FAILED
             }
         }
@@ -245,36 +240,18 @@ open class GoogleCredentialAuthController(
             val credentialManager = CredentialManager.create(context)
             credentialManager.clearCredentialState(ClearCredentialStateRequest())
             suppressionStore.setSilentSignInSuppressed(false)
-        } catch (e: ClearCredentialException) {
-            logWarn("Failed to clear credential state", e)
+        } catch (_: ClearCredentialException) {
             suppressionStore.setSilentSignInSuppressed(true)
         }
     }
 
-    private fun logWarn(
+    private fun reportAuthError(
         message: String,
         error: Throwable,
     ) {
-        if (BuildConfig.DEBUG) {
-            Log.w(TAG, "$message: ${error.message}", error)
-        } else {
-            Log.w(TAG, "$message (${error::class.java.simpleName})")
-        }
-    }
-
-    private fun logError(
-        message: String,
-        error: Throwable,
-    ) {
-        val summary = "$message (${error::class.java.simpleName})"
-        if (BuildConfig.DEBUG) {
-            Log.e(TAG, "$message: ${error.message}", error)
-        } else {
-            Log.e(TAG, summary)
-        }
         diagnosticReporter.recordNonFatal(
             category = DIAGNOSTIC_CATEGORY_AUTH,
-            message = summary,
+            message = "$message (${error::class.java.simpleName})",
             error = error,
             attributes =
                 buildMap {
@@ -305,7 +282,6 @@ open class GoogleCredentialAuthController(
     }
 
     private companion object {
-        const val TAG = "Auth"
         const val DIAGNOSTIC_CATEGORY_AUTH = "auth"
         const val DEFAULT_WEB_CLIENT_ID_RES_NAME = "default_web_client_id"
         const val ERROR_USER_MISMATCH = "ERROR_USER_MISMATCH"

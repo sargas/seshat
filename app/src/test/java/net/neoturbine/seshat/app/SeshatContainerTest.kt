@@ -11,10 +11,12 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import net.neoturbine.seshat.data.remote.LogcatDiagnosticReporter
 import net.neoturbine.seshat.domain.model.CrashDiagnosticsDecision
 import net.neoturbine.seshat.domain.model.DiagnosticsConsentState
 import net.neoturbine.seshat.domain.model.ReflectionStatus
 import net.neoturbine.seshat.domain.model.UserAccount
+import net.neoturbine.seshat.domain.port.DiagnosticReporter
 import net.neoturbine.seshat.domain.port.ReflectionStatusObserver
 import net.neoturbine.seshat.domain.port.TaskRepository
 import net.neoturbine.seshat.presentation.licenses.OpenSourceLicensesViewModel
@@ -186,6 +188,20 @@ class SeshatContainerTest {
 
         fanOutObserver.onReflectionStatusChanged(ReflectionStatus.CLEAR)
         assertEquals(listOf(ReflectionStatus.CLEAR), observed)
+    }
+
+    @Test
+    fun `container uses LogcatDiagnosticReporter in debug builds and honors override`() {
+        val defaultContainer = SeshatContainer(mockContext())
+        assertTrue(defaultContainer.diagnosticReporter is LogcatDiagnosticReporter)
+
+        val customReporter = DiagnosticReporter { _, _, _, _ -> }
+        val overriddenContainer =
+            SeshatContainer(
+                context = mockContext(),
+                overrides = SeshatContainerOverrides(diagnosticReporter = customReporter),
+            )
+        assertSame(customReporter, overriddenContainer.diagnosticReporter)
     }
 
     @Test
