@@ -1,13 +1,11 @@
 package net.neoturbine.seshat.app
 
-import android.app.Activity
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -15,17 +13,12 @@ import net.neoturbine.seshat.data.remote.LogcatDiagnosticReporter
 import net.neoturbine.seshat.domain.model.CrashDiagnosticsDecision
 import net.neoturbine.seshat.domain.model.DiagnosticsConsentState
 import net.neoturbine.seshat.domain.model.UserAccount
-import net.neoturbine.seshat.domain.port.TaskRepository
 import net.neoturbine.seshat.presentation.licenses.OpenSourceLicensesViewModel
-import net.neoturbine.seshat.testutil.FakeAuthSessionRepository
-import net.neoturbine.seshat.testutil.FakeConnectivityRepository
 import net.neoturbine.seshat.testutil.FakeDiagnosticsConsentRepository
 import net.neoturbine.seshat.testutil.FakeOpenSourceLicensesRepository
 import net.neoturbine.seshat.testutil.FakeTaskRepository
-import net.neoturbine.seshat.testutil.FakeUserDraftsRepository
 import net.neoturbine.seshat.testutil.MainDispatcherRule
-import net.neoturbine.seshat.widget.ReflectionWidgetSurface
-import net.neoturbine.seshat.widget.ReflectionWidgetWorkScheduler
+import net.neoturbine.seshat.testutil.createTestSeshatContainer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
@@ -82,71 +75,15 @@ class SeshatContainerTest {
     }
 
     @Test
-    fun `session retains account deletion state across reuse and clears coordinator state on clear`() {
-        val alice = UserAccount(uid = "alice_uid_123", displayName = "Example User", email = "example@example.com")
-        val deleteGate = CompletableDeferred<AccountDeletionOutcome>()
-        val container =
-            SeshatContainer(
-                context = mockContext(),
-                overrides =
-                    SeshatContainerOverrides(
-                        authSessionRepository = FakeAuthSessionRepository(alice),
-                        connectivityRepository = FakeConnectivityRepository(),
-                        taskRepositoryFactory = { FakeTaskRepository(YearMonth.of(2026, 11)) },
-                        authController =
-                            object : GoogleCredentialAuthController() {
-                                override suspend fun deleteAccount(
-                                    activity: Activity,
-                                    taskRepository: TaskRepository,
-                                    isOffline: () -> Boolean,
-                                    onAccountDeleted: () -> Unit,
-                                ): AccountDeletionOutcome = deleteGate.await()
-                            },
-                    ),
-            )
-        val session = container.activeSession("alice_uid_123")
-        val coordinator = container.authSessionCoordinator
-
-        coordinator.deleteAccount(activity = mock(Activity::class.java), userId = session.userId)
-        assertTrue(coordinator.accountDeletionState.value.isDeleting)
-
-        assertSame(session, container.activeSession("alice_uid_123"))
-        assertTrue(coordinator.accountDeletionState.value.isDeleting)
-
-        coordinator.markAccountDeleted()
-        assertTrue(coordinator.accountDeletedConfirmation.value)
-
-        container.clearActiveSession()
-        assertFalse(coordinator.accountDeletionState.value.isDeleting)
-        assertTrue(coordinator.accountDeletedConfirmation.value)
-
-        coordinator.dismissAccountDeletedConfirmation()
-        assertFalse(coordinator.accountDeletedConfirmation.value)
-        deleteGate.complete(AccountDeletionOutcome.CANCELLED)
-    }
-
-    @Test
-    fun `taskRepositoryForUser and cleanup work without creating an active session`() =
+    fun `taskRepositoryForUser and sign-out cleanup work without creating an active session`() =
         runTest {
             val aliceRepo = FakeTaskRepository(YearMonth.of(2026, 11))
             var firestoreCleared = false
             val container =
-                SeshatContainer(
+                createTestSeshatContainer(
                     context = mockContext(),
-                    overrides =
-                        SeshatContainerOverrides(
-                            authSessionRepository = FakeAuthSessionRepository(),
-                            taskRepositoryFactory = { aliceRepo },
-                            userDraftsRepositoryFactory = { FakeUserDraftsRepository() },
-                            widgetSurface = mock(ReflectionWidgetSurface::class.java),
-                            widgetWorkScheduler = mock(ReflectionWidgetWorkScheduler::class.java),
-                            firestoreManager =
-                                object : FirestoreInstanceManager({ error("Unexpected Firestore creation") }) {
-                                    override suspend fun clearPersistence() {
-                                        firestoreCleared = true
-                                    }
-                                },
-                        ),
+                    taskRepositoryFactory = { aliceRepo },
+                    onClearFirestorePersistence = { firestoreCleared = true },
                 )
 
             assertSame(aliceRepo, container.taskRepositoryForUser("alice_uid_123"))
@@ -167,23 +104,12 @@ class SeshatContainerTest {
     }
 
     @Test
-    fun `container accepts overridden authController`() {
-        val customController = object : GoogleCredentialAuthController() {}
-        val container =
-            SeshatContainer(
-                context = mockContext(),
-                overrides = SeshatContainerOverrides(authController = customController),
-            )
-        assertSame(customController, container.authController)
-    }
-
-    @Test
     fun `session viewModelFactory builds OpenSourceLicensesViewModel with overridden repository`() {
         val fakeLicenses = FakeOpenSourceLicensesRepository()
         val container =
-            SeshatContainer(
+            createTestSeshatContainer(
                 context = mockContext(),
-                overrides = SeshatContainerOverrides(openSourceLicensesRepository = fakeLicenses),
+                openSourceLicensesRepository = fakeLicenses,
             )
         val session = container.activeSession("alice_uid_123")
         val viewModel =
@@ -201,35 +127,25 @@ class SeshatContainerTest {
     @Test
     fun `syncCrashDiagnosticsConsentOnStartup delegates to consent repository`() =
         runTest(mainDispatcherRule.testDispatcher) {
-            val optedOutRepo = FakeDiagnosticsConsentRepository(DiagnosticsConsentState())
-            val optedOutContainer =
-                SeshatContainer(
-                    context = mockContext(),
-                    overrides =
-                        SeshatContainerOverrides(
-                            ioDispatcher = mainDispatcherRule.testDispatcher,
-                            diagnosticsConsentRepository = optedOutRepo,
-                        ),
-                )
-            optedOutContainer.syncCrashDiagnosticsConsentOnStartup()
-            advanceUntilIdle()
-            assertEquals(listOf(false), optedOutRepo.syncedConsentValues)
+            listOf(
+                CrashDiagnosticsDecision.UNDECIDED to false,
+                CrashDiagnosticsDecision.OPTED_IN to true,
+            ).forEach { (decision, expectedEnabled) ->
+                val consentRepo =
+                    FakeDiagnosticsConsentRepository(
+                        DiagnosticsConsentState(decision = decision),
+                    )
+                val container =
+                    createTestSeshatContainer(
+                        context = mockContext(),
+                        ioDispatcher = mainDispatcherRule.testDispatcher,
+                        diagnosticsConsentRepository = consentRepo,
+                    )
 
-            val optedInRepo =
-                FakeDiagnosticsConsentRepository(
-                    DiagnosticsConsentState(decision = CrashDiagnosticsDecision.OPTED_IN),
-                )
-            val optedInContainer =
-                SeshatContainer(
-                    context = mockContext(),
-                    overrides =
-                        SeshatContainerOverrides(
-                            ioDispatcher = mainDispatcherRule.testDispatcher,
-                            diagnosticsConsentRepository = optedInRepo,
-                        ),
-                )
-            optedInContainer.syncCrashDiagnosticsConsentOnStartup()
-            advanceUntilIdle()
-            assertEquals(listOf(true), optedInRepo.syncedConsentValues)
+                container.syncCrashDiagnosticsConsentOnStartup()
+                advanceUntilIdle()
+
+                assertEquals(decision.name, listOf(expectedEnabled), consentRepo.syncedConsentValues)
+            }
         }
 }

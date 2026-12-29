@@ -1,7 +1,10 @@
 package net.neoturbine.seshat.domain.usecase
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import net.neoturbine.seshat.domain.model.JournalExportData
@@ -40,56 +43,37 @@ class BuildJournalExportUseCaseTest {
             now = Instant.parse("2026-12-25T16:15:00Z"),
         )
 
-    @Test
-    fun `returns Offline immediately without calling repository when offline`() =
-        runTest {
-            val dispatcher = StandardTestDispatcher(testScheduler)
-            var fetchCalled = false
-            val baseRepo = FakeTaskRepository(YearMonth.of(2026, 12))
-            val repo =
-                object : TaskRepository by baseRepo {
-                    override suspend fun fetchJournalExportData(): JournalExportData {
-                        fetchCalled = true
-                        return baseRepo.fetchJournalExportData()
-                    }
-                }
-            val useCase =
-                BuildJournalExportUseCase(
-                    taskRepository = repo,
-                    authSessionRepository = FakeAuthSessionRepository(sampleAccount),
-                    connectivityRepository = FakeConnectivityRepository(initialOffline = true),
-                    clockProvider = clock,
-                    serializer = JournalExportSerializer { "{}" },
-                    encodeDispatcher = dispatcher,
-                )
+    private data class ExportGuardCase(
+        val name: String,
+        val initialOffline: Boolean = false,
+        val account: UserAccount? = null,
+        val failNextDefault: Boolean = false,
+        val failNextError: Throwable? = null,
+        val dropConnectivityMidFetch: Boolean = false,
+        val triggerTimeout: Boolean = false,
+        val expectedResult: JournalExportResult? = null,
+        val expectCancellation: Boolean = false,
+        val expectedFetchCalls: Int = 1,
+    )
 
-            val result = useCase()
-
-            assertEquals(JournalExportResult.Offline, result)
-            assertEquals(false, fetchCalled)
-        }
-
-    @Test
-    fun `returns Failure when no account is signed in`() =
-        runTest {
-            val dispatcher = StandardTestDispatcher(testScheduler)
-            val useCase =
-                BuildJournalExportUseCase(
-                    taskRepository = FakeTaskRepository(YearMonth.of(2026, 12)),
-                    authSessionRepository = FakeAuthSessionRepository(null),
-                    connectivityRepository = FakeConnectivityRepository(initialOffline = false),
-                    clockProvider = clock,
-                    serializer = JournalExportSerializer { "{}" },
-                    encodeDispatcher = dispatcher,
-                )
-
-            assertEquals(JournalExportResult.Failure, useCase())
-        }
+    private fun TestScope.createUseCase(
+        repo: TaskRepository = FakeTaskRepository(YearMonth.of(2026, 12)),
+        account: UserAccount? = sampleAccount,
+        connectivity: FakeConnectivityRepository = FakeConnectivityRepository(initialOffline = false),
+        serializer: JournalExportSerializer = JournalExportSerializer { "{}" },
+    ): BuildJournalExportUseCase =
+        BuildJournalExportUseCase(
+            taskRepository = repo,
+            authSessionRepository = FakeAuthSessionRepository(account),
+            connectivityRepository = connectivity,
+            clockProvider = clock,
+            serializer = serializer,
+            encodeDispatcher = StandardTestDispatcher(testScheduler),
+        )
 
     @Test
     fun `sorts tasks chronologically across months and statuses and produces dated filename`() =
         runTest {
-            val dispatcher = StandardTestDispatcher(testScheduler)
             val decTaskLater =
                 testTask(
                     id = "task-dec-2",
@@ -136,17 +120,13 @@ class BuildJournalExportUseCaseTest {
 
             var capturedSnapshot: JournalExportSnapshot? = null
             val useCase =
-                BuildJournalExportUseCase(
-                    taskRepository = repo,
-                    authSessionRepository = FakeAuthSessionRepository(sampleAccount),
-                    connectivityRepository = FakeConnectivityRepository(initialOffline = false),
-                    clockProvider = clock,
+                createUseCase(
+                    repo = repo,
                     serializer =
                         JournalExportSerializer { snapshot ->
                             capturedSnapshot = snapshot
                             "{\"ok\":true}"
                         },
-                    encodeDispatcher = dispatcher,
                 )
 
             val result = useCase()
@@ -181,21 +161,16 @@ class BuildJournalExportUseCaseTest {
     @Test
     fun `preserves null journalMeta and empty tasks for a brand-new account`() =
         runTest {
-            val dispatcher = StandardTestDispatcher(testScheduler)
             val repo = FakeTaskRepository(YearMonth.of(2026, 12)).apply { journalMetaExists = false }
             var capturedSnapshot: JournalExportSnapshot? = null
             val useCase =
-                BuildJournalExportUseCase(
-                    taskRepository = repo,
-                    authSessionRepository = FakeAuthSessionRepository(sampleAccount),
-                    connectivityRepository = FakeConnectivityRepository(initialOffline = false),
-                    clockProvider = clock,
+                createUseCase(
+                    repo = repo,
                     serializer =
                         JournalExportSerializer { snapshot ->
                             capturedSnapshot = snapshot
                             "{\"empty\":true}"
                         },
-                    encodeDispatcher = dispatcher,
                 )
 
             val result = useCase()
@@ -207,61 +182,91 @@ class BuildJournalExportUseCaseTest {
         }
 
     @Test
-    fun `maps repository failure to Failure or Offline and rethrows plain CancellationException`() =
+    fun `handles offline, signed-out, mid-fetch failures, and cancellation`() =
         runTest {
-            val dispatcher = StandardTestDispatcher(testScheduler)
-            val connectivity = FakeConnectivityRepository(initialOffline = false)
-            val repo =
-                FakeTaskRepository(YearMonth.of(2026, 12)).apply {
-                    failNext(FakeTaskRepository.Op.JOURNAL_EXPORT)
-                }
-            val useCase =
-                BuildJournalExportUseCase(
-                    taskRepository = repo,
-                    authSessionRepository = FakeAuthSessionRepository(sampleAccount),
-                    connectivityRepository = connectivity,
-                    clockProvider = clock,
-                    serializer = JournalExportSerializer { "{}" },
-                    encodeDispatcher = dispatcher,
+            val cases =
+                listOf(
+                    ExportGuardCase(
+                        name = "pre-fetch offline skips repository fetch",
+                        initialOffline = true,
+                        account = sampleAccount,
+                        expectedResult = JournalExportResult.Offline,
+                        expectedFetchCalls = 0,
+                    ),
+                    ExportGuardCase(
+                        name = "signed-out returns Failure without fetching",
+                        account = null,
+                        expectedResult = JournalExportResult.Failure,
+                        expectedFetchCalls = 0,
+                    ),
+                    ExportGuardCase(
+                        name = "online IOException returns Failure",
+                        account = sampleAccount,
+                        failNextDefault = true,
+                        expectedResult = JournalExportResult.Failure,
+                    ),
+                    ExportGuardCase(
+                        name = "mid-fetch connectivity drop before IOException returns Offline",
+                        account = sampleAccount,
+                        failNextDefault = true,
+                        dropConnectivityMidFetch = true,
+                        expectedResult = JournalExportResult.Offline,
+                    ),
+                    ExportGuardCase(
+                        name = "online TimeoutCancellationException returns Failure",
+                        account = sampleAccount,
+                        triggerTimeout = true,
+                        expectedResult = JournalExportResult.Failure,
+                    ),
+                    ExportGuardCase(
+                        name = "mid-fetch connectivity drop before TimeoutCancellationException returns Offline",
+                        account = sampleAccount,
+                        dropConnectivityMidFetch = true,
+                        triggerTimeout = true,
+                        expectedResult = JournalExportResult.Offline,
+                    ),
+                    ExportGuardCase(
+                        name = "plain CancellationException is rethrown",
+                        account = sampleAccount,
+                        failNextError = CancellationException("caller cancelled"),
+                        expectCancellation = true,
+                    ),
                 )
 
-            assertEquals(JournalExportResult.Failure, useCase())
-
-            val timeoutRepo =
-                object : TaskRepository by FakeTaskRepository(YearMonth.of(2026, 12)) {
-                    override suspend fun fetchJournalExportData(): JournalExportData =
-                        withTimeout(1L) {
-                            kotlinx.coroutines.delay(10_000L)
-                            JournalExportData(null, emptyList())
+            cases.forEach { case ->
+                val baseRepo = FakeTaskRepository(YearMonth.of(2026, 12))
+                if (case.failNextDefault) {
+                    baseRepo.failNext(FakeTaskRepository.Op.JOURNAL_EXPORT)
+                } else if (case.failNextError != null) {
+                    baseRepo.failNext(FakeTaskRepository.Op.JOURNAL_EXPORT, case.failNextError)
+                }
+                val connectivity = FakeConnectivityRepository(initialOffline = case.initialOffline)
+                var fetchCalls = 0
+                val repo =
+                    object : TaskRepository by baseRepo {
+                        override suspend fun fetchJournalExportData(): JournalExportData {
+                            fetchCalls++
+                            if (case.dropConnectivityMidFetch) {
+                                connectivity.setOffline(true)
+                            }
+                            if (case.triggerTimeout) {
+                                withTimeout(1L) {
+                                    delay(10_000L)
+                                }
+                            }
+                            return baseRepo.fetchJournalExportData()
                         }
-                }
-            val timeoutUseCase =
-                BuildJournalExportUseCase(
-                    taskRepository = timeoutRepo,
-                    authSessionRepository = FakeAuthSessionRepository(sampleAccount),
-                    connectivityRepository = connectivity,
-                    clockProvider = clock,
-                    serializer = JournalExportSerializer { "{}" },
-                    encodeDispatcher = dispatcher,
-                )
-            assertEquals(JournalExportResult.Failure, timeoutUseCase())
+                    }
+                val useCase = createUseCase(repo = repo, account = case.account, connectivity = connectivity)
 
-            val cancelledRepo =
-                object : TaskRepository by FakeTaskRepository(YearMonth.of(2026, 12)) {
-                    override suspend fun fetchJournalExportData(): JournalExportData =
-                        throw CancellationException("caller cancelled")
+                if (case.expectCancellation) {
+                    assertThrows(case.name, CancellationException::class.java) {
+                        runBlocking { useCase() }
+                    }
+                } else {
+                    assertEquals(case.name, case.expectedResult, useCase())
                 }
-            val cancelUseCase =
-                BuildJournalExportUseCase(
-                    taskRepository = cancelledRepo,
-                    authSessionRepository = FakeAuthSessionRepository(sampleAccount),
-                    connectivityRepository = connectivity,
-                    clockProvider = clock,
-                    serializer = JournalExportSerializer { "{}" },
-                    encodeDispatcher = dispatcher,
-                )
-            assertThrows(CancellationException::class.java) {
-                kotlinx.coroutines.runBlocking { cancelUseCase() }
+                assertEquals(case.name, case.expectedFetchCalls, fetchCalls)
             }
         }
 }

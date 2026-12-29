@@ -1,5 +1,6 @@
 package net.neoturbine.seshat.domain.usecase
 
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runTest
 import net.neoturbine.seshat.domain.model.RolloverCommitResult
 import net.neoturbine.seshat.domain.model.RolloverDecision
@@ -15,6 +16,7 @@ import net.neoturbine.seshat.testutil.testTask
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
@@ -25,6 +27,17 @@ class ExecuteMonthlyReflectionUseCaseTest {
     private val rolloverNow = Instant.parse("2026-12-01T14:00:00Z")
     private val nov = YearMonth.of(2026, 11)
     private val dec = YearMonth.of(2026, 12)
+
+    private data class InvalidRolloverCase(
+        val name: String,
+        val today: LocalDate = LocalDate.of(2026, 12, 1),
+        val initialMonth: YearMonth,
+        val closingMonth: YearMonth = initialMonth,
+        val targetMonth: YearMonth,
+        val mode: RolloverMode = RolloverMode.MONTHLY_ADVANCE,
+        val tasks: List<Task> = emptyList(),
+        val decisions: Map<String, RolloverDecision> = emptyMap(),
+    )
 
     private fun createUseCase(
         repo: FakeTaskRepository,
@@ -49,6 +62,28 @@ class ExecuteMonthlyReflectionUseCaseTest {
                 connectivityRepository = FakeConnectivityRepository(isOffline),
             )
         }
+
+    private suspend fun executeMonthlyAdvance(
+        initialMonth: YearMonth,
+        targetMonth: YearMonth,
+        today: LocalDate,
+        now: Instant = rolloverNow,
+        tasks: List<Task> = emptyList(),
+        decisions: Map<String, RolloverDecision> = emptyMap(),
+        idGenerator: ((String, YearMonth) -> String)? = null,
+    ): Pair<RolloverExecutionResult.Completed, FakeTaskRepository> {
+        val repo = FakeTaskRepository(initialMonth = initialMonth, initialTasks = tasks)
+        val result =
+            createUseCase(repo = repo, today = today, now = now, idGenerator = idGenerator)(
+                closingMonth = initialMonth,
+                targetMonth = targetMonth,
+                decisions = decisions,
+            )
+        val completed = result as RolloverExecutionResult.Completed
+        assertEquals(targetMonth, completed.targetMonth)
+        assertEquals(targetMonth, repo.currentMonth)
+        return completed to repo
+    }
 
     @Test
     fun `commits all four triage decisions atomically with active month advance`() =
@@ -163,10 +198,13 @@ class ExecuteMonthlyReflectionUseCaseTest {
     fun `leaves pre-rollover current-month captures untouched while triaging all prior months`() =
         runTest {
             val oct = YearMonth.of(2026, 10)
-            val repo =
-                FakeTaskRepository(
+            var nextId = 1
+            val (_, repo) =
+                executeMonthlyAdvance(
                     initialMonth = oct,
-                    initialTasks =
+                    targetMonth = dec,
+                    today = LocalDate.of(2026, 12, 1),
+                    tasks =
                         listOf(
                             testTask(id = "oct-1", title = "October leftover", loggedDate = LocalDate.of(2026, 10, 20)),
                             testTask(
@@ -182,24 +220,14 @@ class ExecuteMonthlyReflectionUseCaseTest {
                                 createdAt = Instant.ofEpochMilli(300L),
                             ),
                         ),
-                )
-            var nextId = 1
-            val useCase = createUseCase(repo = repo, idGenerator = { _, _ -> "carried-${nextId++}" })
-
-            val result =
-                useCase(
-                    closingMonth = oct,
-                    targetMonth = dec,
                     decisions =
                         mapOf(
                             "oct-1" to RolloverDecision.MarkDone,
                             "nov-1" to RolloverDecision.CarryOver,
                         ),
+                    idGenerator = { _, _ -> "carried-${nextId++}" },
                 )
-            val completed = result as RolloverExecutionResult.Completed
 
-            assertEquals(dec, completed.targetMonth)
-            assertEquals(dec, repo.currentMonth)
             assertEquals(TaskStatus.DONE, repo.getTaskById("oct-1")!!.status)
             assertEquals(TaskStatus.MIGRATED, repo.getTaskById("nov-1")!!.status)
 
@@ -216,10 +244,13 @@ class ExecuteMonthlyReflectionUseCaseTest {
     @Test
     fun `carry over clears past target dates without guilt while preserving upcoming ones`() =
         runTest {
-            val repo =
-                FakeTaskRepository(
+            var nextId = 1
+            val (_, repo) =
+                executeMonthlyAdvance(
                     initialMonth = nov,
-                    initialTasks =
+                    targetMonth = dec,
+                    today = LocalDate.of(2026, 12, 1),
+                    tasks =
                         listOf(
                             testTask(
                                 id = "t-past",
@@ -234,19 +265,13 @@ class ExecuteMonthlyReflectionUseCaseTest {
                                 createdAt = Instant.ofEpochMilli(200L),
                             ),
                         ),
+                    decisions =
+                        mapOf(
+                            "t-past" to RolloverDecision.CarryOver,
+                            "t-today" to RolloverDecision.CarryOver,
+                        ),
+                    idGenerator = { _, _ -> "dec-${nextId++}" },
                 )
-            var nextId = 1
-            val useCase = createUseCase(repo = repo, idGenerator = { _, _ -> "dec-${nextId++}" })
-
-            useCase(
-                closingMonth = nov,
-                targetMonth = dec,
-                decisions =
-                    mapOf(
-                        "t-past" to RolloverDecision.CarryOver,
-                        "t-today" to RolloverDecision.CarryOver,
-                    ),
-            )
 
             val decTasks = repo.allTasksFor(dec)
             assertNull(decTasks.first { it.originTaskId == "t-past" }.targetDate)
@@ -255,13 +280,15 @@ class ExecuteMonthlyReflectionUseCaseTest {
         }
 
     @Test
-    fun `handles multi-month gap directly in a single pass with zero empty intermediate months`() =
+    fun `handles multi-month gap and year-boundary rollovers in a single pass`() =
         runTest {
             val aug = YearMonth.of(2026, 8)
-            val repo =
-                FakeTaskRepository(
+            val (_, gapRepo) =
+                executeMonthlyAdvance(
                     initialMonth = aug,
-                    initialTasks =
+                    targetMonth = nov,
+                    today = LocalDate.of(2026, 11, 28),
+                    tasks =
                         listOf(
                             testTask(
                                 id = "aug-1",
@@ -269,44 +296,26 @@ class ExecuteMonthlyReflectionUseCaseTest {
                                 loggedDate = LocalDate.of(2026, 8, 14),
                             ),
                         ),
-                )
-            val useCase =
-                createUseCase(
-                    repo = repo,
-                    today = LocalDate.of(2026, 11, 28),
+                    decisions = mapOf("aug-1" to RolloverDecision.CarryOver),
                     idGenerator = { _, _ -> "nov-child-1" },
                 )
 
-            val result =
-                useCase(
-                    closingMonth = aug,
-                    targetMonth = nov,
-                    decisions = mapOf("aug-1" to RolloverDecision.CarryOver),
-                )
-            val completed = result as RolloverExecutionResult.Completed
-
-            assertEquals(nov, completed.targetMonth)
-            assertEquals(nov, repo.currentMonth)
-
             // No tasks created for September or October
-            assertTrue(repo.allTasksFor(YearMonth.of(2026, 9)).isEmpty())
-            assertTrue(repo.allTasksFor(YearMonth.of(2026, 10)).isEmpty())
-            assertEquals(setOf(aug), repo.archivedMonths.value)
+            assertTrue(gapRepo.allTasksFor(YearMonth.of(2026, 9)).isEmpty())
+            assertTrue(gapRepo.allTasksFor(YearMonth.of(2026, 10)).isEmpty())
+            assertEquals(setOf(aug), gapRepo.archivedMonths.value)
+            val novTask = gapRepo.allTasksFor(nov).single()
+            assertEquals(1, novTask.carryoverCount)
+            assertEquals("aug-1", novTask.originTaskId)
 
-            val novTasks = repo.allTasksFor(nov)
-            assertEquals(1, novTasks.size)
-            assertEquals(1, novTasks.single().carryoverCount)
-            assertEquals("aug-1", novTasks.single().originTaskId)
-        }
-
-    @Test
-    fun `handles year boundary rollover from December to January`() =
-        runTest {
             val jan2027 = YearMonth.of(2027, 1)
-            val repo =
-                FakeTaskRepository(
+            val (_, yearRepo) =
+                executeMonthlyAdvance(
                     initialMonth = dec,
-                    initialTasks =
+                    targetMonth = jan2027,
+                    today = LocalDate.of(2027, 1, 2),
+                    now = Instant.parse("2027-01-02T09:00:00Z"),
+                    tasks =
                         listOf(
                             testTask(
                                 id = "dec-1",
@@ -315,27 +324,11 @@ class ExecuteMonthlyReflectionUseCaseTest {
                                 targetDate = LocalDate.of(2027, 1, 15),
                             ),
                         ),
-                )
-            val useCase =
-                createUseCase(
-                    repo = repo,
-                    today = LocalDate.of(2027, 1, 2),
-                    now = Instant.parse("2027-01-02T09:00:00Z"),
+                    decisions = mapOf("dec-1" to RolloverDecision.CarryOver),
                     idGenerator = { _, _ -> "jan-1" },
                 )
 
-            val result =
-                useCase(
-                    closingMonth = dec,
-                    targetMonth = jan2027,
-                    decisions = mapOf("dec-1" to RolloverDecision.CarryOver),
-                )
-            val completed = result as RolloverExecutionResult.Completed
-
-            assertEquals(jan2027, completed.targetMonth)
-            assertEquals(jan2027, repo.currentMonth)
-
-            val carried = repo.allTasksFor(jan2027).single()
+            val carried = yearRepo.allTasksFor(jan2027).single()
             assertEquals(jan2027, carried.activeMonth)
             assertEquals(LocalDate.of(2026, 12, 29), carried.loggedDate)
             assertEquals(LocalDate.of(2027, 1, 15), carried.targetDate)
@@ -343,12 +336,14 @@ class ExecuteMonthlyReflectionUseCaseTest {
         }
 
     @Test
-    fun `handles empty month or all-resolved month by advancing active month atomically`() =
+    fun `handles empty or all-resolved months atomically and omits empty skipped months`() =
         runTest {
-            val repo =
-                FakeTaskRepository(
+            val (_, singleMonthRepo) =
+                executeMonthlyAdvance(
                     initialMonth = nov,
-                    initialTasks =
+                    targetMonth = dec,
+                    today = LocalDate.of(2026, 12, 1),
+                    tasks =
                         listOf(
                             testTask(
                                 id = "done-only",
@@ -359,73 +354,97 @@ class ExecuteMonthlyReflectionUseCaseTest {
                             ),
                         ),
                 )
-            val result =
-                createUseCase(repo = repo)(
-                    closingMonth = nov,
+            assertEquals(1, singleMonthRepo.rolloverCalls)
+            assertTrue(singleMonthRepo.allTasksFor(dec).isEmpty())
+
+            val oct = YearMonth.of(2026, 10)
+            val jan2027 = YearMonth.of(2027, 1)
+            val (_, skippedMonthsRepo) =
+                executeMonthlyAdvance(
+                    initialMonth = oct,
+                    targetMonth = jan2027,
+                    today = LocalDate.of(2027, 1, 5),
+                    tasks =
+                        listOf(
+                            testTask(
+                                id = "oct-done",
+                                title = "Already done in October",
+                                status = TaskStatus.DONE,
+                                loggedDate = LocalDate.of(2026, 10, 15),
+                                activeMonth = oct,
+                            ),
+                        ),
+                )
+            assertEquals(setOf(oct), skippedMonthsRepo.lastRecordedArchivedMonths)
+            assertEquals(setOf(oct), skippedMonthsRepo.archivedMonths.value)
+        }
+
+    @Test
+    fun `rejects invalid rollover requests and edited titles`() {
+        val editableTask =
+            listOf(
+                testTask(
+                    id = "t-1",
+                    title = "Original",
+                    loggedDate = LocalDate.of(2026, 11, 5),
+                ),
+            )
+        val cases =
+            listOf(
+                InvalidRolloverCase(
+                    name = "MONTHLY_ADVANCE with targetMonth == closingMonth",
+                    today = LocalDate.of(2026, 11, 28),
+                    initialMonth = nov,
+                    targetMonth = nov,
+                ),
+                InvalidRolloverCase(
+                    name = "MONTHLY_ADVANCE with future targetMonth beyond clockProvider",
+                    today = LocalDate.of(2026, 11, 30),
+                    initialMonth = nov,
                     targetMonth = dec,
-                    decisions = emptyMap(),
-                )
-            val completed = result as RolloverExecutionResult.Completed
-
-            assertEquals(dec, completed.targetMonth)
-            assertEquals(dec, repo.currentMonth)
-            assertEquals(1, repo.rolloverCalls)
-            assertTrue(repo.allTasksFor(dec).isEmpty())
-        }
-
-    @Test(expected = IllegalArgumentException::class)
-    fun `rejects early rollover when target month is not after closing month`() =
-        runTest {
-            createUseCase(repo = FakeTaskRepository(initialMonth = nov), today = LocalDate.of(2026, 11, 28))(
-                closingMonth = nov,
-                targetMonth = nov,
-                decisions = emptyMap(),
-            )
-        }
-
-    @Test(expected = IllegalArgumentException::class)
-    fun `rejects blank edited title`() =
-        runTest {
-            val repo =
-                FakeTaskRepository(
+                ),
+                InvalidRolloverCase(
+                    name = "LATE_SYNCED_RECOVERY with targetMonth != closingMonth",
+                    today = LocalDate.of(2026, 12, 1),
                     initialMonth = nov,
-                    initialTasks =
-                        listOf(
-                            testTask(
-                                id = "t-1",
-                                title = "Original",
-                                loggedDate = LocalDate.of(2026, 11, 5),
-                            ),
-                        ),
-                )
-            createUseCase(repo = repo)(
-                closingMonth = nov,
-                targetMonth = dec,
-                decisions = mapOf("t-1" to RolloverDecision.EditAndCarryOver("   ")),
-            )
-        }
-
-    @Test(expected = IllegalArgumentException::class)
-    fun `rejects edited title exceeding max length`() =
-        runTest {
-            val repo =
-                FakeTaskRepository(
+                    targetMonth = dec,
+                    mode = RolloverMode.LATE_SYNCED_RECOVERY,
+                ),
+                InvalidRolloverCase(
+                    name = "EditAndCarryOver with blank title",
                     initialMonth = nov,
-                    initialTasks =
-                        listOf(
-                            testTask(
-                                id = "t-1",
-                                title = "Original",
-                                loggedDate = LocalDate.of(2026, 11, 5),
-                            ),
+                    targetMonth = dec,
+                    tasks = editableTask,
+                    decisions = mapOf("t-1" to RolloverDecision.EditAndCarryOver("   ")),
+                ),
+                InvalidRolloverCase(
+                    name = "EditAndCarryOver with title exceeding max length",
+                    initialMonth = nov,
+                    targetMonth = dec,
+                    tasks = editableTask,
+                    decisions =
+                        mapOf(
+                            "t-1" to RolloverDecision.EditAndCarryOver("a".repeat(Task.MAX_TITLE_LENGTH + 1)),
                         ),
-                )
-            createUseCase(repo = repo)(
-                closingMonth = nov,
-                targetMonth = dec,
-                decisions = mapOf("t-1" to RolloverDecision.EditAndCarryOver("a".repeat(Task.MAX_TITLE_LENGTH + 1))),
+                ),
             )
+
+        cases.forEach { case ->
+            val repo = FakeTaskRepository(initialMonth = case.initialMonth, initialTasks = case.tasks)
+            val useCase = createUseCase(repo = repo, today = case.today)
+            assertThrows(case.name, IllegalArgumentException::class.java) {
+                runBlocking {
+                    useCase(
+                        closingMonth = case.closingMonth,
+                        targetMonth = case.targetMonth,
+                        decisions = case.decisions,
+                        mode = case.mode,
+                    )
+                }
+            }
+            assertEquals(case.name, 0, repo.rolloverCalls)
         }
+    }
 
     @Test
     fun `returns QueueOutdated without mutating repository when late-synced open task arrives before commit`() =
@@ -498,16 +517,6 @@ class ExecuteMonthlyReflectionUseCaseTest {
         assertTrue(Task.isValidId(chained))
     }
 
-    @Test(expected = IllegalArgumentException::class)
-    fun `rejects rollover into a future calendar month beyond clockProvider`() =
-        runTest {
-            createUseCase(repo = FakeTaskRepository(initialMonth = nov), today = LocalDate.of(2026, 11, 30))(
-                closingMonth = nov,
-                targetMonth = dec,
-                decisions = emptyMap(),
-            )
-        }
-
     @Test
     fun `returns Offline without mutating repository when device is offline`() =
         runTest {
@@ -573,38 +582,6 @@ class ExecuteMonthlyReflectionUseCaseTest {
             assertEquals(1, carried.carryoverCount)
             assertEquals(setOf(nov), repo.lastRecordedArchivedMonths)
             assertEquals(setOf(nov), repo.archivedMonths.value)
-        }
-
-    @Test
-    fun `all-clear rollover records closing month with only resolved tasks and omits empty skipped months`() =
-        runTest {
-            val oct = YearMonth.of(2026, 10)
-            val jan = YearMonth.of(2027, 1)
-            val repo =
-                FakeTaskRepository(
-                    initialMonth = oct,
-                    initialTasks =
-                        listOf(
-                            testTask(
-                                id = "oct-done",
-                                title = "Already done in October",
-                                status = TaskStatus.DONE,
-                                loggedDate = LocalDate.of(2026, 10, 15),
-                                activeMonth = oct,
-                            ),
-                        ),
-                )
-
-            val result =
-                createUseCase(repo = repo, today = LocalDate.of(2027, 1, 5))(
-                    closingMonth = oct,
-                    targetMonth = jan,
-                    decisions = emptyMap(),
-                )
-
-            assertTrue(result is RolloverExecutionResult.Completed)
-            assertEquals(setOf(oct), repo.lastRecordedArchivedMonths)
-            assertEquals(setOf(oct), repo.archivedMonths.value)
         }
 
     @Test
