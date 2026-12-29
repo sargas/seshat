@@ -36,7 +36,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
+          fetch-depth: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && '0' || '1' }}
 
       - name: Set up Node.js 22
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -57,69 +57,20 @@ jobs:
         with:
           workflow-file: firebase-hosting.yml
           label: Firebase Hosting
-          path-regex: '^(hosting/|firebase\.json$|\.firebaserc$|\.github/workflows/firebase-hosting\.yml$)'
+          path-regex: '^(hosting/|firebase\.json$|\.firebaserc$|\.github/workflows/(firebase-hosting|_firebase-deploy)\.yml$|\.github/actions/setup-firebase-cli/|\.github/firebase-deploy/)'
 
   deploy-hosting:
     name: Deploy Firebase Hosting (live)
     needs: hosting-validate
     if: ${{ needs.hosting-validate.outputs.deploy == 'true' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    environment: hosting-deploy
     permissions:
       contents: read
       id-token: write
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Validate Workload Identity Federation variables
-        env:
-          GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          GCP_FIREBASE_HOSTING_SERVICE_ACCOUNT: ${{ vars.GCP_FIREBASE_HOSTING_SERVICE_ACCOUNT }}
-        run: |
-          if [ -z "$GCP_WORKLOAD_IDENTITY_PROVIDER" ]; then
-            echo "::error::Missing GCP_WORKLOAD_IDENTITY_PROVIDER variable in the hosting-deploy environment."
-            exit 1
-          fi
-          if [ -z "$GCP_FIREBASE_HOSTING_SERVICE_ACCOUNT" ]; then
-            echo "::error::Missing GCP_FIREBASE_HOSTING_SERVICE_ACCOUNT variable in the hosting-deploy environment."
-            exit 1
-          fi
-
-      - name: Set up Firebase CLI
-        uses: ./.github/actions/setup-firebase-cli
-
-      - name: Authenticate to Google Cloud (Workload Identity Federation)
-        id: auth
-        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
-        with:
-          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.GCP_FIREBASE_HOSTING_SERVICE_ACCOUNT }}
-          create_credentials_file: true
-
-      - name: Deploy Firebase Hosting
-        env:
-          GOOGLE_APPLICATION_CREDENTIALS: ${{ steps.auth.outputs.credentials_file_path }}
-        run: |
-          "$RUNNER_TEMP/firebase-deploy-deps/node_modules/.bin/firebase" deploy \
-            --project seshat-neoturbine \
-            --only hosting \
-            --non-interactive
-
-      - name: Publish Firebase Hosting deployment summary
-        if: success()
-        env:
-          TARGET_SHA: ${{ github.sha }}
-        run: |
-          {
-            echo "## Firebase Hosting Deployment"
-            echo ""
-            echo "| Field | Value |"
-            echo "| :--- | :--- |"
-            echo "| **Firebase Project** | \`seshat-neoturbine\` |"
-            echo "| **Channel** | \`live\` |"
-            echo "| **Target** | \`hosting\` |"
-            echo "| **Commit** | \`${TARGET_SHA:0:7}\` |"
-          } >> "$GITHUB_STEP_SUMMARY"
+    uses: ./.github/workflows/_firebase-deploy.yml
+    with:
+      environment: hosting-deploy
+      service-account-var: GCP_FIREBASE_HOSTING_SERVICE_ACCOUNT
+      only: hosting
+      summary-title: Firebase Hosting Deployment
+      detail-label: Channel
+      detail-value: live

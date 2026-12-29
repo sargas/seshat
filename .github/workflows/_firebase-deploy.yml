@@ -1,0 +1,110 @@
+name: Reusable Firebase Deploy
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: GitHub Environment name containing Workload Identity Federation variables.
+        required: true
+        type: string
+      service-account-var:
+        description: Name of the environment variable holding the GCP service account email.
+        required: true
+        type: string
+      only:
+        description: Comma-separated Firebase deploy targets passed to --only.
+        required: true
+        type: string
+      summary-title:
+        description: Heading for the GitHub Step Summary deployment table.
+        required: true
+        type: string
+      detail-label:
+        description: Target-specific label row in the deployment summary (e.g., Database or Channel).
+        required: true
+        type: string
+      detail-value:
+        description: Target-specific value row in the deployment summary (e.g., (default) or live).
+        required: true
+        type: string
+      firebase-project:
+        description: Firebase project ID to deploy to.
+        required: false
+        type: string
+        default: seshat-neoturbine
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy Firebase Targets
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: ${{ inputs.environment }}
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Validate Workload Identity Federation variables
+        env:
+          GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          GCP_SERVICE_ACCOUNT: ${{ vars[inputs.service-account-var] }}
+          SERVICE_ACCOUNT_VAR_NAME: ${{ inputs.service-account-var }}
+          ENVIRONMENT_NAME: ${{ inputs.environment }}
+        run: |
+          if [ -z "$GCP_WORKLOAD_IDENTITY_PROVIDER" ]; then
+            echo "::error::Missing GCP_WORKLOAD_IDENTITY_PROVIDER variable in the ${ENVIRONMENT_NAME} environment."
+            exit 1
+          fi
+          if [ -z "$GCP_SERVICE_ACCOUNT" ]; then
+            echo "::error::Missing ${SERVICE_ACCOUNT_VAR_NAME} variable in the ${ENVIRONMENT_NAME} environment."
+            exit 1
+          fi
+
+      - name: Set up Firebase CLI
+        uses: ./.github/actions/setup-firebase-cli
+
+      - name: Authenticate to Google Cloud (Workload Identity Federation)
+        id: auth
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars[inputs.service-account-var] }}
+          create_credentials_file: true
+
+      - name: Deploy Firebase targets
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ steps.auth.outputs.credentials_file_path }}
+          FIREBASE_PROJECT: ${{ inputs.firebase-project }}
+          FIREBASE_ONLY: ${{ inputs.only }}
+        run: |
+          "$RUNNER_TEMP/firebase-deploy-deps/node_modules/.bin/firebase" deploy \
+            --project "$FIREBASE_PROJECT" \
+            --only "$FIREBASE_ONLY" \
+            --non-interactive
+
+      - name: Publish Firebase deployment summary
+        if: success()
+        env:
+          SUMMARY_TITLE: ${{ inputs.summary-title }}
+          FIREBASE_PROJECT: ${{ inputs.firebase-project }}
+          DETAIL_LABEL: ${{ inputs.detail-label }}
+          DETAIL_VALUE: ${{ inputs.detail-value }}
+          FIREBASE_ONLY: ${{ inputs.only }}
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          {
+            echo "## ${SUMMARY_TITLE}"
+            echo ""
+            echo "| Field | Value |"
+            echo "| :--- | :--- |"
+            echo "| **Firebase Project** | \`${FIREBASE_PROJECT}\` |"
+            echo "| **${DETAIL_LABEL}** | \`${DETAIL_VALUE}\` |"
+            echo "| **Targets** | \`${FIREBASE_ONLY}\` |"
+            echo "| **Commit** | \`${TARGET_SHA:0:7}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
