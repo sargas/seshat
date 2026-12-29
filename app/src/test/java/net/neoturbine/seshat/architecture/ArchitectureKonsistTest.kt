@@ -223,6 +223,18 @@ class ArchitectureKonsistTest {
     }
 
     @Test
+    fun `production code isolates android Log inside debug logcat diagnostic reporter`() {
+        mainScope
+            .files
+            .filterNot { it.nameWithExtension == "LogcatDiagnosticReporter.kt" }
+            .assertFalse { file ->
+                file.imports.any { import ->
+                    import.name == "android.util.Log" || import.name.startsWith("android.util.Log.")
+                }
+            }
+    }
+
+    @Test
     fun `presentation layer reads window size classes through adaptive helper instead of raw metrics`() {
         val rawWindowImports =
             setOf(

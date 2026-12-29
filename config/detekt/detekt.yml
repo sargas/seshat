@@ -35,6 +35,7 @@ style:
     active: true
     excludes:
       - '**/domain/port/ClockProvider.kt'
+      - '**/data/remote/LogcatDiagnosticReporter.kt'
     methods:
       - value: 'java.time.LocalDate.now'
         reason: 'Inject ClockProvider instead of calling LocalDate.now().'
@@ -58,6 +59,20 @@ style:
         reason: 'Initialize Firestore explicitly with R.string.firestore_database_id.'
       - value: 'java.time.format.DateTimeFormatter.ofPattern'
         reason: 'Centralize DateTimeFormatter patterns inside JournalDateFormatters.kt.'
+      - value: 'android.util.Log.v'
+        reason: 'Route diagnostics through DiagnosticReporter so release builds emit no Logcat output.'
+      - value: 'android.util.Log.d'
+        reason: 'Route diagnostics through DiagnosticReporter so release builds emit no Logcat output.'
+      - value: 'android.util.Log.i'
+        reason: 'Route diagnostics through DiagnosticReporter so release builds emit no Logcat output.'
+      - value: 'android.util.Log.w'
+        reason: 'Route diagnostics through DiagnosticReporter so release builds emit no Logcat output.'
+      - value: 'android.util.Log.e'
+        reason: 'Route diagnostics through DiagnosticReporter so release builds emit no Logcat output.'
+      - value: 'android.util.Log.wtf'
+        reason: 'Route diagnostics through DiagnosticReporter so release builds emit no Logcat output.'
+      - value: 'android.util.Log.println'
+        reason: 'Route diagnostics through DiagnosticReporter so release builds emit no Logcat output.'
   MagicNumber:
     excludes:
       - '**/ui/theme/**'
