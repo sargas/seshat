@@ -26,6 +26,22 @@ service cloud.firestore {
       return resource.data;
     }
 
+    function hasValidKeys(data, required, allowed) {
+      return data.keys().hasAll(required) && data.keys().hasOnly(allowed);
+    }
+
+    function isBoundedTimestamp(value) {
+      return value is timestamp && value <= request.time;
+    }
+
+    function isNonNegInt(value) {
+      return value is int && value >= 0;
+    }
+
+    function isIntInRange(value, min, max) {
+      return value is int && value >= min && value <= max;
+    }
+
     function isValidYearMonth(value) {
       return value is string && value.size() == 7 && value.matches('^[0-9]{4}-(0[1-9]|1[0-2])$');
     }
@@ -39,14 +55,15 @@ service cloud.firestore {
     }
 
     function isValidJournalMeta(data) {
-      return data.keys().hasAll(['activeYearMonth', 'createdAt', 'updatedAt']) &&
-             data.keys().hasOnly(['activeYearMonth', 'lastDailyReflectionDate', 'createdAt', 'updatedAt']) &&
+      return hasValidKeys(
+               data,
+               ['activeYearMonth', 'createdAt', 'updatedAt'],
+               ['activeYearMonth', 'lastDailyReflectionDate', 'createdAt', 'updatedAt']
+             ) &&
              isValidYearMonth(data.activeYearMonth) &&
              (!('lastDailyReflectionDate' in data) || isValidLocalDate(data.lastDailyReflectionDate)) &&
-             data.createdAt is timestamp &&
-             data.createdAt <= request.time &&
-             data.updatedAt is timestamp &&
-             data.updatedAt <= request.time;
+             isBoundedTimestamp(data.createdAt) &&
+             isBoundedTimestamp(data.updatedAt);
     }
 
     function hasValidCarryoverOrigin(data, taskId) {
@@ -55,68 +72,60 @@ service cloud.firestore {
     }
 
     function isValidTask(data, taskId) {
-      return data.keys().hasAll([
-               'title',
-               'status',
-               'loggedDate',
-               'activeMonth',
-               'carryoverCount',
-               'sortOrder',
-               'clientCreatedAtEpochMillis',
-               'createdAt',
-               'updatedAt'
-             ]) &&
-             data.keys().hasOnly([
-               'title',
-               'status',
-               'loggedDate',
-               'activeMonth',
-               'targetDate',
-               'carryoverCount',
-               'originTaskId',
-               'resolvedAtEpochMillis',
-               'sortOrder',
-               'clientCreatedAtEpochMillis',
-               'createdAt',
-               'updatedAt'
-             ]) &&
+      return hasValidKeys(
+               data,
+               [
+                 'title',
+                 'status',
+                 'loggedDate',
+                 'activeMonth',
+                 'carryoverCount',
+                 'sortOrder',
+                 'clientCreatedAtEpochMillis',
+                 'createdAt',
+                 'updatedAt'
+               ],
+               [
+                 'title',
+                 'status',
+                 'loggedDate',
+                 'activeMonth',
+                 'targetDate',
+                 'carryoverCount',
+                 'originTaskId',
+                 'resolvedAtEpochMillis',
+                 'sortOrder',
+                 'clientCreatedAtEpochMillis',
+                 'createdAt',
+                 'updatedAt'
+               ]
+             ) &&
              data.title is string &&
-             data.title.size() >= 1 &&
              data.title.size() <= 500 &&
              data.title.trim().size() >= 1 &&
              isValidTaskStatus(data.status) &&
              isValidLocalDate(data.loggedDate) &&
              isValidYearMonth(data.activeMonth) &&
              (!('targetDate' in data) || isValidLocalDate(data.targetDate)) &&
-             data.carryoverCount is int &&
-             data.carryoverCount >= 0 &&
-             data.carryoverCount <= 1000 &&
+             isIntInRange(data.carryoverCount, 0, 1000) &&
              hasValidCarryoverOrigin(data, taskId) &&
-             (!('resolvedAtEpochMillis' in data) || (data.resolvedAtEpochMillis is int && data.resolvedAtEpochMillis >= 0)) &&
-             data.sortOrder is int &&
-             data.sortOrder >= 0 &&
-             data.sortOrder <= 1000000 &&
-             data.clientCreatedAtEpochMillis is int &&
-             data.clientCreatedAtEpochMillis >= 0 &&
-             data.createdAt is timestamp &&
-             data.createdAt <= request.time &&
-             data.updatedAt is timestamp &&
-             data.updatedAt <= request.time;
+             (!('resolvedAtEpochMillis' in data) || isNonNegInt(data.resolvedAtEpochMillis)) &&
+             isIntInRange(data.sortOrder, 0, 1000000) &&
+             isNonNegInt(data.clientCreatedAtEpochMillis) &&
+             isBoundedTimestamp(data.createdAt) &&
+             isBoundedTimestamp(data.updatedAt);
     }
 
     function isValidArchivedMonth(data, monthId) {
-      return data.keys().hasAll(['yearMonth', 'archivedAt']) &&
-             data.keys().hasOnly(['yearMonth', 'archivedAt']) &&
-             isValidYearMonth(monthId) &&
+      return hasValidKeys(data, ['yearMonth', 'archivedAt'], ['yearMonth', 'archivedAt']) &&
              data.yearMonth == monthId &&
-             data.archivedAt is timestamp &&
-             data.archivedAt <= request.time;
+             isBoundedTimestamp(data.archivedAt);
     }
 
     // --- USER-SCOPED JOURNAL METADATA ---
 
     match /users/{userId}/journal_meta/state {
-      allow get: if isOwner(userId);
+      allow get, delete: if isOwner(userId);
 
       allow create: if isOwner(userId) && isValidJournalMeta(incoming());
 
@@ -124,8 +133,6 @@ service cloud.firestore {
                        isValidJournalMeta(incoming()) &&
                        incoming().activeYearMonth >= existing().activeYearMonth &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['activeYearMonth', 'lastDailyReflectionDate', 'updatedAt']);
-
-      allow delete: if isOwner(userId);
     }
 
     // --- USER-SCOPED JOURNAL TASKS ---
@@ -169,7 +176,8 @@ service cloud.firestore {
     // --- USER-SCOPED ARCHIVED MONTHS INDEX ---
 
     match /users/{userId}/archived_months/{monthId} {
-      allow get: if isOwner(userId) && isValidYearMonth(monthId);
+      // Self-service account deletion uses delete to permanently wipe all archived_months documents
+      allow get, delete: if isOwner(userId) && isValidYearMonth(monthId);
 
       // Ownership isolated strictly by {userId} path wildcard; no existing() reference on subcollection list
       allow list: if isOwner(userId);
@@ -180,9 +188,6 @@ service cloud.firestore {
 
       // Archived month index records are immutable once created
       allow update: if false;
-
-      // Allows self-service account deletion to permanently wipe all archived_months documents
-      allow delete: if isOwner(userId) && isValidYearMonth(monthId);
     }
   }
 }
