@@ -32,8 +32,8 @@ import net.neoturbine.seshat.domain.model.RolloverMode
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.port.ClockProvider
 import net.neoturbine.seshat.domain.port.ConnectivityRepository
-import net.neoturbine.seshat.domain.port.RolloverDraftRepository
 import net.neoturbine.seshat.domain.port.TaskRepository
+import net.neoturbine.seshat.domain.port.UserDraftsRepository
 import net.neoturbine.seshat.domain.usecase.BuildRolloverQueueUseCase
 import net.neoturbine.seshat.domain.usecase.ExecuteMonthlyReflectionUseCase
 import net.neoturbine.seshat.presentation.DebouncedDraftWriter
@@ -48,7 +48,7 @@ class MonthlyReflectionViewModel(
     private val executeMonthlyReflectionUseCase: ExecuteMonthlyReflectionUseCase,
     private val clockProvider: ClockProvider,
     private val connectivityRepository: ConnectivityRepository,
-    private val rolloverDraftRepository: RolloverDraftRepository,
+    private val userDraftsRepository: UserDraftsRepository,
 ) : ViewModel() {
     private val _uiState =
         MutableStateFlow(
@@ -264,7 +264,7 @@ class MonthlyReflectionViewModel(
 
         val inMemoryDraft = if (!showLoading && hasLoadedQueue) buildDraftFromItems(_uiState.value.items) else null
         val savedDraft =
-            inMemoryDraft ?: runDraftIo(fallback = RolloverDraft.EMPTY) { rolloverDraftRepository.getDraft() }
+            inMemoryDraft ?: runDraftIo(fallback = RolloverDraft.EMPTY) { userDraftsRepository.getRolloverDraft() }
         val mergedItems = mergeQueueWithDraft(queue = queue, draft = savedDraft, today = today)
         val prunedDraft = buildDraftFromItems(mergedItems)
 
@@ -481,7 +481,11 @@ class MonthlyReflectionViewModel(
         if (draftClearedAfterCompletion) return
         val draft = buildDraftFromItems(_uiState.value.items)
         runDraftIo {
-            if (draft.isEmpty) rolloverDraftRepository.clearDraft() else rolloverDraftRepository.saveDraft(draft)
+            if (draft.isEmpty) {
+                userDraftsRepository.clearRolloverDraft()
+            } else {
+                userDraftsRepository.saveRolloverDraft(draft)
+            }
         }
     }
 
@@ -489,7 +493,7 @@ class MonthlyReflectionViewModel(
         draftWriter.cancelPending()
         draftWriter.withWriteLock {
             draftClearedAfterCompletion = true
-            runDraftIo { rolloverDraftRepository.clearDraft() }
+            runDraftIo { userDraftsRepository.clearRolloverDraft() }
         }
     }
 

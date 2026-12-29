@@ -22,9 +22,8 @@ import net.neoturbine.seshat.data.remote.CrashlyticsDiagnosticReporter
 import net.neoturbine.seshat.data.repository.AndroidConnectivityRepository
 import net.neoturbine.seshat.data.repository.DataStoreDiagnosticsConsentRepository
 import net.neoturbine.seshat.data.repository.DataStorePreferencesRepository
-import net.neoturbine.seshat.data.repository.DataStoreQuickCaptureDraftRepository
-import net.neoturbine.seshat.data.repository.DataStoreRolloverDraftRepository
 import net.neoturbine.seshat.data.repository.DataStoreSilentSignInSuppressionStore
+import net.neoturbine.seshat.data.repository.DataStoreUserDraftsRepository
 import net.neoturbine.seshat.data.repository.FirebaseAuthSessionRepository
 import net.neoturbine.seshat.data.repository.FirestoreTaskRepository
 import net.neoturbine.seshat.data.repository.RawOpenSourceLicensesRepository
@@ -38,11 +37,10 @@ import net.neoturbine.seshat.domain.port.DiagnosticsConsentRepository
 import net.neoturbine.seshat.domain.port.JournalExportSerializer
 import net.neoturbine.seshat.domain.port.JournalPreferencesRepository
 import net.neoturbine.seshat.domain.port.OpenSourceLicensesRepository
-import net.neoturbine.seshat.domain.port.QuickCaptureDraftRepository
 import net.neoturbine.seshat.domain.port.ReflectionStatusObserver
-import net.neoturbine.seshat.domain.port.RolloverDraftRepository
 import net.neoturbine.seshat.domain.port.SystemClockProvider
 import net.neoturbine.seshat.domain.port.TaskRepository
+import net.neoturbine.seshat.domain.port.UserDraftsRepository
 import net.neoturbine.seshat.domain.usecase.BuildArchiveUseCase
 import net.neoturbine.seshat.domain.usecase.BuildJournalExportUseCase
 import net.neoturbine.seshat.domain.usecase.BuildMonthFeedUseCase
@@ -248,8 +246,7 @@ class SeshatContainer internal constructor(
     internal fun createAuthSessionCleanup(onCleanupStateChanged: (Boolean) -> Unit = {}): AuthSessionCleanup =
         AuthSessionCleanup(
             initialUserId = authSessionRepository.currentAccount()?.uid ?: activeSessionUserId,
-            clearRolloverDraft = { userId -> createRolloverDraftRepository(userId).clearDraft() },
-            clearQuickCaptureDraft = { userId -> createQuickCaptureDraftRepository(userId).clearDraft() },
+            clearUserDrafts = { userId -> createUserDraftsRepository(userId).clearAllDrafts() },
             clearActiveSession = ::clearActiveSession,
             clearFirestorePersistence = firestoreManager::clearPersistence,
             onAccountTransition = { newUserId -> reflectionWidgetCoordinator.onAuthTransition(newUserId) },
@@ -266,16 +263,9 @@ class SeshatContainer internal constructor(
                 diagnosticReporter = diagnosticReporter,
             )
 
-    private fun createRolloverDraftRepository(userId: String): RolloverDraftRepository =
-        overrides.rolloverDraftRepositoryFactory?.invoke(userId)
-            ?: DataStoreRolloverDraftRepository(
-                context = appContext,
-                userId = userId,
-            )
-
-    private fun createQuickCaptureDraftRepository(userId: String): QuickCaptureDraftRepository =
-        overrides.quickCaptureDraftRepositoryFactory?.invoke(userId)
-            ?: DataStoreQuickCaptureDraftRepository(
+    private fun createUserDraftsRepository(userId: String): UserDraftsRepository =
+        overrides.userDraftsRepositoryFactory?.invoke(userId)
+            ?: DataStoreUserDraftsRepository(
                 context = appContext,
                 userId = userId,
             )
@@ -304,11 +294,7 @@ class SeshatContainer internal constructor(
     ) {
         val taskRepository: TaskRepository by lazy { createTaskRepository(userId) }
 
-        val rolloverDraftRepository: RolloverDraftRepository by lazy { createRolloverDraftRepository(userId) }
-
-        val quickCaptureDraftRepository: QuickCaptureDraftRepository by lazy {
-            createQuickCaptureDraftRepository(userId)
-        }
+        val userDraftsRepository: UserDraftsRepository by lazy { createUserDraftsRepository(userId) }
 
         val executeMonthlyReflectionUseCase: ExecuteMonthlyReflectionUseCase by lazy {
             ExecuteMonthlyReflectionUseCase(
@@ -338,8 +324,7 @@ class SeshatContainer internal constructor(
                         evaluateReflectionStatusUseCase = evaluateReflectionStatusUseCase,
                         clockProvider = clockProvider,
                         connectivityRepository = connectivityRepository,
-                        rolloverDraftRepository = rolloverDraftRepository,
-                        quickCaptureDraftRepository = quickCaptureDraftRepository,
+                        userDraftsRepository = userDraftsRepository,
                         savedStateHandle = createSavedStateHandle(),
                         reflectionStatusObserver = reflectionStatusObserverForUser(userId),
                     )
@@ -351,7 +336,7 @@ class SeshatContainer internal constructor(
                         executeMonthlyReflectionUseCase = executeMonthlyReflectionUseCase,
                         clockProvider = clockProvider,
                         connectivityRepository = connectivityRepository,
-                        rolloverDraftRepository = rolloverDraftRepository,
+                        userDraftsRepository = userDraftsRepository,
                     )
                 }
                 initializer {
@@ -402,8 +387,7 @@ internal data class SeshatContainerOverrides(
     val connectivityRepository: ConnectivityRepository? = null,
     val openSourceLicensesRepository: OpenSourceLicensesRepository? = null,
     val taskRepositoryFactory: ((String) -> TaskRepository)? = null,
-    val rolloverDraftRepositoryFactory: ((String) -> RolloverDraftRepository)? = null,
-    val quickCaptureDraftRepositoryFactory: ((String) -> QuickCaptureDraftRepository)? = null,
+    val userDraftsRepositoryFactory: ((String) -> UserDraftsRepository)? = null,
     val firestoreManager: FirestoreInstanceManager? = null,
     val widgetSurface: ReflectionWidgetSurface? = null,
     val widgetWorkScheduler: ReflectionWidgetWorkScheduler? = null,

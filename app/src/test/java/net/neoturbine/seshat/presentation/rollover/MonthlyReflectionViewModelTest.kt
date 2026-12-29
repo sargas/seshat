@@ -14,14 +14,14 @@ import net.neoturbine.seshat.domain.model.RolloverMode
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.port.ConnectivityRepository
-import net.neoturbine.seshat.domain.port.RolloverDraftRepository
 import net.neoturbine.seshat.domain.port.TaskRepository
+import net.neoturbine.seshat.domain.port.UserDraftsRepository
 import net.neoturbine.seshat.domain.usecase.BuildRolloverQueueUseCase
 import net.neoturbine.seshat.domain.usecase.ExecuteMonthlyReflectionUseCase
 import net.neoturbine.seshat.testutil.FakeClockProvider
 import net.neoturbine.seshat.testutil.FakeConnectivityRepository
-import net.neoturbine.seshat.testutil.FakeRolloverDraftRepository
 import net.neoturbine.seshat.testutil.FakeTaskRepository
+import net.neoturbine.seshat.testutil.FakeUserDraftsRepository
 import net.neoturbine.seshat.testutil.MainDispatcherRule
 import net.neoturbine.seshat.testutil.testTask
 import org.junit.Assert.assertEquals
@@ -49,7 +49,7 @@ class MonthlyReflectionViewModelTest {
         today: LocalDate = LocalDate.of(2026, 12, 1),
         clock: FakeClockProvider = FakeClockProvider(today),
         connectivity: ConnectivityRepository = FakeConnectivityRepository(),
-        draftRepo: RolloverDraftRepository = FakeRolloverDraftRepository(),
+        draftRepo: UserDraftsRepository = FakeUserDraftsRepository(),
         idGenerator: ((String, YearMonth) -> String)? = null,
     ): MonthlyReflectionViewModel {
         val queueUseCase = BuildRolloverQueueUseCase()
@@ -76,7 +76,7 @@ class MonthlyReflectionViewModelTest {
             executeMonthlyReflectionUseCase = executeUseCase,
             clockProvider = clock,
             connectivityRepository = connectivity,
-            rolloverDraftRepository = draftRepo,
+            userDraftsRepository = draftRepo,
         )
     }
 
@@ -330,7 +330,7 @@ class MonthlyReflectionViewModelTest {
                             ),
                         ),
                 )
-            val draftRepo = FakeRolloverDraftRepository()
+            val draftRepo = FakeUserDraftsRepository()
 
             // First session: select Edit & Carry, clear target date, type edited title, flush immediately
             val firstVm = createViewModel(repo = repo, draftRepo = draftRepo)
@@ -342,10 +342,10 @@ class MonthlyReflectionViewModelTest {
             firstVm.onIntent(MonthlyReflectionIntent.FlushDraft)
             advanceUntilIdle()
 
-            assertEquals(1, draftRepo.currentDraft.entries.size)
+            assertEquals(1, draftRepo.currentRolloverDraft.entries.size)
             assertEquals(
                 RolloverDecision.EditAndCarryOver(newTitle = "Book AWS exam", targetDate = null),
-                draftRepo.currentDraft.entries.getValue("t-1"),
+                draftRepo.currentRolloverDraft.entries.getValue("t-1"),
             )
 
             // Reopen fresh ViewModel -> restores choice, edited title, and explicitly cleared null target date
@@ -370,7 +370,7 @@ class MonthlyReflectionViewModelTest {
             advanceUntilIdle()
 
             assertEquals(dec, repo.currentMonth)
-            assertTrue(draftRepo.currentDraft.isEmpty)
+            assertTrue(draftRepo.currentRolloverDraft.isEmpty)
         }
 
     @Test
@@ -404,8 +404,8 @@ class MonthlyReflectionViewModelTest {
                         ),
                 )
             val draftRepo =
-                FakeRolloverDraftRepository(
-                    initialDraft =
+                FakeUserDraftsRepository(
+                    initialRolloverDraft =
                         RolloverDraft(
                             mapOf(
                                 "mar-open" to RolloverDecision.CarryOver,
@@ -424,7 +424,7 @@ class MonthlyReflectionViewModelTest {
             assertEquals(RolloverDraftChoice.CARRY_OVER, itemsById.getValue("mar-open").selectedChoice)
             assertNull(itemsById.getValue("apr-open").selectedChoice)
             // Resolved March task pruned from persisted draft
-            assertEquals(setOf("mar-open"), draftRepo.currentDraft.entries.keys)
+            assertEquals(setOf("mar-open"), draftRepo.currentRolloverDraft.entries.keys)
         }
 
     @Test
@@ -442,7 +442,7 @@ class MonthlyReflectionViewModelTest {
                             ),
                         ),
                 )
-            val draftRepo = FakeRolloverDraftRepository()
+            val draftRepo = FakeUserDraftsRepository()
             val viewModel = createViewModel(repo = repo, today = LocalDate.of(2026, 12, 2), draftRepo = draftRepo)
             val effects = collectEffects(viewModel)
             advanceUntilIdle()
@@ -480,7 +480,7 @@ class MonthlyReflectionViewModelTest {
             advanceUntilIdle()
 
             assertEquals(dec, repo.currentMonth)
-            assertTrue(draftRepo.currentDraft.isEmpty)
+            assertTrue(draftRepo.currentRolloverDraft.isEmpty)
             assertEquals(listOf(MonthlyReflectionEffect.RolloverCompleted(dec)), effects)
         }
 
@@ -499,13 +499,13 @@ class MonthlyReflectionViewModelTest {
                             ),
                         ),
                 )
-            val draftRepo = FakeRolloverDraftRepository()
+            val draftRepo = FakeUserDraftsRepository()
             val viewModel = createViewModel(repo = repo, today = LocalDate.of(2026, 12, 2), draftRepo = draftRepo)
             advanceUntilIdle()
 
             viewModel.onIntent(MonthlyReflectionIntent.SelectChoice("t-1", RolloverDraftChoice.MARK_DONE))
             advanceUntilIdle()
-            assertFalse(draftRepo.currentDraft.isEmpty)
+            assertFalse(draftRepo.currentRolloverDraft.isEmpty)
 
             // Another device finishes December rollover
             repo.setActiveMonth(dec)
@@ -519,7 +519,7 @@ class MonthlyReflectionViewModelTest {
                     .isEmpty(),
             )
             assertNull(viewModel.uiState.value.error)
-            assertTrue(draftRepo.currentDraft.isEmpty)
+            assertTrue(draftRepo.currentRolloverDraft.isEmpty)
         }
 
     @Test
@@ -661,14 +661,14 @@ class MonthlyReflectionViewModelTest {
                             ),
                         ),
                 )
-            val draftRepo = FakeRolloverDraftRepository()
+            val draftRepo = FakeUserDraftsRepository()
             val viewModel = createViewModel(repo = repo, today = LocalDate.of(2026, 12, 2), draftRepo = draftRepo)
             val effects = collectEffects(viewModel)
             advanceUntilIdle()
 
             viewModel.onIntent(MonthlyReflectionIntent.SelectChoice("t-1", RolloverDraftChoice.MARK_DONE))
             advanceUntilIdle()
-            assertFalse(draftRepo.currentDraft.isEmpty)
+            assertFalse(draftRepo.currentRolloverDraft.isEmpty)
 
             // Another device finishes December rollover while this screen is open
             repo.setActiveMonth(dec)
@@ -682,7 +682,7 @@ class MonthlyReflectionViewModelTest {
                 viewModel.uiState.value.items
                     .isEmpty(),
             )
-            assertTrue(draftRepo.currentDraft.isEmpty)
+            assertTrue(draftRepo.currentRolloverDraft.isEmpty)
             assertEquals(
                 listOf(MonthlyReflectionEffect.AlreadyCompletedExternally(RolloverMode.MONTHLY_ADVANCE)),
                 effects,
@@ -699,7 +699,7 @@ class MonthlyReflectionViewModelTest {
                     loggedDate = LocalDate.of(2026, 11, 29),
                 )
             val repo = FakeTaskRepository(initialMonth = dec, initialTasks = listOf(lateTask))
-            val draftRepo = FakeRolloverDraftRepository()
+            val draftRepo = FakeUserDraftsRepository()
             val viewModel = createViewModel(repo = repo, today = LocalDate.of(2026, 12, 4), draftRepo = draftRepo)
             val effects = collectEffects(viewModel)
             advanceUntilIdle()
@@ -707,7 +707,7 @@ class MonthlyReflectionViewModelTest {
             assertEquals(RolloverMode.LATE_SYNCED_RECOVERY, viewModel.uiState.value.mode)
             viewModel.onIntent(MonthlyReflectionIntent.SelectChoice("late-nov-1", RolloverDraftChoice.CARRY_OVER))
             advanceUntilIdle()
-            assertFalse(draftRepo.currentDraft.isEmpty)
+            assertFalse(draftRepo.currentRolloverDraft.isEmpty)
 
             // Another device resolves the late-synced task
             repo.updateTask(
@@ -721,7 +721,7 @@ class MonthlyReflectionViewModelTest {
                 viewModel.uiState.value.items
                     .isEmpty(),
             )
-            assertTrue(draftRepo.currentDraft.isEmpty)
+            assertTrue(draftRepo.currentRolloverDraft.isEmpty)
             assertEquals(
                 listOf(MonthlyReflectionEffect.AlreadyCompletedExternally(RolloverMode.LATE_SYNCED_RECOVERY)),
                 effects,

@@ -22,9 +22,8 @@ import net.neoturbine.seshat.testutil.FakeAuthSessionRepository
 import net.neoturbine.seshat.testutil.FakeConnectivityRepository
 import net.neoturbine.seshat.testutil.FakeDiagnosticsConsentRepository
 import net.neoturbine.seshat.testutil.FakeOpenSourceLicensesRepository
-import net.neoturbine.seshat.testutil.FakeQuickCaptureDraftRepository
-import net.neoturbine.seshat.testutil.FakeRolloverDraftRepository
 import net.neoturbine.seshat.testutil.FakeTaskRepository
+import net.neoturbine.seshat.testutil.FakeUserDraftsRepository
 import net.neoturbine.seshat.testutil.MainDispatcherRule
 import net.neoturbine.seshat.testutil.RecordingCrashDiagnosticsCollectionController
 import net.neoturbine.seshat.widget.ReflectionWidgetSurface
@@ -141,8 +140,7 @@ class SeshatContainerTest {
                         SeshatContainerOverrides(
                             authSessionRepository = FakeAuthSessionRepository(),
                             taskRepositoryFactory = { aliceRepo },
-                            rolloverDraftRepositoryFactory = { FakeRolloverDraftRepository() },
-                            quickCaptureDraftRepositoryFactory = { FakeQuickCaptureDraftRepository() },
+                            userDraftsRepositoryFactory = { FakeUserDraftsRepository() },
                             widgetSurface = mock(ReflectionWidgetSurface::class.java),
                             widgetWorkScheduler = mock(ReflectionWidgetWorkScheduler::class.java),
                             firestoreManager =

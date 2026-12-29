@@ -15,17 +15,15 @@ import net.neoturbine.seshat.domain.model.RolloverDraft
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.port.ConnectivityRepository
-import net.neoturbine.seshat.domain.port.QuickCaptureDraftRepository
 import net.neoturbine.seshat.domain.port.ReflectionStatusObserver
-import net.neoturbine.seshat.domain.port.RolloverDraftRepository
 import net.neoturbine.seshat.domain.port.TaskRepository
+import net.neoturbine.seshat.domain.port.UserDraftsRepository
 import net.neoturbine.seshat.domain.usecase.BuildMonthFeedUseCase
 import net.neoturbine.seshat.domain.usecase.EvaluateReflectionStatusUseCase
 import net.neoturbine.seshat.testutil.FakeClockProvider
 import net.neoturbine.seshat.testutil.FakeConnectivityRepository
-import net.neoturbine.seshat.testutil.FakeQuickCaptureDraftRepository
-import net.neoturbine.seshat.testutil.FakeRolloverDraftRepository
 import net.neoturbine.seshat.testutil.FakeTaskRepository
+import net.neoturbine.seshat.testutil.FakeUserDraftsRepository
 import net.neoturbine.seshat.testutil.MainDispatcherRule
 import net.neoturbine.seshat.testutil.testTask
 import org.junit.Assert.assertEquals
@@ -70,8 +68,7 @@ class JournalViewModelTest {
     private fun createViewModel(
         taskRepository: TaskRepository = fakeTaskRepo,
         connectivityRepository: ConnectivityRepository = FakeConnectivityRepository(),
-        rolloverDraftRepository: RolloverDraftRepository = FakeRolloverDraftRepository(),
-        quickCaptureDraftRepository: QuickCaptureDraftRepository = FakeQuickCaptureDraftRepository(),
+        userDraftsRepository: UserDraftsRepository = FakeUserDraftsRepository(),
         reflectionStatusObserver: ReflectionStatusObserver = ReflectionStatusObserver.NoOp,
         idGenerator: () -> String = { "task-1" },
         savedStateHandle: SavedStateHandle = SavedStateHandle(),
@@ -82,8 +79,7 @@ class JournalViewModelTest {
             evaluateReflectionStatusUseCase = EvaluateReflectionStatusUseCase(),
             clockProvider = fakeClock,
             connectivityRepository = connectivityRepository,
-            rolloverDraftRepository = rolloverDraftRepository,
-            quickCaptureDraftRepository = quickCaptureDraftRepository,
+            userDraftsRepository = userDraftsRepository,
             reflectionStatusObserver = reflectionStatusObserver,
             idGenerator = idGenerator,
             savedStateHandle = savedStateHandle,
@@ -639,11 +635,11 @@ class JournalViewModelTest {
     @Test
     fun `tracks rollover draft in progress for open prior-month tasks without re-sorting feeds`() =
         runTest {
-            val draftRepo = FakeRolloverDraftRepository()
+            val draftRepo = FakeUserDraftsRepository()
             val vm =
                 createViewModel(
                     idGenerator = { "draft-task-1" },
-                    rolloverDraftRepository = draftRepo,
+                    userDraftsRepository = draftRepo,
                 )
             collectUiState(vm)
             advanceUntilIdle()
@@ -661,7 +657,7 @@ class JournalViewModelTest {
             val feedBeforeDraft = vm.uiState.value.feed
 
             // Saving a local draft flips hasRolloverDraftInProgress true without re-sorting feed
-            draftRepo.saveDraft(RolloverDraft(mapOf("draft-task-1" to RolloverDecision.CarryOver)))
+            draftRepo.saveRolloverDraft(RolloverDraft(mapOf("draft-task-1" to RolloverDecision.CarryOver)))
             advanceUntilIdle()
 
             assertTrue(vm.uiState.value.hasRolloverDraftInProgress)
@@ -696,8 +692,8 @@ class JournalViewModelTest {
     @Test
     fun `quick capture write failure restores and persists draft text and emits storage error`() =
         runTest(testDispatcher) {
-            val draftRepo = FakeQuickCaptureDraftRepository()
-            val vm = createViewModel(quickCaptureDraftRepository = draftRepo)
+            val draftRepo = FakeUserDraftsRepository()
+            val vm = createViewModel(userDraftsRepository = draftRepo)
             val effects = collectEffects(vm)
             collectUiState(vm)
             advanceUntilIdle()
@@ -706,7 +702,7 @@ class JournalViewModelTest {
             capture("  Call the plumber  ", vm)
 
             assertEquals("Call the plumber", vm.captureText.value)
-            assertEquals("Call the plumber", draftRepo.currentDraft)
+            assertEquals("Call the plumber", draftRepo.currentQuickCaptureDraft)
             assertEquals(listOf(JournalEffect.ShowStorageError), effects)
             assertTrue(vm.uiState.value.feed.isEmpty)
         }
@@ -983,11 +979,11 @@ class JournalViewModelTest {
     @Test
     fun `quick capture draft restores on startup, debounces typing, flushes immediately, and clears on submit`() =
         runTest(testDispatcher) {
-            val draftRepo = FakeQuickCaptureDraftRepository(initialDraft = "Pick up dry cleaning ")
+            val draftRepo = FakeUserDraftsRepository(initialQuickCaptureDraft = "Pick up dry cleaning ")
             val firstVm =
                 createViewModel(
                     idGenerator = { "draft-task-1" },
-                    quickCaptureDraftRepository = draftRepo,
+                    userDraftsRepository = draftRepo,
                 )
             val stateEmissions = mutableListOf<JournalUiState>()
             backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
@@ -1003,20 +999,20 @@ class JournalViewModelTest {
             firstVm.onIntent(JournalIntent.CaptureTextChanged("Pick up dry cleaning on"))
             advanceTimeBy(100L)
             firstVm.onIntent(JournalIntent.CaptureTextChanged("Pick up dry cleaning on Friday"))
-            assertEquals(0, draftRepo.saveCalls)
+            assertEquals(0, draftRepo.quickCaptureSaveCalls)
 
             // FlushCaptureDraft persists immediately without waiting for debounce timer
             firstVm.onIntent(JournalIntent.FlushCaptureDraft)
             advanceUntilIdle()
-            assertEquals(1, draftRepo.saveCalls)
-            assertEquals("Pick up dry cleaning on Friday", draftRepo.currentDraft)
+            assertEquals(1, draftRepo.quickCaptureSaveCalls)
+            assertEquals("Pick up dry cleaning on Friday", draftRepo.currentQuickCaptureDraft)
             assertEquals(emissionsAfterRestore, stateEmissions.size)
 
             // Recreating ViewModel (app eviction / restart) restores the flushed draft quietly
             val restartedVm =
                 createViewModel(
                     idGenerator = { "draft-task-2" },
-                    quickCaptureDraftRepository = draftRepo,
+                    userDraftsRepository = draftRepo,
                 )
             collectUiState(restartedVm)
             advanceUntilIdle()
@@ -1026,8 +1022,8 @@ class JournalViewModelTest {
             restartedVm.onIntent(JournalIntent.SubmitCapture)
             advanceUntilIdle()
             assertEquals("", restartedVm.captureText.value)
-            assertEquals("", draftRepo.currentDraft)
-            assertEquals(1, draftRepo.clearCalls)
+            assertEquals("", draftRepo.currentQuickCaptureDraft)
+            assertEquals(1, draftRepo.quickCaptureClearCalls)
             assertEquals("Pick up dry cleaning on Friday", fakeTaskRepo.getTaskById("draft-task-2")?.title)
         }
 
@@ -1039,23 +1035,23 @@ class JournalViewModelTest {
             var savedDraft = "Stale disk draft"
 
             val slowDraftRepo =
-                object : QuickCaptureDraftRepository {
-                    override suspend fun getDraft(): String {
+                object : UserDraftsRepository by FakeUserDraftsRepository() {
+                    override suspend fun getQuickCaptureDraft(): String {
                         readStarted.complete(Unit)
                         releaseRead.await()
                         return savedDraft
                     }
 
-                    override suspend fun saveDraft(text: String) {
+                    override suspend fun saveQuickCaptureDraft(text: String) {
                         savedDraft = text
                     }
 
-                    override suspend fun clearDraft() {
+                    override suspend fun clearQuickCaptureDraft() {
                         savedDraft = ""
                     }
                 }
 
-            val draftVm = createViewModel(quickCaptureDraftRepository = slowDraftRepo)
+            val draftVm = createViewModel(userDraftsRepository = slowDraftRepo)
             testScheduler.runCurrent()
             assertTrue(readStarted.isCompleted)
 
@@ -1081,12 +1077,12 @@ class JournalViewModelTest {
                         fakeTaskRepo.createTask(task)
                     }
                 }
-            val draftRepo = FakeQuickCaptureDraftRepository(initialDraft = "First task")
+            val draftRepo = FakeUserDraftsRepository(initialQuickCaptureDraft = "First task")
             val draftVm =
                 createViewModel(
                     taskRepository = gatedTaskRepo,
                     idGenerator = { "in-flight-1" },
-                    quickCaptureDraftRepository = draftRepo,
+                    userDraftsRepository = draftRepo,
                 )
             collectUiState(draftVm)
             advanceUntilIdle()
@@ -1103,16 +1099,16 @@ class JournalViewModelTest {
             // First task succeeded and second task's draft was NOT wiped
             assertEquals("First task", fakeTaskRepo.getTaskById("in-flight-1")?.title)
             assertEquals("Second task in progress", draftVm.captureText.value)
-            assertEquals("Second task in progress", draftRepo.currentDraft)
+            assertEquals("Second task in progress", draftRepo.currentQuickCaptureDraft)
         }
 
     @Test
     fun `clearing capture text clears persisted draft and transient draft IO errors stay quiet`() =
         runTest(testDispatcher) {
-            val draftRepo = FakeQuickCaptureDraftRepository(initialDraft = "Initial saved draft")
-            draftRepo.failNextRead = true
+            val draftRepo = FakeUserDraftsRepository(initialQuickCaptureDraft = "Initial saved draft")
+            draftRepo.failNextQuickCaptureRead = true
 
-            val resilientVm = createViewModel(quickCaptureDraftRepository = draftRepo)
+            val resilientVm = createViewModel(userDraftsRepository = draftRepo)
             collectUiState(resilientVm)
             val effects = collectEffects(resilientVm)
             advanceUntilIdle()
@@ -1122,19 +1118,19 @@ class JournalViewModelTest {
             assertTrue(effects.isEmpty())
 
             // Failed write stays quiet and subsequent edit still persists
-            draftRepo.failNextWrite = true
+            draftRepo.failNextQuickCaptureWrite = true
             resilientVm.onIntent(JournalIntent.CaptureTextChanged("Draft A"))
             advanceUntilIdle()
             assertTrue(effects.isEmpty())
 
             resilientVm.onIntent(JournalIntent.CaptureTextChanged("Draft B"))
             advanceUntilIdle()
-            assertEquals("Draft B", draftRepo.currentDraft)
+            assertEquals("Draft B", draftRepo.currentQuickCaptureDraft)
 
             // Deleting back to blank clears the persisted draft
             resilientVm.onIntent(JournalIntent.CaptureTextChanged("   "))
             advanceUntilIdle()
-            assertEquals("", draftRepo.currentDraft)
+            assertEquals("", draftRepo.currentQuickCaptureDraft)
             assertTrue(effects.isEmpty())
         }
 
@@ -1168,8 +1164,8 @@ class JournalViewModelTest {
                     initialMonth = nov,
                     initialTasks = listOf(testTask(id = "nov-yesterday", title = "November yesterday task")),
                 )
-            val draftRepo = FakeRolloverDraftRepository()
-            val vm = createViewModel(taskRepository = repo, rolloverDraftRepository = draftRepo)
+            val draftRepo = FakeUserDraftsRepository()
+            val vm = createViewModel(taskRepository = repo, userDraftsRepository = draftRepo)
             collectUiState(vm)
             advanceUntilIdle()
 
@@ -1193,7 +1189,7 @@ class JournalViewModelTest {
             assertFalse(vm.uiState.value.hasRolloverDraftInProgress)
 
             // Saving a catch-up draft flips hasRolloverDraftInProgress to true
-            draftRepo.saveDraft(RolloverDraft(mapOf("oct-late" to RolloverDecision.CarryOver)))
+            draftRepo.saveRolloverDraft(RolloverDraft(mapOf("oct-late" to RolloverDecision.CarryOver)))
             advanceUntilIdle()
 
             assertTrue(vm.uiState.value.hasRolloverDraftInProgress)

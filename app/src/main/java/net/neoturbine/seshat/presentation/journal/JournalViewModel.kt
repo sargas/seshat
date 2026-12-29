@@ -34,10 +34,9 @@ import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.port.ClockProvider
 import net.neoturbine.seshat.domain.port.ConnectivityRepository
-import net.neoturbine.seshat.domain.port.QuickCaptureDraftRepository
 import net.neoturbine.seshat.domain.port.ReflectionStatusObserver
-import net.neoturbine.seshat.domain.port.RolloverDraftRepository
 import net.neoturbine.seshat.domain.port.TaskRepository
+import net.neoturbine.seshat.domain.port.UserDraftsRepository
 import net.neoturbine.seshat.domain.usecase.BuildMonthFeedUseCase
 import net.neoturbine.seshat.domain.usecase.EvaluateReflectionStatusUseCase
 import java.time.LocalDate
@@ -52,8 +51,7 @@ class JournalViewModel(
     private val evaluateReflectionStatusUseCase: EvaluateReflectionStatusUseCase = EvaluateReflectionStatusUseCase(),
     private val clockProvider: ClockProvider,
     private val connectivityRepository: ConnectivityRepository,
-    rolloverDraftRepository: RolloverDraftRepository,
-    quickCaptureDraftRepository: QuickCaptureDraftRepository,
+    userDraftsRepository: UserDraftsRepository,
     private val savedStateHandle: SavedStateHandle,
     reflectionStatusObserver: ReflectionStatusObserver = ReflectionStatusObserver.NoOp,
     private val idGenerator: () -> String = { UUID.randomUUID().toString() },
@@ -63,7 +61,7 @@ class JournalViewModel(
     private val captureDraftController =
         QuickCaptureDraftController(
             scope = viewModelScope,
-            draftRepository = quickCaptureDraftRepository,
+            userDraftsRepository = userDraftsRepository,
         )
     val captureText: StateFlow<String> = captureDraftController.captureText
 
@@ -77,7 +75,7 @@ class JournalViewModel(
     val effects: Flow<JournalEffect> = _effects.receiveAsFlow()
 
     private val offlineFlow: Flow<Boolean> = connectivityRepository.observeIsOffline()
-    private val rolloverDraftFlow: Flow<RolloverDraft> = rolloverDraftRepository.observeDraft()
+    private val rolloverDraftFlow: Flow<RolloverDraft> = userDraftsRepository.observeRolloverDraft()
 
     @Volatile
     private var latestJournalMeta: JournalMeta? = null

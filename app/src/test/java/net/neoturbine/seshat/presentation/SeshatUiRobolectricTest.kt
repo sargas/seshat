@@ -640,7 +640,7 @@ class SeshatUiRobolectricTest {
         composeTestRule.onNodeWithTag("feed_screen").assertIsDisplayed()
         composeTestRule.onNodeWithTag("feed_month_header").assertTextContains("December 2026")
         composeTestRule.onNodeWithText("Publish updated case studies").assertIsDisplayed()
-        assertTrue(harness.rolloverDraftRepository.draftFlow.value.isEmpty)
+        assertTrue(harness.userDraftsRepository.rolloverDraftFlow.value.isEmpty)
     }
 
     @Test

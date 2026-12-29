@@ -383,8 +383,7 @@ class AuthSessionCoordinatorTest {
             createAuthSessionCleanup = { onCleanupStateChanged ->
                 AuthSessionCleanup(
                     initialUserId = authRepo.currentAccount()?.uid,
-                    clearRolloverDraft = {},
-                    clearQuickCaptureDraft = {},
+                    clearUserDrafts = {},
                     clearActiveSession = {},
                     clearFirestorePersistence = onClearFirestorePersistence,
                     onCleanupStateChanged = onCleanupStateChanged,

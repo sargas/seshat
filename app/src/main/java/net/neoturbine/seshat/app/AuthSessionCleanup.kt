@@ -5,8 +5,7 @@ import kotlinx.coroutines.withContext
 
 internal class AuthSessionCleanup(
     initialUserId: String?,
-    private val clearRolloverDraft: suspend (String) -> Unit,
-    private val clearQuickCaptureDraft: suspend (String) -> Unit = {},
+    private val clearUserDrafts: suspend (String) -> Unit,
     private val clearActiveSession: () -> Unit,
     private val clearFirestorePersistence: suspend () -> Unit,
     private val onAccountTransition: (String?) -> Unit = {},
@@ -35,8 +34,7 @@ internal class AuthSessionCleanup(
                     val cleanupSteps: List<suspend () -> Unit> =
                         listOf(
                             { clearActiveSession() },
-                            { clearRolloverDraft(signedOutUserId) },
-                            { clearQuickCaptureDraft(signedOutUserId) },
+                            { clearUserDrafts(signedOutUserId) },
                             { clearFirestorePersistence() },
                         )
                     var failure: Throwable? = null

@@ -20,7 +20,7 @@ class AuthSessionCleanupTest {
             cleanup.onAccountChanged(null)
 
             assertEquals(
-                listOf("session", "rollover:alice_uid_123", "capture:alice_uid_123", "firestore"),
+                listOf("session", "drafts:alice_uid_123", "firestore"),
                 cleanupEvents,
             )
         }
@@ -36,7 +36,7 @@ class AuthSessionCleanupTest {
             cleanup.onAccountChanged(null)
 
             assertEquals(
-                listOf("session", "rollover:alice_uid_123", "capture:alice_uid_123", "firestore"),
+                listOf("session", "drafts:alice_uid_123", "firestore"),
                 cleanupEvents,
             )
         }
@@ -50,12 +50,11 @@ class AuthSessionCleanupTest {
             val cleanup =
                 AuthSessionCleanup(
                     initialUserId = "alice_uid_123",
-                    clearRolloverDraft = {
+                    clearUserDrafts = {
                         draftClearStarted.complete(Unit)
                         finishDraftClear.await()
-                        cleanupEvents.add("rollover")
+                        cleanupEvents.add("drafts")
                     },
-                    clearQuickCaptureDraft = { cleanupEvents.add("capture") },
                     clearActiveSession = { cleanupEvents.add("session") },
                     clearFirestorePersistence = { cleanupEvents.add("firestore") },
                 )
@@ -66,19 +65,18 @@ class AuthSessionCleanupTest {
             finishDraftClear.complete(Unit)
             cleanupJob.join()
 
-            assertEquals(listOf("session", "rollover", "capture", "firestore"), cleanupEvents)
+            assertEquals(listOf("session", "drafts", "firestore"), cleanupEvents)
         }
 
     @Test
-    fun `subsequent cleanup steps still execute when rollover draft cleanup throws`() =
+    fun `subsequent cleanup steps still execute when user drafts cleanup throws`() =
         runTest {
             val cleanupEvents = mutableListOf<String>()
             val stateChanges = mutableListOf<Boolean>()
             val cleanup =
                 AuthSessionCleanup(
                     initialUserId = "alice_uid_123",
-                    clearRolloverDraft = { throw IllegalStateException("Simulated rollover cleanup error") },
-                    clearQuickCaptureDraft = { userId -> cleanupEvents.add("capture:$userId") },
+                    clearUserDrafts = { throw IllegalStateException("Simulated drafts cleanup error") },
                     clearActiveSession = { cleanupEvents.add("session") },
                     clearFirestorePersistence = { cleanupEvents.add("firestore") },
                     onCleanupStateChanged = { stateChanges.add(it) },
@@ -86,7 +84,7 @@ class AuthSessionCleanupTest {
 
             val failure = runCatching { cleanup.onAccountChanged(null) }.exceptionOrNull()
             assertTrue(failure is IllegalStateException)
-            assertEquals(listOf("session", "capture:alice_uid_123", "firestore"), cleanupEvents)
+            assertEquals(listOf("session", "firestore"), cleanupEvents)
             assertEquals(listOf(true, false), stateChanges)
         }
 
@@ -97,17 +95,16 @@ class AuthSessionCleanupTest {
             val cleanup =
                 AuthSessionCleanup(
                     initialUserId = "alice_uid_123",
-                    clearRolloverDraft = { throw IllegalStateException("Rollover failure") },
-                    clearQuickCaptureDraft = { throw IllegalArgumentException("Capture failure") },
+                    clearUserDrafts = { throw IllegalStateException("Drafts failure") },
                     clearActiveSession = { cleanupEvents.add("session") },
-                    clearFirestorePersistence = { cleanupEvents.add("firestore") },
+                    clearFirestorePersistence = { throw IllegalArgumentException("Firestore failure") },
                 )
 
             val failure = runCatching { cleanup.onAccountChanged(null) }.exceptionOrNull()
             assertTrue(failure is IllegalStateException)
             assertEquals(1, failure?.suppressedExceptions?.size)
             assertTrue(failure?.suppressedExceptions?.first() is IllegalArgumentException)
-            assertEquals(listOf("session", "firestore"), cleanupEvents)
+            assertEquals(listOf("session"), cleanupEvents)
         }
 
     @Test
@@ -117,8 +114,7 @@ class AuthSessionCleanupTest {
             val cleanup =
                 AuthSessionCleanup(
                     initialUserId = null,
-                    clearRolloverDraft = {},
-                    clearQuickCaptureDraft = {},
+                    clearUserDrafts = {},
                     clearActiveSession = {},
                     clearFirestorePersistence = {},
                     onAccountTransition = { transitions.add(it) },
@@ -138,8 +134,7 @@ class AuthSessionCleanupTest {
         events: MutableList<String>,
     ) = AuthSessionCleanup(
         initialUserId = initialUserId,
-        clearRolloverDraft = { userId -> events.add("rollover:$userId") },
-        clearQuickCaptureDraft = { userId -> events.add("capture:$userId") },
+        clearUserDrafts = { userId -> events.add("drafts:$userId") },
         clearActiveSession = { events.add("session") },
         clearFirestorePersistence = { events.add("firestore") },
     )

@@ -15,23 +15,23 @@ import kotlinx.serialization.json.Json
 import net.neoturbine.seshat.domain.model.RolloverDecision
 import net.neoturbine.seshat.domain.model.RolloverDraft
 import net.neoturbine.seshat.domain.model.Task
-import net.neoturbine.seshat.domain.port.RolloverDraftRepository
+import net.neoturbine.seshat.domain.port.UserDraftsRepository
 import java.time.LocalDate
 
 /**
- * Local per-user [RolloverDraftRepository] backed by the shared local drafts Preferences
+ * Local per-user [UserDraftsRepository] backed by the shared local drafts Preferences
  * [DataStore].
  *
  * Excluded from Android Auto Backup and device-to-device transfers by `data_extraction_rules.xml`,
- * keeping uncommitted triage choices isolated by signed-in user ID and separate from
- * cold-start appearance preferences.
+ * keeping unfinished Quick Capture text and uncommitted Monthly Reflection choices isolated by
+ * signed-in user ID and separate from cold-start appearance preferences.
  */
-class DataStoreRolloverDraftRepository(
+class DataStoreUserDraftsRepository(
     private val dataStore: DataStore<Preferences>,
     private val userId: String,
-) : RolloverDraftRepository {
+) : UserDraftsRepository {
     init {
-        require(userId.isNotBlank()) { "User ID must not be blank for rollover drafts." }
+        require(userId.isNotBlank()) { "User ID must not be blank for user drafts." }
     }
 
     constructor(
@@ -42,30 +42,63 @@ class DataStoreRolloverDraftRepository(
         userId = userId,
     )
 
-    private val draftKey = stringPreferencesKey("rollover_$userId")
+    private val quickCaptureKey = stringPreferencesKey("quick_capture_$userId")
+    private val rolloverKey = stringPreferencesKey("rollover_$userId")
 
-    override fun observeDraft(): Flow<RolloverDraft> =
-        dataStore.data
-            .catchIoAsEmpty()
-            .map { preferences -> decodeDraft(preferences[draftKey]) }
-            .distinctUntilChanged()
+    override suspend fun getQuickCaptureDraft(): String =
+        dataStore.safeData
+            .map { preferences ->
+                preferences[quickCaptureKey]
+                    ?.take(Task.MAX_TITLE_LENGTH)
+                    ?.takeUnless { it.isBlank() }
+                    .orEmpty()
+            }.first()
 
-    override suspend fun getDraft(): RolloverDraft = observeDraft().first()
-
-    override suspend fun saveDraft(draft: RolloverDraft) {
-        val dtoEntries = draft.toDtoMap()
+    override suspend fun saveQuickCaptureDraft(text: String) {
+        val sanitized = text.take(Task.MAX_TITLE_LENGTH)
         dataStore.edit { preferences ->
-            if (dtoEntries.isEmpty()) {
-                preferences.remove(draftKey)
-            } else {
-                preferences[draftKey] = draftJson.encodeToString(dtoEntries)
+            if (sanitized.isBlank()) {
+                preferences.remove(quickCaptureKey)
+            } else if (preferences[quickCaptureKey] != sanitized) {
+                preferences[quickCaptureKey] = sanitized
             }
         }
     }
 
-    override suspend fun clearDraft() {
+    override suspend fun clearQuickCaptureDraft() {
         dataStore.edit { preferences ->
-            preferences.remove(draftKey)
+            preferences.remove(quickCaptureKey)
+        }
+    }
+
+    override fun observeRolloverDraft(): Flow<RolloverDraft> =
+        dataStore.safeData
+            .map { preferences -> decodeDraft(preferences[rolloverKey]) }
+            .distinctUntilChanged()
+
+    override suspend fun getRolloverDraft(): RolloverDraft = observeRolloverDraft().first()
+
+    override suspend fun saveRolloverDraft(draft: RolloverDraft) {
+        val dtoEntries = draft.toDtoMap()
+        dataStore.edit { preferences ->
+            if (dtoEntries.isEmpty()) {
+                preferences.remove(rolloverKey)
+            } else {
+                preferences[rolloverKey] = draftJson.encodeToString(dtoEntries)
+            }
+        }
+    }
+
+    override suspend fun clearRolloverDraft() {
+        dataStore.edit { preferences ->
+            preferences.remove(rolloverKey)
+        }
+    }
+
+    override suspend fun clearAllDrafts() {
+        dataStore.edit { preferences ->
+            preferences.remove(quickCaptureKey)
+            preferences.remove(rolloverKey)
         }
     }
 }

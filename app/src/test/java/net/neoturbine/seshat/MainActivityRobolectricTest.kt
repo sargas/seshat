@@ -40,9 +40,8 @@ import net.neoturbine.seshat.testutil.FakeClockProvider
 import net.neoturbine.seshat.testutil.FakeConnectivityRepository
 import net.neoturbine.seshat.testutil.FakeDiagnosticsConsentRepository
 import net.neoturbine.seshat.testutil.FakeJournalPreferencesRepository
-import net.neoturbine.seshat.testutil.FakeQuickCaptureDraftRepository
-import net.neoturbine.seshat.testutil.FakeRolloverDraftRepository
 import net.neoturbine.seshat.testutil.FakeTaskRepository
+import net.neoturbine.seshat.testutil.FakeUserDraftsRepository
 import net.neoturbine.seshat.testutil.RecordingCrashDiagnosticsCollectionController
 import net.neoturbine.seshat.testutil.testTask
 import net.neoturbine.seshat.ui.theme.SeshatTheme
@@ -550,8 +549,7 @@ class MainActivityRobolectricTest {
                             initialTasks = initialTasks,
                         )
                     },
-                    rolloverDraftRepositoryFactory = { FakeRolloverDraftRepository() },
-                    quickCaptureDraftRepositoryFactory = { FakeQuickCaptureDraftRepository() },
+                    userDraftsRepositoryFactory = { FakeUserDraftsRepository() },
                     firestoreManager =
                         object : FirestoreInstanceManager({ error("Unexpected Firestore creation") }) {
                             override suspend fun clearPersistence() = onClearPersistence()

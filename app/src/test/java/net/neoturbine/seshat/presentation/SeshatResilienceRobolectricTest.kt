@@ -574,7 +574,7 @@ class SeshatResilienceRobolectricTest {
             .performTextInput("Call pharmacy before 5pm")
         harness.journalViewModel.onIntent(JournalIntent.FlushCaptureDraft)
         composeTestRule.waitForIdle()
-        assertEquals("Call pharmacy before 5pm", harness.quickCaptureDraftRepository.currentDraft)
+        assertEquals("Call pharmacy before 5pm", harness.userDraftsRepository.currentQuickCaptureDraft)
 
         // Simulate full process death: fresh JournalViewModel + Compose restoration
         harness.simulateProcessDeathForJournalViewModel()
@@ -591,7 +591,7 @@ class SeshatResilienceRobolectricTest {
         composeTestRule.onNodeWithTag("quick_capture_submit_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("Call pharmacy before 5pm", useUnmergedTree = true).assertIsDisplayed()
-        assertEquals("", harness.quickCaptureDraftRepository.currentDraft)
+        assertEquals("", harness.userDraftsRepository.currentQuickCaptureDraft)
     }
 
     private companion object {

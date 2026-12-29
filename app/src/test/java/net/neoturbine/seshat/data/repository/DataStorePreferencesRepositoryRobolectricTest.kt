@@ -38,10 +38,9 @@ class DataStorePreferencesRepositoryRobolectricTest {
             corruptFile.parentFile?.mkdirs()
             corruptFile.writeBytes(CORRUPT_PROTO_BYTES)
 
-            val captureRepo = DataStoreQuickCaptureDraftRepository(context = context, userId = "alice_uid_123")
-            val rolloverRepo = DataStoreRolloverDraftRepository(context = context, userId = "alice_uid_123")
-            assertEquals("", captureRepo.getDraft())
-            assertEquals(RolloverDraft.EMPTY, rolloverRepo.getDraft())
+            val draftsRepo = DataStoreUserDraftsRepository(context = context, userId = "alice_uid_123")
+            assertEquals("", draftsRepo.getQuickCaptureDraft())
+            assertEquals(RolloverDraft.EMPTY, draftsRepo.getRolloverDraft())
         }
 
     private companion object {

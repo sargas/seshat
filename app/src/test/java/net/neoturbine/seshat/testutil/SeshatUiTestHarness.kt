@@ -76,8 +76,7 @@ class SeshatUiTestHarness(
             initialMonth = initialActiveMonth,
             initialTasks = initialTasks,
         )
-    val rolloverDraftRepository = FakeRolloverDraftRepository()
-    val quickCaptureDraftRepository = FakeQuickCaptureDraftRepository()
+    val userDraftsRepository = FakeUserDraftsRepository()
     val store: MutableStateFlow<Map<String, Task>> get() = taskRepository.store
     val activeMonth: MutableStateFlow<YearMonth> get() = taskRepository.activeMonth
     val lastDailyReflectionDate: MutableStateFlow<LocalDate?> get() = taskRepository.lastDailyReflectionDate
@@ -119,8 +118,7 @@ class SeshatUiTestHarness(
             buildMonthFeedUseCase = BuildMonthFeedUseCase(),
             clockProvider = clock,
             connectivityRepository = connectivityRepository,
-            rolloverDraftRepository = rolloverDraftRepository,
-            quickCaptureDraftRepository = quickCaptureDraftRepository,
+            userDraftsRepository = userDraftsRepository,
             idGenerator = { "task-${nextTaskNumber++}" },
             savedStateHandle = savedStateHandle,
         )
@@ -157,7 +155,7 @@ class SeshatUiTestHarness(
                     executeMonthlyReflectionUseCase = executeUseCase,
                     clockProvider = clock,
                     connectivityRepository = connectivityRepository,
-                    rolloverDraftRepository = rolloverDraftRepository,
+                    userDraftsRepository = userDraftsRepository,
                 )
             }
             initializer {
@@ -290,7 +288,8 @@ class SeshatUiTestHarness(
                     accountManagement =
                         AccountManagementActions(
                             onSignOut = {
-                                rolloverDraftRepository.draftFlow.value = RolloverDraft.EMPTY
+                                userDraftsRepository.quickCaptureDraftFlow.value = ""
+                                userDraftsRepository.rolloverDraftFlow.value = RolloverDraft.EMPTY
                                 authErrorMessage.value = null
                                 signedInAccount.value = null
                             },

@@ -6,17 +6,17 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import net.neoturbine.seshat.domain.model.Task
-import net.neoturbine.seshat.domain.port.QuickCaptureDraftRepository
+import net.neoturbine.seshat.domain.port.UserDraftsRepository
 import net.neoturbine.seshat.presentation.DebouncedDraftWriter
 import net.neoturbine.seshat.presentation.runDraftIo
 
 /**
  * Manages live Quick Capture text and quiet debounced local persistence via
- * [QuickCaptureDraftRepository], keeping draft state isolated from [JournalUiState].
+ * [UserDraftsRepository], keeping draft state isolated from [JournalUiState].
  */
 internal class QuickCaptureDraftController(
     private val scope: CoroutineScope,
-    private val draftRepository: QuickCaptureDraftRepository,
+    private val userDraftsRepository: UserDraftsRepository,
 ) {
     private val _captureText = MutableStateFlow("")
     val captureText: StateFlow<String> = _captureText.asStateFlow()
@@ -65,8 +65,8 @@ internal class QuickCaptureDraftController(
         scope.launch {
             val restored =
                 runDraftIo<String?>(fallback = null) {
-                    draftRepository
-                        .getDraft()
+                    userDraftsRepository
+                        .getQuickCaptureDraft()
                         .take(Task.MAX_TITLE_LENGTH)
                         .takeUnless { it.isBlank() }
                         .orEmpty()
@@ -91,9 +91,9 @@ internal class QuickCaptureDraftController(
         if (normalized == lastPersistedDraft) return
         runDraftIo {
             if (normalized.isEmpty()) {
-                draftRepository.clearDraft()
+                userDraftsRepository.clearQuickCaptureDraft()
             } else {
-                draftRepository.saveDraft(normalized)
+                userDraftsRepository.saveQuickCaptureDraft(normalized)
             }
             lastPersistedDraft = normalized
         }
