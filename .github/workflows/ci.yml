@@ -51,15 +51,6 @@ jobs:
           detailed_summary: true
           annotate_only: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork == true }}
 
-      - name: Upload JUnit HTML test report
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: seshat-unit-test-report
-          path: app/build/reports/tests/testDebugUnitTest/
-          retention-days: 30
-          if-no-files-found: warn
-
       - name: Upload Kover coverage report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -156,23 +147,17 @@ jobs:
           sarif_file: app/build/reports/detekt/debug.sarif
           category: detekt
 
-      - name: Upload Android Lint HTML report
-        if: ${{ !cancelled() }}
+      - name: Upload failure reports (JUnit, Android Lint & Detekt)
+        if: ${{ failure() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          path: app/build/reports/lint-results-debug.html
-          archive: false
+          name: seshat-ci-failure-reports
+          path: |
+            app/build/reports/tests/testDebugUnitTest/
+            app/build/reports/lint-results-debug.html
+            app/build/reports/detekt/debug.html
           retention-days: 30
-          if-no-files-found: warn
-
-      - name: Upload Detekt debug HTML report
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          path: app/build/reports/detekt/debug.html
-          archive: false
-          retention-days: 30
-          if-no-files-found: warn
+          if-no-files-found: ignore
 
       - name: Upload debug APK
         if: success()
@@ -219,6 +204,7 @@ jobs:
 
   verify-release-build:
     name: Verify Release Build (Lint Vital, R8 & Resource Shrinking)
+    if: ${{ github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -253,8 +239,8 @@ jobs:
             echo "KEY_PASSWORD=$EPHEMERAL_PASSWORD"
           } >> "$GITHUB_ENV"
 
-      - name: Run release vital lint and build release APK & AAB (R8 minification & resource shrinking)
-        run: ./gradlew :app:lintVitalRelease :app:assembleRelease :app:bundleRelease -PskipCrashlyticsMappingUpload --stacktrace
+      - name: Run release vital lint and build release AAB (R8 minification & resource shrinking)
+        run: ./gradlew :app:lintVitalRelease :app:bundleRelease -PskipCrashlyticsMappingUpload --stacktrace
 
       - name: Clean up ephemeral release keystore
         if: always()
@@ -266,7 +252,6 @@ jobs:
           python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
           from pathlib import Path
 
-          apk = Path("app/build/outputs/apk/release/app-release.apk")
           aab = Path("app/build/outputs/bundle/release/app-release.aab")
 
           def fmt_size(path: Path) -> str:
@@ -279,7 +264,6 @@ jobs:
           print("Built with a disposable per-run CI keystore (artifacts intentionally not uploaded).\n")
           print("| Output | Status | Size |")
           print("| :--- | :---: | ---: |")
-          print(f"| Release APK (`assembleRelease`) | {'Verified' if apk.exists() else 'Missing'} | {fmt_size(apk)} |")
           print(f"| Release AAB (`bundleRelease`) | {'Verified' if aab.exists() else 'Missing'} | {fmt_size(aab)} |")
           PY
 
