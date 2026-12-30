@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -121,14 +122,20 @@ fun OnboardingWelcomeScreen(
             eyebrow = stringResource(R.string.auth_eyebrow),
             markTestTag = "onboarding_welcome_brand_mark",
         )
-        OnboardingWelcomeMasthead()
+        OnboardingMasthead(
+            title = stringResource(R.string.app_name),
+            headline = stringResource(R.string.onboarding_welcome_headline),
+            body = stringResource(R.string.onboarding_welcome_body),
+            titleTestTag = "onboarding_welcome_title",
+        )
         HorizontalDivider(color = colorScheme.outlineVariant, thickness = 1.dp)
         OnboardingWelcomeHighlights()
         OnboardingPrimaryButton(
-            label = stringResource(R.string.action_continue),
             testTag = "onboarding_welcome_continue_button",
             onClick = onContinue,
-        )
+        ) {
+            Text(text = stringResource(R.string.action_continue), style = MaterialTheme.typography.labelLarge)
+        }
         Spacer(modifier = Modifier.height(8.dp))
     }
 }
@@ -160,7 +167,11 @@ fun OnboardingCrashDiagnosticsScreen(
             eyebrow = stringResource(R.string.onboarding_diagnostics_eyebrow),
             markTestTag = "onboarding_diagnostics_brand_mark",
         )
-        OnboardingDiagnosticsMasthead()
+        OnboardingMasthead(
+            title = stringResource(R.string.onboarding_diagnostics_headline),
+            body = stringResource(R.string.onboarding_diagnostics_body),
+            titleTestTag = "onboarding_diagnostics_title",
+        )
         OnboardingDiagnosticsDetailsCard()
         OnboardingDiagnosticsToggleCard(
             checked = optInEnabled,
@@ -174,11 +185,12 @@ fun OnboardingCrashDiagnosticsScreen(
         )
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OnboardingPrimaryButton(
-                label = stringResource(R.string.action_continue),
                 testTag = "onboarding_diagnostics_continue_button",
                 enabled = !isSaving,
                 onClick = { onContinue(optInEnabled) },
-            )
+            ) {
+                Text(text = stringResource(R.string.action_continue), style = MaterialTheme.typography.labelLarge)
+            }
             OnboardingBackButton(
                 enabled = !isSaving,
                 testTag = "onboarding_diagnostics_back_button",
@@ -228,11 +240,51 @@ internal fun OnboardingBackButton(
 }
 
 @Composable
-private fun OnboardingPrimaryButton(
-    label: String,
+internal fun OnboardingMasthead(
+    title: String,
+    body: String,
+    titleTestTag: String,
+    modifier: Modifier = Modifier,
+    headline: String? = null,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            text = title,
+            style =
+                if (headline != null) {
+                    MaterialTheme.typography.displaySmall
+                } else {
+                    MaterialTheme.typography.headlineMedium
+                },
+            color = colorScheme.onSurface,
+            modifier = Modifier.semantics { heading() }.testTag(titleTestTag),
+        )
+        if (headline != null) {
+            Text(
+                text = headline,
+                style = MaterialTheme.typography.headlineSmall,
+                color = colorScheme.onSurface,
+            )
+        }
+        Text(
+            text = body,
+            style = MaterialTheme.typography.bodyLarge,
+            color = colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+internal fun OnboardingPrimaryButton(
     testTag: String,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    content: @Composable RowScope.() -> Unit,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     Button(
@@ -245,37 +297,13 @@ private fun OnboardingPrimaryButton(
                 contentColor = colorScheme.onPrimary,
             ),
         modifier =
-            Modifier
+            modifier
                 .fillMaxWidth()
                 .heightIn(min = 52.dp)
                 .minimumInteractiveComponentSize()
                 .testTag(testTag),
-    ) {
-        Text(text = label, style = MaterialTheme.typography.labelLarge)
-    }
-}
-
-@Composable
-private fun OnboardingWelcomeMasthead() {
-    val colorScheme = MaterialTheme.colorScheme
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(
-            text = stringResource(R.string.app_name),
-            style = MaterialTheme.typography.displaySmall,
-            color = colorScheme.onSurface,
-            modifier = Modifier.semantics { heading() }.testTag("onboarding_welcome_title"),
-        )
-        Text(
-            text = stringResource(R.string.onboarding_welcome_headline),
-            style = MaterialTheme.typography.headlineSmall,
-            color = colorScheme.onSurface,
-        )
-        Text(
-            text = stringResource(R.string.onboarding_welcome_body),
-            style = MaterialTheme.typography.bodyLarge,
-            color = colorScheme.onSurfaceVariant,
-        )
-    }
+        content = content,
+    )
 }
 
 @Composable
@@ -335,24 +363,6 @@ private fun OnboardingHighlightRow(
                 color = colorScheme.onSurfaceVariant,
             )
         }
-    }
-}
-
-@Composable
-private fun OnboardingDiagnosticsMasthead() {
-    val colorScheme = MaterialTheme.colorScheme
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(
-            text = stringResource(R.string.onboarding_diagnostics_headline),
-            style = MaterialTheme.typography.headlineMedium,
-            color = colorScheme.onSurface,
-            modifier = Modifier.semantics { heading() }.testTag("onboarding_diagnostics_title"),
-        )
-        Text(
-            text = stringResource(R.string.onboarding_diagnostics_body),
-            style = MaterialTheme.typography.bodyLarge,
-            color = colorScheme.onSurfaceVariant,
-        )
     }
 }
 

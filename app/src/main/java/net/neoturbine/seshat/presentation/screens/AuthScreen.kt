@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -29,8 +28,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -145,7 +142,12 @@ fun AuthScreen(
             eyebrow = stringResource(R.string.auth_eyebrow),
             markTestTag = "auth_brand_mark",
         )
-        AuthMasthead()
+        OnboardingMasthead(
+            title = stringResource(R.string.app_name),
+            headline = stringResource(R.string.auth_headline),
+            body = stringResource(R.string.auth_body),
+            titleTestTag = "auth_app_title",
+        )
 
         HorizontalDivider(color = colorScheme.outlineVariant, thickness = 1.dp)
         AuthBanner(
@@ -184,29 +186,6 @@ fun AuthScreen(
         )
 
         Spacer(modifier = Modifier.height(8.dp))
-    }
-}
-
-@Composable
-private fun AuthMasthead() {
-    val colorScheme = MaterialTheme.colorScheme
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(
-            text = stringResource(R.string.app_name),
-            style = MaterialTheme.typography.displaySmall,
-            color = colorScheme.onSurface,
-            modifier = Modifier.semantics { heading() }.testTag("auth_app_title"),
-        )
-        Text(
-            text = stringResource(R.string.auth_headline),
-            style = MaterialTheme.typography.headlineSmall,
-            color = colorScheme.onSurface,
-        )
-        Text(
-            text = stringResource(R.string.auth_body),
-            style = MaterialTheme.typography.bodyLarge,
-            color = colorScheme.onSurfaceVariant,
-        )
     }
 }
 
@@ -283,22 +262,10 @@ private fun GoogleSignInButton(
     onClick: () -> Unit,
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    Button(
-        onClick = onClick,
+    OnboardingPrimaryButton(
+        testTag = "auth_google_sign_in_button",
         enabled = !isLoading,
-        shape = RoundedCornerShape(12.dp),
-        colors =
-            ButtonDefaults.buttonColors(
-                containerColor = colorScheme.primary,
-                contentColor = colorScheme.onPrimary,
-            ),
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .heightIn(
-                    min = 52.dp,
-                ).minimumInteractiveComponentSize()
-                .testTag("auth_google_sign_in_button"),
+        onClick = onClick,
     ) {
         if (isLoading) {
             CircularProgressIndicator(
@@ -315,7 +282,10 @@ private fun GoogleSignInButton(
                 modifier = Modifier.size(20.dp),
             )
             Spacer(modifier = Modifier.width(10.dp))
-            Text(text = stringResource(R.string.auth_continue_with_google), style = MaterialTheme.typography.labelLarge)
+            Text(
+                text = stringResource(R.string.auth_continue_with_google),
+                style = MaterialTheme.typography.labelLarge,
+            )
         }
     }
 }

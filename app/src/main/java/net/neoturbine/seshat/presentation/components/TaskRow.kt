@@ -172,10 +172,7 @@ private fun taskRowAccessibilityLabels(task: Task): TaskRowAccessibilityLabels {
             stringResource(
                 if (task.status == TaskStatus.DONE) R.string.task_action_reopen else R.string.task_action_mark_done,
             ),
-        crossOutActionLabel =
-            stringResource(
-                if (isCrossedOut) R.string.action_restore else R.string.action_cross_out,
-            ),
+        crossOutActionLabel = stringResource(crossOutActionSpec(isCrossedOut).labelRes),
         deleteActionLabel = stringResource(R.string.action_delete),
     )
 }
@@ -318,6 +315,7 @@ private fun TaskActionsMenu(
     modifier: Modifier = Modifier,
 ) {
     val error = MaterialTheme.colorScheme.error
+    val crossOutAction = crossOutActionSpec(isCrossedOut)
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
         TaskMenuButton(task = task, onClick = { onExpandedChange(true) })
         DropdownMenu(
@@ -336,15 +334,10 @@ private fun TaskActionsMenu(
                 modifier = Modifier.testTag("menu_edit_${task.id}"),
             )
             DropdownMenuItem(
-                text = {
-                    Text(stringResource(if (isCrossedOut) R.string.action_restore else R.string.action_cross_out))
-                },
+                text = { Text(stringResource(crossOutAction.labelRes)) },
                 leadingIcon = {
                     Icon(
-                        imageVector =
-                            ImageVector.vectorResource(
-                                if (isCrossedOut) R.drawable.ic_undo else R.drawable.ic_strikethrough,
-                            ),
+                        imageVector = ImageVector.vectorResource(crossOutAction.iconRes),
                         contentDescription = null,
                         modifier = Modifier.size(18.dp),
                     )

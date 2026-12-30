@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -18,6 +19,7 @@ import net.neoturbine.seshat.testutil.testTask
 import net.neoturbine.seshat.ui.theme.SeshatTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -173,5 +175,56 @@ class TaskEditorBottomSheetRobolectricTest {
 
         assertEquals(Task.MAX_TITLE_LENGTH, savedTitle?.length)
         assertEquals(LocalDate.of(2026, 12, 12), savedDate)
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h780dp-xxhdpi", fontScale = 2.0f)
+    fun `stacks lifecycle buttons vertically at 2x font scale and shows Cross out for open tasks`() {
+        var crossOutClicks = 0
+        var deleteClicks = 0
+
+        composeTestRule.setContent {
+            SeshatTheme {
+                TaskEditorBottomSheet(
+                    task =
+                        testTask(
+                            id = "edit-large-1",
+                            title = "Review quarterly budget",
+                            status = TaskStatus.OPEN,
+                            loggedDate = LocalDate.of(2026, 11, 18),
+                        ),
+                    onDismiss = {},
+                    onSave = { _, _ -> },
+                    onToggleCrossOut = { crossOutClicks++ },
+                    onDelete = { deleteClicks++ },
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val crossOutBounds =
+            composeTestRule
+                .onNodeWithTag("editor_cross_out_button")
+                .performScrollTo()
+                .assertIsDisplayed()
+                .assertTextContains("Cross out")
+                .getUnclippedBoundsInRoot()
+        val deleteBounds =
+            composeTestRule
+                .onNodeWithTag("editor_delete_button")
+                .performScrollTo()
+                .assertIsDisplayed()
+                .assertTextContains("Delete")
+                .getUnclippedBoundsInRoot()
+        assertTrue(
+            "Expected delete button below cross-out button at 2x font scale",
+            deleteBounds.top >= crossOutBounds.bottom,
+        )
+
+        composeTestRule.onNodeWithTag("editor_cross_out_button").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("editor_delete_button").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(1, crossOutClicks)
+        assertEquals(1, deleteClicks)
     }
 }

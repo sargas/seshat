@@ -1,10 +1,12 @@
 package net.neoturbine.seshat.presentation.components
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -24,6 +26,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
@@ -78,21 +81,34 @@ fun AccountSyncCard(
             if (userAccount != null) {
                 HorizontalDivider(color = colorScheme.outlineVariant, thickness = 1.dp)
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ExportDataButton(
-                        isOffline = isOffline,
-                        isExportingData = isExportingData,
-                        isDeletingAccount = isDeletingAccount,
+                    AccountActionButton(
+                        label = stringResource(R.string.settings_export_data_action),
+                        iconRes = R.drawable.ic_download,
+                        enabled = !isOffline && !isExportingData && !isDeletingAccount,
+                        testTag = "settings_export_data_button",
                         onClick = onExportDataClick,
+                        isInProgress = isExportingData,
+                        inProgressLabel = stringResource(R.string.settings_export_data_in_progress),
+                        progressTestTag = "settings_export_data_progress",
                     )
-                    SignOutButton(
+                    AccountActionButton(
+                        label = stringResource(R.string.settings_sign_out_action),
+                        iconRes = R.drawable.ic_logout,
                         enabled = !isDeletingAccount && !isExportingData,
+                        testTag = "settings_sign_out_button",
                         onClick = onSignOutClick,
                     )
-                    DeleteAccountButton(
-                        isOffline = isOffline,
-                        isDeletingAccount = isDeletingAccount,
-                        isExportingData = isExportingData,
+                    AccountActionButton(
+                        label = stringResource(R.string.settings_delete_account_action),
+                        iconRes = R.drawable.ic_delete_outline,
+                        enabled = !isOffline && !isDeletingAccount && !isExportingData,
+                        testTag = "settings_delete_account_button",
                         onClick = onDeleteAccountClick,
+                        outlined = false,
+                        isDestructive = true,
+                        isInProgress = isDeletingAccount,
+                        inProgressLabel = stringResource(R.string.settings_delete_account_in_progress),
+                        progressTestTag = "settings_delete_account_progress",
                     )
                     if (isOffline) {
                         Text(
@@ -199,132 +215,104 @@ private fun SyncStatusPill(isOffline: Boolean) {
 }
 
 @Composable
-private fun ExportDataButton(
-    isOffline: Boolean,
-    isExportingData: Boolean,
-    isDeletingAccount: Boolean,
+private fun AccountActionButton(
+    label: String,
+    @DrawableRes iconRes: Int,
+    enabled: Boolean,
+    testTag: String,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    outlined: Boolean = true,
+    isDestructive: Boolean = false,
+    isInProgress: Boolean = false,
+    inProgressLabel: String? = null,
+    progressTestTag: String? = null,
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val enabled = !isOffline && !isExportingData && !isDeletingAccount
-    val contentColor = if (enabled || isExportingData) colorScheme.onSurface else colorScheme.onSurfaceVariant
-    OutlinedButton(
-        onClick = onClick,
-        enabled = enabled,
-        shape = RoundedCornerShape(10.dp),
-        border = BorderStroke(1.dp, colorScheme.outline),
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .minimumInteractiveComponentSize()
-                .testTag("settings_export_data_button"),
-    ) {
-        if (isExportingData) {
-            CircularProgressIndicator(
-                strokeWidth = 2.dp,
-                color = colorScheme.primary,
-                modifier = Modifier.size(16.dp).testTag("settings_export_data_progress"),
+    val activeColor = if (isDestructive) colorScheme.error else colorScheme.onSurface
+    val contentColor = if (enabled || isInProgress) activeColor else colorScheme.onSurfaceVariant
+    val progressColor = if (isDestructive) colorScheme.error else colorScheme.primary
+    val buttonModifier =
+        modifier
+            .fillMaxWidth()
+            .minimumInteractiveComponentSize()
+            .testTag(testTag)
+
+    if (outlined) {
+        OutlinedButton(
+            onClick = onClick,
+            enabled = enabled,
+            shape = RoundedCornerShape(10.dp),
+            border = BorderStroke(1.dp, colorScheme.outline),
+            modifier = buttonModifier,
+        ) {
+            AccountActionButtonContent(
+                label = label,
+                iconRes = iconRes,
+                contentColor = contentColor,
+                progressColor = progressColor,
+                isInProgress = isInProgress,
+                inProgressLabel = inProgressLabel,
+                progressTestTag = progressTestTag,
             )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = stringResource(R.string.settings_export_data_in_progress),
-                style = MaterialTheme.typography.labelLarge,
-                color = contentColor,
-            )
-        } else {
-            Icon(
-                imageVector = ImageVector.vectorResource(R.drawable.ic_download),
-                contentDescription = null,
-                tint = contentColor,
-                modifier = Modifier.size(18.dp),
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = stringResource(R.string.settings_export_data_action),
-                style = MaterialTheme.typography.labelLarge,
-                color = contentColor,
+        }
+    } else {
+        TextButton(
+            onClick = onClick,
+            enabled = enabled,
+            shape = RoundedCornerShape(10.dp),
+            modifier = buttonModifier,
+        ) {
+            AccountActionButtonContent(
+                label = label,
+                iconRes = iconRes,
+                contentColor = contentColor,
+                progressColor = progressColor,
+                isInProgress = isInProgress,
+                inProgressLabel = inProgressLabel,
+                progressTestTag = progressTestTag,
             )
         }
     }
 }
 
 @Composable
-private fun SignOutButton(
-    enabled: Boolean,
-    onClick: () -> Unit,
+private fun RowScope.AccountActionButtonContent(
+    label: String,
+    @DrawableRes iconRes: Int,
+    contentColor: Color,
+    progressColor: Color,
+    isInProgress: Boolean,
+    inProgressLabel: String?,
+    progressTestTag: String?,
 ) {
-    val colorScheme = MaterialTheme.colorScheme
-    OutlinedButton(
-        onClick = onClick,
-        enabled = enabled,
-        shape = RoundedCornerShape(10.dp),
-        border = BorderStroke(1.dp, colorScheme.outline),
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .minimumInteractiveComponentSize()
-                .testTag("settings_sign_out_button"),
-    ) {
+    if (isInProgress) {
+        CircularProgressIndicator(
+            strokeWidth = 2.dp,
+            color = progressColor,
+            modifier =
+                Modifier
+                    .size(16.dp)
+                    .then(progressTestTag?.let(Modifier::testTag) ?: Modifier),
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = inProgressLabel.orEmpty(),
+            style = MaterialTheme.typography.labelLarge,
+            color = contentColor,
+        )
+    } else {
         Icon(
-            imageVector = ImageVector.vectorResource(R.drawable.ic_logout),
+            imageVector = ImageVector.vectorResource(iconRes),
             contentDescription = null,
-            tint = if (enabled) colorScheme.onSurface else colorScheme.onSurfaceVariant,
+            tint = contentColor,
             modifier = Modifier.size(18.dp),
         )
         Spacer(modifier = Modifier.width(8.dp))
         Text(
-            text = stringResource(R.string.settings_sign_out_action),
+            text = label,
             style = MaterialTheme.typography.labelLarge,
-            color = if (enabled) colorScheme.onSurface else colorScheme.onSurfaceVariant,
+            color = contentColor,
         )
-    }
-}
-
-@Composable
-private fun DeleteAccountButton(
-    isOffline: Boolean,
-    isDeletingAccount: Boolean,
-    isExportingData: Boolean,
-    onClick: () -> Unit,
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    val enabled = !isOffline && !isDeletingAccount && !isExportingData
-    val contentColor = if (enabled || isDeletingAccount) colorScheme.error else colorScheme.onSurfaceVariant
-    TextButton(
-        onClick = onClick,
-        enabled = enabled,
-        shape = RoundedCornerShape(10.dp),
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .minimumInteractiveComponentSize()
-                .testTag("settings_delete_account_button"),
-    ) {
-        if (isDeletingAccount) {
-            CircularProgressIndicator(
-                strokeWidth = 2.dp,
-                color = colorScheme.error,
-                modifier = Modifier.size(16.dp).testTag("settings_delete_account_progress"),
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = stringResource(R.string.settings_delete_account_in_progress),
-                style = MaterialTheme.typography.labelLarge,
-                color = contentColor,
-            )
-        } else {
-            Icon(
-                imageVector = ImageVector.vectorResource(R.drawable.ic_delete_outline),
-                contentDescription = null,
-                tint = contentColor,
-                modifier = Modifier.size(18.dp),
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = stringResource(R.string.settings_delete_account_action),
-                style = MaterialTheme.typography.labelLarge,
-                color = contentColor,
-            )
-        }
     }
 }

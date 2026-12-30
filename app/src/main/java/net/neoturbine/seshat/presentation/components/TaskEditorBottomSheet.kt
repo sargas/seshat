@@ -1,5 +1,6 @@
 package net.neoturbine.seshat.presentation.components
 
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -22,6 +23,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -37,6 +39,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -175,15 +178,44 @@ private fun TaskEditorLifecycleActions(
     onToggleCrossOut: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    val crossOutAction = crossOutActionSpec(isCrossedOut)
+    val crossOutLabel = stringResource(crossOutAction.labelRes)
+    val deleteLabel = stringResource(R.string.action_delete)
     if (isLargeFont) {
         Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            EditorCrossOutButton(isCrossedOut, onToggleCrossOut, Modifier.fillMaxWidth())
-            EditorDeleteButton(onDelete, Modifier.fillMaxWidth())
+            EditorLifecycleButton(
+                label = crossOutLabel,
+                iconRes = crossOutAction.iconRes,
+                testTag = "editor_cross_out_button",
+                onClick = onToggleCrossOut,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            EditorLifecycleButton(
+                label = deleteLabel,
+                iconRes = R.drawable.ic_delete_outline,
+                testTag = "editor_delete_button",
+                onClick = onDelete,
+                modifier = Modifier.fillMaxWidth(),
+                isDestructive = true,
+            )
         }
     } else {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            EditorCrossOutButton(isCrossedOut, onToggleCrossOut, Modifier.weight(1f))
-            EditorDeleteButton(onDelete, Modifier.weight(1f))
+            EditorLifecycleButton(
+                label = crossOutLabel,
+                iconRes = crossOutAction.iconRes,
+                testTag = "editor_cross_out_button",
+                onClick = onToggleCrossOut,
+                modifier = Modifier.weight(1f),
+            )
+            EditorLifecycleButton(
+                label = deleteLabel,
+                iconRes = R.drawable.ic_delete_outline,
+                testTag = "editor_delete_button",
+                onClick = onDelete,
+                modifier = Modifier.weight(1f),
+                isDestructive = true,
+            )
         }
     }
 }
@@ -219,66 +251,36 @@ private fun TaskEditorSaveActions(
 }
 
 @Composable
-private fun EditorCrossOutButton(
-    isCrossedOut: Boolean,
+private fun EditorLifecycleButton(
+    label: String,
+    @DrawableRes iconRes: Int,
+    testTag: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    isDestructive: Boolean = false,
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val borderColor = if (isDestructive) colorScheme.error else colorScheme.outline
     OutlinedButton(
         onClick = onClick,
         shape = RoundedCornerShape(10.dp),
-        border = BorderStroke(1.dp, colorScheme.outline),
+        border = BorderStroke(1.dp, borderColor),
         modifier =
             modifier
                 .minimumInteractiveComponentSize()
-                .testTag("editor_cross_out_button"),
+                .testTag(testTag),
     ) {
         Icon(
-            imageVector =
-                ImageVector.vectorResource(
-                    if (isCrossedOut) R.drawable.ic_undo else R.drawable.ic_strikethrough,
-                ),
+            imageVector = ImageVector.vectorResource(iconRes),
             contentDescription = null,
+            tint = if (isDestructive) colorScheme.error else LocalContentColor.current,
             modifier = Modifier.size(16.dp),
         )
         Spacer(modifier = Modifier.width(6.dp))
         Text(
-            text =
-                stringResource(
-                    if (isCrossedOut) R.string.action_restore else R.string.action_cross_out,
-                ),
+            text = label,
             style = MaterialTheme.typography.labelLarge,
-        )
-    }
-}
-
-@Composable
-private fun EditorDeleteButton(
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    OutlinedButton(
-        onClick = onClick,
-        shape = RoundedCornerShape(10.dp),
-        border = BorderStroke(1.dp, colorScheme.error),
-        modifier =
-            modifier
-                .minimumInteractiveComponentSize()
-                .testTag("editor_delete_button"),
-    ) {
-        Icon(
-            imageVector = ImageVector.vectorResource(R.drawable.ic_delete_outline),
-            contentDescription = null,
-            tint = colorScheme.error,
-            modifier = Modifier.size(16.dp),
-        )
-        Spacer(modifier = Modifier.width(6.dp))
-        Text(
-            text = stringResource(R.string.action_delete),
-            style = MaterialTheme.typography.labelLarge,
-            color = colorScheme.error,
+            color = if (isDestructive) colorScheme.error else Color.Unspecified,
         )
     }
 }
