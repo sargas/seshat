@@ -100,37 +100,6 @@ class SeshatAdaptiveLayoutRobolectricTest {
     }
 
     @Test
-    @Config(qualifiers = "w411dp-h915dp-xxhdpi")
-    fun `compact archive switches between list and detail panes with single-pane back navigation`() {
-        val harness = createHarnessWithArchivedAndPendingTasks()
-        composeTestRule.setContent {
-            harness.AppContent(defaultDarkTheme = false)
-        }
-        composeTestRule.waitForIdle()
-
-        composeTestRule.onNodeWithTag("header_overflow_menu_button").performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("menu_past_months_archive").performClick()
-        composeTestRule.waitForIdle()
-
-        composeTestRule.onNodeWithTag("archive_list_screen").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("archive_detail_placeholder").assertDoesNotExist()
-
-        composeTestRule.onNodeWithTag("archive_month_card_2026-10").performClick()
-        composeTestRule.waitForIdle()
-
-        composeTestRule.onNodeWithTag("archive_month_screen").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("archive_detail_back_button").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("archive_list_screen").assertDoesNotExist()
-
-        composeTestRule.onNodeWithTag("archive_detail_back_button").performClick()
-        composeTestRule.waitForIdle()
-
-        composeTestRule.onNodeWithTag("archive_list_screen").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("archive_month_screen").assertDoesNotExist()
-    }
-
-    @Test
     @Config(qualifiers = "w1280dp-h800dp-xhdpi")
     fun `expanded archive shows placeholder then two-pane list and detail simultaneously`() {
         val harness = createHarnessWithArchivedAndPendingTasks()
@@ -179,9 +148,13 @@ class SeshatAdaptiveLayoutRobolectricTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("menu_past_months_archive").performClick()
         composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("archive_list_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("archive_detail_placeholder").assertDoesNotExist()
         composeTestRule.onNodeWithTag("archive_month_card_2026-10").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("archive_month_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("archive_detail_back_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("archive_list_screen").assertDoesNotExist()
 
         composeTestRule.runOnUiThread {
             viewportSize = DpSize(1280.dp, 800.dp)

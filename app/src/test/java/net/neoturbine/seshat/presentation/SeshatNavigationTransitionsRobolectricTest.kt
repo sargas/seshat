@@ -38,7 +38,83 @@ class SeshatNavigationTransitionsRobolectricTest {
     @get:Rule
     val composeTestRule = createAndroidComposeRule<ComponentActivity>()
 
-    private fun openSettings(): SeshatUiTestHarness {
+    private data class PredictiveBackEdge(
+        val label: String,
+        val swipeEdge: Int,
+        val startX: Float,
+        val midX: Float,
+        val expectPositiveDelta: Boolean,
+    )
+
+    private fun navigateToSettingsFromFeed() {
+        composeTestRule.onNodeWithTag("header_overflow_menu_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("menu_settings").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_screen").assertIsDisplayed()
+    }
+
+    private fun assertPredictiveBackSlidesHorizontally(edge: PredictiveBackEdge) {
+        val initialBounds = composeTestRule.onNodeWithTag("settings_screen").getUnclippedBoundsInRoot()
+
+        composeTestRule.runOnUiThread {
+            val dispatcher = composeTestRule.activity.onBackPressedDispatcher
+            dispatcher.dispatchOnBackStarted(
+                BackEventCompat(
+                    touchX = edge.startX,
+                    touchY = 200f,
+                    progress = 0f,
+                    swipeEdge = edge.swipeEdge,
+                ),
+            )
+            dispatcher.dispatchOnBackProgressed(
+                BackEventCompat(
+                    touchX = edge.midX,
+                    touchY = 200f,
+                    progress = 0.5f,
+                    swipeEdge = edge.swipeEdge,
+                ),
+            )
+        }
+        composeTestRule.waitForIdle()
+
+        val midSwipeBounds = composeTestRule.onNodeWithTag("settings_screen").getUnclippedBoundsInRoot()
+
+        assertEquals(
+            "${edge.label} predictive back should not scale down Settings width",
+            initialBounds.width.value,
+            midSwipeBounds.width.value,
+            1f,
+        )
+        assertEquals(
+            "${edge.label} predictive back should not scale down Settings height",
+            initialBounds.height.value,
+            midSwipeBounds.height.value,
+            1f,
+        )
+        if (edge.expectPositiveDelta) {
+            assertTrue(
+                "${edge.label} predictive back should slide Settings to the right " +
+                    "(was ${initialBounds.left}, now ${midSwipeBounds.left})",
+                midSwipeBounds.left > initialBounds.left + 1.dp,
+            )
+        } else {
+            assertTrue(
+                "${edge.label} predictive back should slide Settings to the left " +
+                    "(was ${initialBounds.left}, now ${midSwipeBounds.left})",
+                midSwipeBounds.left < initialBounds.left - 1.dp,
+            )
+        }
+
+        composeTestRule.runOnUiThread {
+            composeTestRule.activity.onBackPressedDispatcher.onBackPressed()
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("feed_screen").assertIsDisplayed()
+    }
+
+    @Test
+    fun `predictive back from left and right edges slides settings horizontally without shrinking`() {
         val harness = SeshatUiTestHarness()
         composeTestRule.setContent {
             SeshatTheme {
@@ -49,116 +125,28 @@ class SeshatNavigationTransitionsRobolectricTest {
             }
         }
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("header_overflow_menu_button").performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("menu_settings").performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("settings_screen").assertIsDisplayed()
-        return harness
-    }
 
-    @Test
-    fun `left edge predictive back slides settings without shrinking and returns to journal`() {
-        openSettings()
-        val initialBounds = composeTestRule.onNodeWithTag("settings_screen").getUnclippedBoundsInRoot()
-
-        composeTestRule.runOnUiThread {
-            val dispatcher = composeTestRule.activity.onBackPressedDispatcher
-            dispatcher.dispatchOnBackStarted(
-                BackEventCompat(
-                    touchX = 0f,
-                    touchY = 200f,
-                    progress = 0f,
+        val edges =
+            listOf(
+                PredictiveBackEdge(
+                    label = "Left-edge",
                     swipeEdge = BackEventCompat.EDGE_LEFT,
+                    startX = 0f,
+                    midX = 120f,
+                    expectPositiveDelta = true,
                 ),
-            )
-            dispatcher.dispatchOnBackProgressed(
-                BackEventCompat(
-                    touchX = 120f,
-                    touchY = 200f,
-                    progress = 0.5f,
-                    swipeEdge = BackEventCompat.EDGE_LEFT,
-                ),
-            )
-        }
-        composeTestRule.waitForIdle()
-
-        val midSwipeBounds = composeTestRule.onNodeWithTag("settings_screen").getUnclippedBoundsInRoot()
-
-        assertEquals(
-            "Predictive back should not scale down Settings width",
-            initialBounds.width.value,
-            midSwipeBounds.width.value,
-            1f,
-        )
-        assertEquals(
-            "Predictive back should not scale down Settings height",
-            initialBounds.height.value,
-            midSwipeBounds.height.value,
-            1f,
-        )
-        assertTrue(
-            "Left-edge predictive back should slide Settings to the right (was ${initialBounds.left}, now ${midSwipeBounds.left})",
-            midSwipeBounds.left > initialBounds.left + 1.dp,
-        )
-
-        composeTestRule.runOnUiThread {
-            composeTestRule.activity.onBackPressedDispatcher.onBackPressed()
-        }
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("feed_screen").assertIsDisplayed()
-    }
-
-    @Test
-    fun `right edge predictive back slides settings left without shrinking and returns to journal`() {
-        openSettings()
-        val initialBounds = composeTestRule.onNodeWithTag("settings_screen").getUnclippedBoundsInRoot()
-
-        composeTestRule.runOnUiThread {
-            val dispatcher = composeTestRule.activity.onBackPressedDispatcher
-            dispatcher.dispatchOnBackStarted(
-                BackEventCompat(
-                    touchX = 400f,
-                    touchY = 200f,
-                    progress = 0f,
+                PredictiveBackEdge(
+                    label = "Right-edge",
                     swipeEdge = BackEventCompat.EDGE_RIGHT,
+                    startX = 400f,
+                    midX = 280f,
+                    expectPositiveDelta = false,
                 ),
             )
-            dispatcher.dispatchOnBackProgressed(
-                BackEventCompat(
-                    touchX = 280f,
-                    touchY = 200f,
-                    progress = 0.5f,
-                    swipeEdge = BackEventCompat.EDGE_RIGHT,
-                ),
-            )
+        edges.forEach { edge ->
+            navigateToSettingsFromFeed()
+            assertPredictiveBackSlidesHorizontally(edge)
         }
-        composeTestRule.waitForIdle()
-
-        val midSwipeBounds = composeTestRule.onNodeWithTag("settings_screen").getUnclippedBoundsInRoot()
-
-        assertEquals(
-            "Predictive back should not scale down Settings width",
-            initialBounds.width.value,
-            midSwipeBounds.width.value,
-            1f,
-        )
-        assertEquals(
-            "Predictive back should not scale down Settings height",
-            initialBounds.height.value,
-            midSwipeBounds.height.value,
-            1f,
-        )
-        assertTrue(
-            "Right-edge predictive back should slide Settings to the left (was ${initialBounds.left}, now ${midSwipeBounds.left})",
-            midSwipeBounds.left < initialBounds.left - 1.dp,
-        )
-
-        composeTestRule.runOnUiThread {
-            composeTestRule.activity.onBackPressedDispatcher.onBackPressed()
-        }
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("feed_screen").assertIsDisplayed()
     }
 
     @Test

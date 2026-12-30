@@ -76,6 +76,8 @@ class SeshatUiRobolectricTest {
         composeTestRule.onNodeWithTag("task_title_task-1", useUnmergedTree = true).assertIsDisplayed()
         composeTestRule.onNodeWithText("Buy espresso beans").assertIsDisplayed()
         composeTestRule.onNodeWithTag("feed_open_count").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("daily_reflection_banner").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("rollover_banner").assertDoesNotExist()
 
         // 3. Toggle done via bullet glyph -> updates row semantics to Completed without showing task counts
         composeTestRule.onNodeWithTag("task_glyph_task-1", useUnmergedTree = true).performClick()
@@ -98,6 +100,7 @@ class SeshatUiRobolectricTest {
         // 5. Advance to the next day, open Daily Reflection via banner, and return via Back
         harness.advanceDays(1)
         composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("rollover_banner").assertDoesNotExist()
         composeTestRule.onNodeWithTag("daily_reflection_banner").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("reflection_screen").assertIsDisplayed()
@@ -179,6 +182,7 @@ class SeshatUiRobolectricTest {
 
         // 1. Guilt-free rollover banner appears naming only December; overflow menu omits Monthly Reflection
         composeTestRule.onNodeWithTag("rollover_banner").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("daily_reflection_banner").assertDoesNotExist()
         composeTestRule
             .onNodeWithTag("rollover_banner_title", useUnmergedTree = true)
             .assertTextContains("December is here")
@@ -409,51 +413,6 @@ class SeshatUiRobolectricTest {
         composeTestRule.onNodeWithTag("daily_reflection_banner").assertDoesNotExist()
         composeTestRule.onNodeWithText("Daily reflection complete").assertIsDisplayed()
         composeTestRule.onNodeWithText("Undo").assertDoesNotExist()
-    }
-
-    @Test
-    fun `pending monthly rollover shows rollover banner and suppresses daily reflection banner`() {
-        val harness =
-            SeshatUiTestHarness(
-                initialActiveMonth = YearMonth.of(2026, 11),
-                today = LocalDate.of(2026, 12, 2),
-                initialTasks =
-                    listOf(
-                        testTask(
-                            id = "nov-1",
-                            title = "Finish November report",
-                            loggedDate = LocalDate.of(2026, 11, 15),
-                        ),
-                    ),
-            )
-        setAppContent(harness)
-
-        // Feed shows Monthly Rollover banner only, never Daily Reflection banner
-        composeTestRule.onNodeWithTag("rollover_banner").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("daily_reflection_banner").assertDoesNotExist()
-    }
-
-    @Test
-    fun `same-day tasks do not show daily or monthly reflection banners until another day`() {
-        val harness =
-            SeshatUiTestHarness(
-                initialActiveMonth = YearMonth.of(2026, 11),
-                today = LocalDate.of(2026, 11, 27),
-            )
-        setAppContent(harness)
-
-        // Adding a task today keeps both reflection banners hidden
-        composeTestRule.onNodeWithTag("quick_capture_input").performTextInput("First journal entry")
-        composeTestRule.onNodeWithTag("quick_capture_submit_button").performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("daily_reflection_banner").assertDoesNotExist()
-        composeTestRule.onNodeWithTag("rollover_banner").assertDoesNotExist()
-
-        // Advancing to the next day surfaces the Daily Reflection banner
-        harness.advanceDays(1)
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("daily_reflection_banner").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("rollover_banner").assertDoesNotExist()
     }
 
     @Test
@@ -809,6 +768,7 @@ class SeshatUiRobolectricTest {
         composeTestRule.onNodeWithTag("archive_detail_back_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("archive_list_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("archive_month_screen").assertDoesNotExist()
         composeTestRule.onNodeWithTag("archive_back_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("feed_screen").assertIsDisplayed()
