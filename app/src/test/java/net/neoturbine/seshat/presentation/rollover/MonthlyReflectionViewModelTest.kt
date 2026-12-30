@@ -1,11 +1,15 @@
 package net.neoturbine.seshat.presentation.rollover
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import net.neoturbine.seshat.domain.model.RolloverCommitResult
 import net.neoturbine.seshat.domain.model.RolloverDecision
@@ -944,6 +948,100 @@ class MonthlyReflectionViewModelTest {
             )
             assertEquals(savesBeforeCommit, draftRepo.rolloverSaveCalls)
             assertEquals(metaSubscriptionsAfterCommit, repo.metaSubscriptionCount)
+            assertEquals(listOf(MonthlyReflectionEffect.RolloverCompleted(dec)), effects)
+        }
+
+    @Test
+    fun `in-flight background refresh and RetryLoad cannot interrupt COMMITTING phase`() =
+        runTest(testDispatcher) {
+            val repo =
+                FakeTaskRepository(
+                    initialMonth = nov,
+                    initialTasks =
+                        listOf(
+                            testTask(id = "t-1", title = "Finish review", loggedDate = LocalDate.of(2026, 11, 10)),
+                        ),
+                )
+            val refreshStarted = CompletableDeferred<Unit>()
+            val releaseRefresh = CompletableDeferred<Unit>()
+            val commitStarted = CompletableDeferred<Unit>()
+            val releaseCommit = CompletableDeferred<Unit>()
+            var openTaskLoads = 0
+
+            val racingRepo =
+                object : TaskRepository by repo {
+                    override suspend fun getOpenTasksBeforeMonth(beforeMonth: YearMonth): List<Task> {
+                        val callIndex = ++openTaskLoads
+                        if (callIndex == 2) {
+                            refreshStarted.complete(Unit)
+                            withContext(NonCancellable) {
+                                releaseRefresh.await()
+                            }
+                        }
+                        return repo.getOpenTasksBeforeMonth(beforeMonth)
+                    }
+
+                    override suspend fun applyRollover(
+                        targetMonth: YearMonth,
+                        updatedClosingTasks: List<Task>,
+                        insertedTargetTasks: List<Task>,
+                        dailyReflectionDate: LocalDate?,
+                        advanceActiveMonth: Boolean,
+                        archivedMonths: Set<YearMonth>,
+                    ): RolloverCommitResult {
+                        commitStarted.complete(Unit)
+                        releaseCommit.await()
+                        return repo.applyRollover(
+                            targetMonth = targetMonth,
+                            updatedClosingTasks = updatedClosingTasks,
+                            insertedTargetTasks = insertedTargetTasks,
+                            dailyReflectionDate = dailyReflectionDate,
+                            advanceActiveMonth = advanceActiveMonth,
+                            archivedMonths = archivedMonths,
+                        )
+                    }
+                }
+
+            val connectivity = FakeConnectivityRepository(initialOffline = true)
+            val viewModel = createViewModel(repo = racingRepo, connectivity = connectivity)
+            val effects = collectEffects(viewModel)
+            advanceUntilIdle()
+
+            viewModel.onIntent(MonthlyReflectionIntent.SelectChoice("t-1", RolloverDraftChoice.MARK_DONE))
+            // Reconnect starts a background refresh that suspends in getOpenTasksBeforeMonth (call #2)
+            connectivity.setOffline(false)
+            runCurrent()
+            assertTrue(refreshStarted.isCompleted)
+
+            // Commit starts while the background refresh is still suspended
+            viewModel.onIntent(MonthlyReflectionIntent.CommitRollover)
+            runCurrent()
+            assertTrue(commitStarted.isCompleted)
+            assertTrue(viewModel.uiState.value.isCommitting)
+            assertEquals(3, openTaskLoads)
+
+            // Let the suspended background refresh finish mid-commit; it must not clobber COMMITTING
+            releaseRefresh.complete(Unit)
+            runCurrent()
+            assertTrue(viewModel.uiState.value.isCommitting)
+            assertFalse(viewModel.uiState.value.isLoading)
+            assertNull(viewModel.uiState.value.error)
+
+            // RetryLoad during COMMITTING must be ignored without launching a concurrent load
+            viewModel.onIntent(MonthlyReflectionIntent.RetryLoad)
+            runCurrent()
+            assertTrue(viewModel.uiState.value.isCommitting)
+            assertFalse(viewModel.uiState.value.isLoading)
+            assertEquals(3, openTaskLoads)
+
+            // Release the commit -> completes cleanly
+            releaseCommit.complete(Unit)
+            advanceUntilIdle()
+
+            assertFalse(viewModel.uiState.value.isCommitting)
+            assertFalse(viewModel.uiState.value.isLoading)
+            assertNull(viewModel.uiState.value.error)
+            assertEquals(dec, repo.currentMonth)
             assertEquals(listOf(MonthlyReflectionEffect.RolloverCompleted(dec)), effects)
         }
 }

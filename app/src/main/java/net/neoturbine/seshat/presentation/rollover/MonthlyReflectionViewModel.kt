@@ -182,11 +182,13 @@ class MonthlyReflectionViewModel(
         }
     }
 
+    private fun isLoadBlocked(): Boolean = phase.value == Phase.COMMITTING || phase.value == Phase.COMPLETED
+
     private fun requestLoad(
         showLoading: Boolean = true,
         retryFailedMeta: Boolean = false,
     ) {
-        if (phase.value == Phase.COMPLETED) return
+        if (isLoadBlocked()) return
         if (showLoading) {
             phase.value = Phase.LOADING
             _uiState.update { it.copy(isLoading = true, error = null) }
@@ -206,7 +208,7 @@ class MonthlyReflectionViewModel(
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            if (phase.value == Phase.COMPLETED) return
+            if (isLoadBlocked()) return
             phase.value = Phase.LOAD_FAILED
             _uiState.update {
                 it.copy(
@@ -222,7 +224,7 @@ class MonthlyReflectionViewModel(
         val previousState = _uiState.value
         val wasEligibleBeforeRefresh = previousState.isRolloverEligible
         val activeMonth = metaStream.awaitLatest(retryIfFailed = request.retryFailedMeta).activeYearMonth
-        if (phase.value == Phase.COMPLETED) return
+        if (isLoadBlocked()) return
         val today = clockProvider.today()
         val currentCalendarMonth = YearMonth.from(today)
         val isOffline = connectivityRepository.isCurrentlyOffline()
@@ -236,7 +238,7 @@ class MonthlyReflectionViewModel(
         val targetMonth = if (mode == RolloverMode.MONTHLY_ADVANCE) currentCalendarMonth else activeMonth
 
         val priorOpenTasks = taskRepository.getOpenTasksBeforeMonth(beforeMonth = targetMonth)
-        if (phase.value == Phase.COMPLETED) return
+        if (isLoadBlocked()) return
         val queue = buildRolloverQueueUseCase(targetMonth = targetMonth, tasks = priorOpenTasks)
 
         if (mode == RolloverMode.LATE_SYNCED_RECOVERY && queue.isEmpty()) {
@@ -253,7 +255,7 @@ class MonthlyReflectionViewModel(
 
         val inMemoryItems = if (!request.showLoading && phase.value == Phase.READY) _uiState.value.items else null
         val savedDraft = draftController.loadDraftForMerge(inMemoryItems = inMemoryItems)
-        if (phase.value == Phase.COMPLETED) return
+        if (isLoadBlocked()) return
         val mergedItems = mergeQueueWithDraft(queue = queue, draft = savedDraft, today = today)
         val prunedDraft = RolloverDraftController.buildDraftFromItems(mergedItems)
 
@@ -268,7 +270,7 @@ class MonthlyReflectionViewModel(
                 isOffline = isOffline,
             )
         draftController.unlockAfterLoad(persistIfChanged = prunedDraft != savedDraft)
-        if (phase.value == Phase.COMPLETED) return
+        if (isLoadBlocked()) return
         phase.value = Phase.READY
     }
 
@@ -285,7 +287,7 @@ class MonthlyReflectionViewModel(
             return
         }
         if (!isOffline) draftController.clearAfterCompletion()
-        if (phase.value == Phase.COMPLETED) return
+        if (isLoadBlocked()) return
         _uiState.value =
             MonthlyReflectionUiState(
                 closingYearMonth = activeMonth,
@@ -383,6 +385,7 @@ class MonthlyReflectionViewModel(
 
         draftController.cancelPending()
         phase.value = Phase.COMMITTING
+        loadRequests.value = null
         _uiState.update { it.copy(isCommitting = true, error = null, hasNewSyncedTasks = false) }
 
         viewModelScope.launch {
