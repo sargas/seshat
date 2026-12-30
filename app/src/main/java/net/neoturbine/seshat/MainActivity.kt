@@ -408,6 +408,7 @@ private fun SeshatSignedInRoot(
                         },
                         onDismissDeleteAccountError = authCoordinator::dismissAccountDeletionError,
                     ),
+                openSourceLicensesRepository = container.openSourceLicensesRepository,
                 pendingReflectionLaunchId = pendingReflectionLaunchId,
                 onConsumeReflectionLaunch = onConsumeReflectionLaunch,
             )

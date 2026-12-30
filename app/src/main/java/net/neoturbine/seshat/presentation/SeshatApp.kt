@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.StateFlow
 import net.neoturbine.seshat.R
 import net.neoturbine.seshat.domain.model.ReflectionStatus
 import net.neoturbine.seshat.domain.model.Task
+import net.neoturbine.seshat.domain.port.OpenSourceLicensesRepository
 import net.neoturbine.seshat.presentation.adaptive.rememberSeshatWindowLayout
 import net.neoturbine.seshat.presentation.components.TaskEditorBottomSheet
 import net.neoturbine.seshat.presentation.journal.JournalIntent
@@ -47,6 +48,7 @@ fun SeshatApp(
             factory = viewModelFactory,
         ),
     accountManagement: AccountManagementActions = AccountManagementActions(),
+    openSourceLicensesRepository: OpenSourceLicensesRepository = OpenSourceLicensesRepository.Empty,
     navController: NavHostController = rememberNavController(),
     pendingReflectionLaunchId: Long? = null,
     onConsumeReflectionLaunch: (Long) -> Unit = {},
@@ -107,6 +109,7 @@ fun SeshatApp(
                 navigator = navigator,
                 snackbarController = snackbarController,
                 accountManagement = accountManagement,
+                openSourceLicensesRepository = openSourceLicensesRepository,
             )
         }
     }

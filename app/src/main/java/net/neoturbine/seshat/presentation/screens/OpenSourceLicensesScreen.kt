@@ -27,6 +27,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
@@ -35,21 +41,62 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CancellationException
 import net.neoturbine.seshat.R
 import net.neoturbine.seshat.domain.model.OpenSourceLibrary
+import net.neoturbine.seshat.domain.port.OpenSourceLicensesRepository
 import net.neoturbine.seshat.presentation.components.EditorialTopBar
 import net.neoturbine.seshat.presentation.components.LoadErrorState
-import net.neoturbine.seshat.presentation.licenses.OpenSourceLicensesIntent
-import net.neoturbine.seshat.presentation.licenses.OpenSourceLicensesUiState
 
+private sealed interface LicensesLoadState {
+    data object Loading : LicensesLoadState
+
+    data class Loaded(
+        val libraries: List<OpenSourceLibrary>,
+    ) : LicensesLoadState
+
+    data object Error : LicensesLoadState
+}
+
+/**
+ * Displays bundled open-source license attributions loaded from [licensesRepository].
+ *
+ * Intentional MVI exception: this screen presents read-only static metadata with no mutations,
+ * multi-stream synchronization, or one-off effects, so it holds transient load/retry and dialog
+ * selection state locally via [produceState] and [rememberSaveable] instead of a ViewModel.
+ * Revisit this exception if the screen ever adds search/filtering, async side effects, or mutable
+ * user state.
+ */
 @Composable
 fun OpenSourceLicensesScreen(
-    uiState: OpenSourceLicensesUiState,
-    onIntent: (OpenSourceLicensesIntent) -> Unit,
+    licensesRepository: OpenSourceLicensesRepository,
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
     onOpenWebsite: ((String) -> Unit)? = null,
 ) {
+    var retryTick by rememberSaveable { mutableIntStateOf(0) }
+    var selectedLibraryId by rememberSaveable { mutableStateOf<String?>(null) }
+    val loadState by
+        produceState<LicensesLoadState>(
+            initialValue = LicensesLoadState.Loading,
+            key1 = licensesRepository,
+            key2 = retryTick,
+        ) {
+            value = LicensesLoadState.Loading
+            value =
+                try {
+                    LicensesLoadState.Loaded(licensesRepository.loadLibraries())
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    LicensesLoadState.Error
+                }
+        }
+    val selectedLibrary =
+        (loadState as? LicensesLoadState.Loaded)
+            ?.libraries
+            ?.firstOrNull { it.id == selectedLibraryId }
+
     Box(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter,
@@ -71,16 +118,20 @@ fun OpenSourceLicensesScreen(
             )
 
             OpenSourceLicensesContent(
-                uiState = uiState,
-                onIntent = onIntent,
+                loadState = loadState,
+                onSelectLibrary = { libraryId -> selectedLibraryId = libraryId },
+                onRetry = {
+                    selectedLibraryId = null
+                    retryTick += 1
+                },
             )
         }
     }
 
-    uiState.selectedLibrary?.let { library ->
+    selectedLibrary?.let { library ->
         LicenseDetailDialog(
             library = library,
-            onDismiss = { onIntent(OpenSourceLicensesIntent.DismissLicenseDetail) },
+            onDismiss = { selectedLibraryId = null },
             onOpenWebsite = onOpenWebsite,
         )
     }
@@ -88,12 +139,13 @@ fun OpenSourceLicensesScreen(
 
 @Composable
 private fun OpenSourceLicensesContent(
-    uiState: OpenSourceLicensesUiState,
-    onIntent: (OpenSourceLicensesIntent) -> Unit,
+    loadState: LicensesLoadState,
+    onSelectLibrary: (String) -> Unit,
+    onRetry: () -> Unit,
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    when {
-        uiState.isLoading -> {
+    when (loadState) {
+        LicensesLoadState.Loading -> {
             val loadingCd = stringResource(R.string.loading_licenses_cd)
             Box(
                 modifier = Modifier.fillMaxSize(),
@@ -107,17 +159,17 @@ private fun OpenSourceLicensesContent(
             }
         }
 
-        uiState.hasLoadError -> {
+        LicensesLoadState.Error -> {
             LoadErrorState(
                 title = stringResource(R.string.licenses_error_load_title),
                 body = stringResource(R.string.licenses_error_load_body),
-                onRetry = { onIntent(OpenSourceLicensesIntent.RetryLoad) },
+                onRetry = onRetry,
                 modifier = Modifier.testTag("licenses_load_error_state"),
                 retryButtonTestTag = "licenses_retry_button",
             )
         }
 
-        else -> {
+        is LicensesLoadState.Loaded -> {
             LazyColumn(
                 modifier =
                     Modifier
@@ -141,13 +193,13 @@ private fun OpenSourceLicensesContent(
                     )
                 }
                 items(
-                    items = uiState.libraries,
+                    items = loadState.libraries,
                     key = { library -> "license_item_${library.id}" },
                     contentType = { "license_item" },
                 ) { library ->
                     OpenSourceLibraryCard(
                         library = library,
-                        onClick = { onIntent(OpenSourceLicensesIntent.SelectLibrary(library.id)) },
+                        onClick = { onSelectLibrary(library.id) },
                     )
                 }
             }

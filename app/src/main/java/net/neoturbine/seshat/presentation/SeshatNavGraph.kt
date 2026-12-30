@@ -37,6 +37,7 @@ import kotlinx.coroutines.withContext
 import net.neoturbine.seshat.R
 import net.neoturbine.seshat.domain.model.ReflectionStatus
 import net.neoturbine.seshat.domain.model.RolloverMode
+import net.neoturbine.seshat.domain.port.OpenSourceLicensesRepository
 import net.neoturbine.seshat.presentation.adaptive.SeshatWindowLayout
 import net.neoturbine.seshat.presentation.archive.ArchiveIntent
 import net.neoturbine.seshat.presentation.archive.ArchiveMonthUiState
@@ -44,7 +45,6 @@ import net.neoturbine.seshat.presentation.archive.ArchiveViewModel
 import net.neoturbine.seshat.presentation.components.formatMonthHeader
 import net.neoturbine.seshat.presentation.journal.JournalIntent
 import net.neoturbine.seshat.presentation.journal.JournalUiState
-import net.neoturbine.seshat.presentation.licenses.OpenSourceLicensesViewModel
 import net.neoturbine.seshat.presentation.navigation.SeshatNavTransitions
 import net.neoturbine.seshat.presentation.navigation.SeshatRoute
 import net.neoturbine.seshat.presentation.navigation.popBackStackIfResumed
@@ -132,6 +132,7 @@ internal fun SeshatNavigationGraph(
     navigator: SeshatNavigator,
     snackbarController: SeshatSnackbarController,
     accountManagement: AccountManagementActions = AccountManagementActions(),
+    openSourceLicensesRepository: OpenSourceLicensesRepository = OpenSourceLicensesRepository.Empty,
 ) {
     NavHost(
         navController = navController,
@@ -199,12 +200,11 @@ internal fun SeshatNavigationGraph(
                 )
             }
         }
-        composable<SeshatRoute.OpenSourceLicenses> { entry ->
+        composable<SeshatRoute.OpenSourceLicenses> {
             NavDestinationSurface {
-                OpenSourceLicensesDestination(
-                    entry = entry,
-                    viewModelFactory = viewModelFactory,
-                    navigator = navigator,
+                OpenSourceLicensesScreen(
+                    licensesRepository = openSourceLicensesRepository,
+                    onNavigateBack = navigator::navigateBack,
                 )
             }
         }
@@ -361,22 +361,6 @@ private fun writeExportJsonToUri(
 }
 
 private const val EXPORT_JSON_MIME_TYPE = "application/json"
-
-@Composable
-private fun OpenSourceLicensesDestination(
-    entry: NavBackStackEntry,
-    viewModelFactory: ViewModelProvider.Factory,
-    navigator: SeshatNavigator,
-    licensesViewModel: OpenSourceLicensesViewModel =
-        viewModel(viewModelStoreOwner = entry, factory = viewModelFactory),
-) {
-    val licensesState by licensesViewModel.uiState.collectAsStateWithLifecycle()
-    OpenSourceLicensesScreen(
-        uiState = licensesState,
-        onIntent = licensesViewModel::onIntent,
-        onNavigateBack = navigator::navigateBack,
-    )
-}
 
 private fun MonthlyReflectionEffect.toSnackbarMessage(
     resources: Resources,

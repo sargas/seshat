@@ -46,7 +46,6 @@ import net.neoturbine.seshat.domain.usecase.EvaluateReflectionStatusUseCase
 import net.neoturbine.seshat.domain.usecase.ExecuteMonthlyReflectionUseCase
 import net.neoturbine.seshat.presentation.archive.ArchiveViewModel
 import net.neoturbine.seshat.presentation.journal.JournalViewModel
-import net.neoturbine.seshat.presentation.licenses.OpenSourceLicensesViewModel
 import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionViewModel
 import net.neoturbine.seshat.presentation.settings.SettingsViewModel
 import net.neoturbine.seshat.widget.AndroidReflectionWidgetSurface
@@ -343,11 +342,6 @@ class SeshatContainer internal constructor(
                         buildJournalExportUseCase = buildJournalExportUseCase,
                         diagnosticsConsentRepository = diagnosticsConsentRepository,
                         diagnosticReporter = diagnosticReporter,
-                    )
-                }
-                initializer {
-                    OpenSourceLicensesViewModel(
-                        licensesRepository = openSourceLicensesRepository,
                     )
                 }
             }

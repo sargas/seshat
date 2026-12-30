@@ -3,18 +3,17 @@ package net.neoturbine.seshat.presentation.screens
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToKey
-import net.neoturbine.seshat.presentation.licenses.OpenSourceLicensesIntent
-import net.neoturbine.seshat.presentation.licenses.OpenSourceLicensesUiState
+import net.neoturbine.seshat.testutil.FakeOpenSourceLicensesRepository
 import net.neoturbine.seshat.testutil.SeshatUiTestHarness
 import net.neoturbine.seshat.testutil.sampleOpenSourceLibraries
 import net.neoturbine.seshat.ui.theme.SeshatTheme
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -69,17 +68,14 @@ class OpenSourceLicensesScreenRobolectricTest {
     }
 
     @Test
-    fun `error state renders retry button and dispatches RetryLoad intent`() {
+    fun `error state renders retry button and recovers when retry succeeds`() {
         composeTestRule.enableAccessibilityChecks()
-        var retried = false
+        val repository = FakeOpenSourceLicensesRepository(failNextLoad = true)
 
         composeTestRule.setContent {
             SeshatTheme {
                 OpenSourceLicensesScreen(
-                    uiState = OpenSourceLicensesUiState(isLoading = false, hasLoadError = true),
-                    onIntent = { intent ->
-                        if (intent == OpenSourceLicensesIntent.RetryLoad) retried = true
-                    },
+                    licensesRepository = repository,
                     onNavigateBack = {},
                 )
             }
@@ -88,25 +84,24 @@ class OpenSourceLicensesScreenRobolectricTest {
 
         composeTestRule.onNodeWithTag("licenses_load_error_state").assertIsDisplayed()
         composeTestRule.onNodeWithTag("licenses_retry_button").performClick()
-        assertTrue(retried)
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("licenses_list").assertIsDisplayed()
+        assertEquals(2, repository.loadCount)
     }
 
     @Test
-    fun `detail dialog invokes website handler when website link is tapped`() {
+    fun `detail dialog persists selection across state restoration and invokes website handler`() {
         composeTestRule.enableAccessibilityChecks()
+        val restorationTester = StateRestorationTester(composeTestRule)
         val library = sampleOpenSourceLibraries().first { it.id == "font:jetbrains-mono" }
+        val repository = FakeOpenSourceLicensesRepository(libraries = listOf(library))
         var openedUrl: String? = null
 
-        composeTestRule.setContent {
+        restorationTester.setContent {
             SeshatTheme {
                 OpenSourceLicensesScreen(
-                    uiState =
-                        OpenSourceLicensesUiState(
-                            isLoading = false,
-                            libraries = listOf(library),
-                            selectedLibrary = library,
-                        ),
-                    onIntent = {},
+                    licensesRepository = repository,
                     onNavigateBack = {},
                     onOpenWebsite = { openedUrl = it },
                 )
@@ -114,6 +109,14 @@ class OpenSourceLicensesScreenRobolectricTest {
         }
         composeTestRule.waitForIdle()
 
+        composeTestRule.onNodeWithTag("license_item_font:jetbrains-mono").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("license_detail_dialog").assertIsDisplayed()
+
+        restorationTester.emulateSavedInstanceStateRestore()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("license_detail_dialog").assertIsDisplayed()
         composeTestRule.onNodeWithTag("license_detail_website_button").performClick()
         assertEquals("https://github.com/JetBrains/JetBrainsMono", openedUrl)
     }

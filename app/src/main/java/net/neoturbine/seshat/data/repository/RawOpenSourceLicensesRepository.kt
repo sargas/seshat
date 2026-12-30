@@ -40,9 +40,8 @@ class RawOpenSourceLicensesRepository internal constructor(
     private val mutex = Mutex()
     private var cachedLibraries: List<OpenSourceLibrary>? = null
 
-    override suspend fun loadLibraries(): List<OpenSourceLibrary> {
-        cachedLibraries?.let { return it }
-        return mutex.withLock {
+    override suspend fun loadLibraries(): List<OpenSourceLibrary> =
+        mutex.withLock {
             cachedLibraries?.let { return@withLock it }
             val parsed =
                 withContext(ioDispatcher) {
@@ -51,7 +50,6 @@ class RawOpenSourceLicensesRepository internal constructor(
             cachedLibraries = parsed
             parsed
         }
-    }
 
     internal companion object {
         private val json = Json { ignoreUnknownKeys = true }
@@ -62,9 +60,9 @@ class RawOpenSourceLicensesRepository internal constructor(
                 payload.licenses.mapValues { (licenseId, dto) ->
                     OpenSourceLicense(
                         id = licenseId,
-                        name = dto.name?.trim().takeUnless { it.isNullOrEmpty() } ?: licenseId,
-                        url = dto.url?.trim().takeUnless { it.isNullOrEmpty() },
-                        content = dto.content?.trim().takeUnless { it.isNullOrEmpty() },
+                        name = dto.name.trimmedOrNull() ?: licenseId,
+                        url = dto.url.trimmedOrNull(),
+                        content = dto.content.trimmedOrNull(),
                     )
                 }
 
@@ -81,11 +79,11 @@ class RawOpenSourceLicensesRepository internal constructor(
         private fun AboutLibraryDto.toDomain(licensesById: Map<String, OpenSourceLicense>): OpenSourceLibrary {
             val developerNames =
                 developers
-                    .mapNotNull { it.name?.trim()?.takeIf(String::isNotEmpty) }
+                    .mapNotNull { it.name.trimmedOrNull() }
                     .distinct()
             val authors =
                 developerNames.ifEmpty {
-                    listOfNotNull(organization?.name?.trim()?.takeIf(String::isNotEmpty))
+                    listOfNotNull(organization?.name.trimmedOrNull())
                 }
             val resolvedLicenses =
                 licenses
@@ -101,16 +99,18 @@ class RawOpenSourceLicensesRepository internal constructor(
                     }
             return OpenSourceLibrary(
                 id = uniqueId,
-                name = name?.trim().takeUnless { it.isNullOrEmpty() } ?: uniqueId,
-                version = artifactVersion?.trim().takeUnless { it.isNullOrEmpty() },
+                name = name.trimmedOrNull() ?: uniqueId,
+                version = artifactVersion.trimmedOrNull(),
                 authors = authors,
-                description = description?.trim().takeUnless { it.isNullOrEmpty() },
-                website = website?.trim().takeUnless { it.isNullOrEmpty() },
+                description = description.trimmedOrNull(),
+                website = website.trimmedOrNull(),
                 licenses = resolvedLicenses,
             )
         }
     }
 }
+
+private fun String?.trimmedOrNull(): String? = this?.trim()?.takeIf(String::isNotEmpty)
 
 @Serializable
 private data class AboutLibrariesPayload(
@@ -125,18 +125,13 @@ private data class AboutLibraryDto(
     val artifactVersion: String? = null,
     val description: String? = null,
     val website: String? = null,
-    val developers: List<AboutDeveloperDto> = emptyList(),
-    val organization: AboutOrganizationDto? = null,
+    val developers: List<AboutNamedDto> = emptyList(),
+    val organization: AboutNamedDto? = null,
     val licenses: List<String> = emptyList(),
 )
 
 @Serializable
-private data class AboutDeveloperDto(
-    val name: String? = null,
-)
-
-@Serializable
-private data class AboutOrganizationDto(
+private data class AboutNamedDto(
     val name: String? = null,
 )
 

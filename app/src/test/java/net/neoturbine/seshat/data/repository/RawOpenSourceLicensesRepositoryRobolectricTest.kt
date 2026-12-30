@@ -2,6 +2,7 @@ package net.neoturbine.seshat.data.repository
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -11,6 +12,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(RobolectricTestRunner::class)
 class RawOpenSourceLicensesRepositoryRobolectricTest {
@@ -95,6 +97,29 @@ class RawOpenSourceLicensesRepositoryRobolectricTest {
             val second = repository.loadLibraries()
 
             assertEquals(1, readCount)
+            assertEquals(first, second)
+        }
+
+    @Test
+    fun `loadLibraries parses once when called concurrently`() =
+        runTest {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val readCount = AtomicInteger(0)
+            val repository =
+                RawOpenSourceLicensesRepository(
+                    readJsonText = {
+                        readCount.incrementAndGet()
+                        """{"libraries":[{"uniqueId":"com.example:a","name":"A","licenses":[]}],"licenses":{}}"""
+                    },
+                    ioDispatcher = dispatcher,
+                )
+
+            val firstDeferred = async { repository.loadLibraries() }
+            val secondDeferred = async { repository.loadLibraries() }
+            val first = firstDeferred.await()
+            val second = secondDeferred.await()
+
+            assertEquals(1, readCount.get())
             assertEquals(first, second)
         }
 

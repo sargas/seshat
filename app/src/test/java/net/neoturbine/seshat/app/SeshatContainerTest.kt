@@ -13,7 +13,6 @@ import net.neoturbine.seshat.data.remote.LogcatDiagnosticReporter
 import net.neoturbine.seshat.domain.model.CrashDiagnosticsDecision
 import net.neoturbine.seshat.domain.model.DiagnosticsConsentState
 import net.neoturbine.seshat.domain.model.UserAccount
-import net.neoturbine.seshat.presentation.licenses.OpenSourceLicensesViewModel
 import net.neoturbine.seshat.testutil.FakeDiagnosticsConsentRepository
 import net.neoturbine.seshat.testutil.FakeOpenSourceLicensesRepository
 import net.neoturbine.seshat.testutil.FakeTaskRepository
@@ -104,23 +103,15 @@ class SeshatContainerTest {
     }
 
     @Test
-    fun `session viewModelFactory builds OpenSourceLicensesViewModel with overridden repository`() {
+    fun `container exposes overridden openSourceLicensesRepository`() {
         val fakeLicenses = FakeOpenSourceLicensesRepository()
         val container =
             createTestSeshatContainer(
                 context = mockContext(),
                 openSourceLicensesRepository = fakeLicenses,
             )
-        val session = container.activeSession("alice_uid_123")
-        val viewModel =
-            ViewModelProvider(session, session.scope.viewModelFactory)[OpenSourceLicensesViewModel::class.java]
 
         assertSame(fakeLicenses, container.openSourceLicensesRepository)
-        assertTrue(
-            viewModel.uiState.value.isLoading ||
-                viewModel.uiState.value.libraries
-                    .isNotEmpty(),
-        )
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)

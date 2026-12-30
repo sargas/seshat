@@ -2,6 +2,10 @@ package net.neoturbine.seshat.domain.port
 
 import net.neoturbine.seshat.domain.model.OpenSourceLibrary
 
-interface OpenSourceLicensesRepository {
+fun interface OpenSourceLicensesRepository {
     suspend fun loadLibraries(): List<OpenSourceLibrary>
+
+    companion object {
+        val Empty: OpenSourceLicensesRepository = OpenSourceLicensesRepository { emptyList() }
+    }
 }
