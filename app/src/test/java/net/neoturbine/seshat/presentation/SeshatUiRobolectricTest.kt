@@ -1,8 +1,5 @@
 package net.neoturbine.seshat.presentation
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -20,25 +17,9 @@ import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.navigation.compose.rememberNavController
-import kotlinx.coroutines.flow.MutableStateFlow
-import net.neoturbine.seshat.domain.model.ArchivedMonthDetail
-import net.neoturbine.seshat.domain.model.DailyLogSection
-import net.neoturbine.seshat.domain.model.MonthFeed
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.model.ThemePreference
-import net.neoturbine.seshat.domain.model.UserAccount
-import net.neoturbine.seshat.presentation.archive.ArchiveMonthUiState
-import net.neoturbine.seshat.presentation.journal.JournalUiState
-import net.neoturbine.seshat.presentation.screens.ArchiveMonthScreen
-import net.neoturbine.seshat.presentation.screens.AuthCheckingScreen
-import net.neoturbine.seshat.presentation.screens.AuthScreen
-import net.neoturbine.seshat.presentation.screens.DailyReflectionScreen
-import net.neoturbine.seshat.presentation.screens.FeedScreen
-import net.neoturbine.seshat.presentation.screens.SettingsScreen
-import net.neoturbine.seshat.presentation.settings.AccountDeletionError
-import net.neoturbine.seshat.presentation.settings.AccountDeletionUiState
 import net.neoturbine.seshat.presentation.settings.AccountManagementActions
-import net.neoturbine.seshat.presentation.settings.SettingsUiState
 import net.neoturbine.seshat.testutil.FakeTaskRepository
 import net.neoturbine.seshat.testutil.SeshatUiTestHarness
 import net.neoturbine.seshat.testutil.testTask
@@ -369,73 +350,6 @@ class SeshatUiRobolectricTest {
         composeTestRule.onNodeWithTag("settings_back_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("feed_screen").assertIsDisplayed()
-    }
-
-    @Test
-    fun `welcome and session restore screens display three-mark brand emblem`() {
-        var showWelcome by mutableStateOf(false)
-        val openedUrls = mutableListOf<String>()
-        composeTestRule.setContent {
-            SeshatTheme {
-                if (showWelcome) {
-                    AuthScreen(
-                        isLoading = false,
-                        errorMessage = null,
-                        onContinueWithGoogle = {},
-                        onDismissError = {},
-                        onOpenExternalUrl = { openedUrls += it },
-                    )
-                } else {
-                    AuthCheckingScreen()
-                }
-            }
-        }
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("auth_checking_screen").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("auth_checking_brand_mark").assertIsDisplayed()
-
-        showWelcome = true
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("auth_screen").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("auth_brand_mark").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("auth_privacy_policy_button").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("auth_terms_of_use_button").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("auth_privacy_policy_button").performClick()
-        composeTestRule.onNodeWithTag("auth_terms_of_use_button").performClick()
-        composeTestRule.waitForIdle()
-        assertEquals(
-            listOf(
-                "https://seshat-neoturbine.web.app/privacy",
-                "https://seshat-neoturbine.web.app/terms",
-            ),
-            openedUrls,
-        )
-    }
-
-    @Test
-    fun `auth screen displays account deleted status banner and dismisses it on click`() {
-        var statusMessage by mutableStateOf<String?>(
-            "Your Seshat account and cloud journal have been permanently deleted.",
-        )
-        composeTestRule.setContent {
-            SeshatTheme {
-                AuthScreen(
-                    isLoading = false,
-                    errorMessage = null,
-                    statusMessage = statusMessage,
-                    onContinueWithGoogle = {},
-                    onDismissError = {},
-                    onDismissStatus = { statusMessage = null },
-                )
-            }
-        }
-        composeTestRule.waitForIdle()
-
-        composeTestRule.onNodeWithTag("auth_status_banner").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("auth_status_dismiss_button").performClick()
-        composeTestRule.waitForIdle()
-
-        composeTestRule.onNodeWithTag("auth_status_banner").assertDoesNotExist()
     }
 
     @Test
@@ -959,128 +873,6 @@ class SeshatUiRobolectricTest {
     }
 
     @Test
-    fun `settings about section displays links and separated bullet journal attribution`() {
-        val openedUrls = mutableListOf<String>()
-        var licensesOpened = false
-        composeTestRule.setContent {
-            SeshatTheme {
-                SettingsScreen(
-                    uiState =
-                        SettingsUiState(
-                            userAccount =
-                                UserAccount(
-                                    uid = "test-uid-1",
-                                    displayName = "Example User",
-                                    email = "example@example.com",
-                                ),
-                        ),
-                    onIntent = {},
-                    onNavigateBack = {},
-                    onOpenExternalUrl = { openedUrls += it },
-                    onOpenLicenses = { licensesOpened = true },
-                )
-            }
-        }
-        composeTestRule.waitForIdle()
-
-        composeTestRule.onNodeWithTag("settings_list").performScrollToKey("section_about")
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("settings_about_card").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("settings_source_code_button").performClick()
-        composeTestRule.onNodeWithTag("settings_feedback_button").performClick()
-        composeTestRule.onNodeWithTag("settings_privacy_policy_button").performClick()
-        composeTestRule.onNodeWithTag("settings_terms_of_use_button").performClick()
-
-        composeTestRule.onNodeWithTag("settings_list").performScrollToKey("section_attribution")
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("settings_open_source_licenses_button").performClick()
-        composeTestRule
-            .onNodeWithTag("settings_about_inspiration")
-            .assertIsDisplayed()
-            .assertTextContains("Bullet Journal®", substring = true)
-        composeTestRule.onNodeWithTag("settings_bullet_journal_link_button").performClick()
-        composeTestRule.waitForIdle()
-
-        assertEquals(
-            listOf(
-                "https://github.com/sargas/seshat",
-                "https://github.com/sargas/seshat/issues",
-                "https://seshat-neoturbine.web.app/privacy",
-                "https://seshat-neoturbine.web.app/terms",
-                "https://bulletjournal.com",
-            ),
-            openedUrls,
-        )
-        assertTrue(licensesOpened)
-    }
-
-    @Test
-    fun `settings delete account dialog confirms deletion, disables when offline, and surfaces errors`() {
-        var deleteConfirmed = false
-        var errorDismissed = false
-        var isOffline by mutableStateOf(true)
-        var deletionState by mutableStateOf(AccountDeletionUiState())
-        val sampleAccount = UserAccount(uid = "test-uid-1", displayName = "Example User", email = "example@example.com")
-
-        composeTestRule.setContent {
-            SeshatTheme {
-                SettingsScreen(
-                    uiState = SettingsUiState(userAccount = sampleAccount, isOffline = isOffline),
-                    onIntent = {},
-                    onNavigateBack = {},
-                    accountManagement =
-                        AccountManagementActions(
-                            deletionState = deletionState,
-                            onDeleteAccount = { deleteConfirmed = true },
-                            onDismissDeleteAccountError = { errorDismissed = true },
-                        ),
-                )
-            }
-        }
-        composeTestRule.waitForIdle()
-
-        composeTestRule.onNodeWithTag("settings_list").performScrollToKey("section_durability")
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("settings_export_data_button").performScrollTo().assertIsNotEnabled()
-        composeTestRule.onNodeWithTag("settings_delete_account_button").performScrollTo().assertIsNotEnabled()
-        composeTestRule.onNodeWithTag("settings_delete_account_offline_note").performScrollTo().assertIsDisplayed()
-
-        // Go online -> export and delete buttons enable; delete dialog offers Export data first
-        isOffline = false
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("settings_export_data_button").performScrollTo().assertIsEnabled()
-        composeTestRule
-            .onNodeWithTag(
-                "settings_delete_account_button",
-            ).performScrollTo()
-            .assertIsEnabled()
-            .performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("settings_delete_account_dialog").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("settings_delete_account_export_button").assertIsDisplayed().assertIsEnabled()
-
-        composeTestRule.onNodeWithTag("settings_delete_account_confirm_button").performClick()
-        composeTestRule.waitForIdle()
-        assertTrue(deleteConfirmed)
-
-        // Show in-progress state -> export, sign-out and delete buttons disabled, progress indicator visible
-        deletionState = AccountDeletionUiState(isDeleting = true)
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("settings_delete_account_button").performScrollTo()
-        composeTestRule.onNodeWithTag("settings_delete_account_progress", useUnmergedTree = true).assertIsDisplayed()
-        composeTestRule.onNodeWithTag("settings_export_data_button").performScrollTo().assertIsNotEnabled()
-        composeTestRule.onNodeWithTag("settings_sign_out_button").performScrollTo().assertIsNotEnabled()
-
-        // Show error dialog and dismiss
-        deletionState = AccountDeletionUiState(error = AccountDeletionError.WRONG_ACCOUNT)
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("settings_delete_account_error_dialog").assertIsDisplayed()
-        composeTestRule.onNodeWithTag("settings_delete_account_error_dismiss_button").performClick()
-        composeTestRule.waitForIdle()
-        assertTrue(errorDismissed)
-    }
-
-    @Test
     fun `double tapping archive detail back button pops only once and launchSingleTop deduplicates month route`() {
         val harness =
             SeshatUiTestHarness(
@@ -1132,93 +924,5 @@ class SeshatUiRobolectricTest {
         composeTestRule.onNodeWithTag("archive_back_button").performClick()
         composeTestRule.waitForIdle()
         assertEquals(0, harness.taskRepository.activeMonthDetailSubscriptions)
-    }
-
-    @Test
-    fun `feed and daily reflection screens render loading indicators while loading`() {
-        val month = YearMonth.of(2026, 11)
-        val loadingState =
-            JournalUiState(
-                activeYearMonth = month,
-                today = LocalDate.of(2026, 11, 20),
-                feed = MonthFeed(month, emptyList(), emptyList()),
-                reflectionFeed = MonthFeed(month, emptyList(), emptyList()),
-                isLoading = true,
-            )
-
-        var showReflection by mutableStateOf(false)
-        composeTestRule.setContent {
-            SeshatTheme {
-                if (showReflection) {
-                    DailyReflectionScreen(
-                        uiState = loadingState,
-                        onIntent = {},
-                        onNavigateBack = {},
-                    )
-                } else {
-                    FeedScreen(
-                        uiState = loadingState,
-                        captureTextFlow = MutableStateFlow(""),
-                        onIntent = {},
-                        onOpenRollover = {},
-                        onOpenDailyReflection = {},
-                        onOpenArchive = {},
-                        onOpenSettings = {},
-                    )
-                }
-            }
-        }
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("feed_loading_indicator").assertIsDisplayed()
-
-        composeTestRule.runOnUiThread { showReflection = true }
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("reflection_loading_indicator").assertIsDisplayed()
-    }
-
-    @Test
-    fun `archive month screen hides stale detail from previous month while loading new month`() {
-        val october = YearMonth.of(2026, 10)
-        val november = YearMonth.of(2026, 11)
-        val staleOctoberDetail =
-            ArchivedMonthDetail(
-                activeMonth = october,
-                monthlySpread = emptyList(),
-                dailyLogs =
-                    listOf(
-                        DailyLogSection(
-                            date = LocalDate.of(2026, 10, 12),
-                            tasks =
-                                listOf(
-                                    testTask(
-                                        id = "oct-task-1",
-                                        title = "Stale October task",
-                                        status = TaskStatus.DONE,
-                                        loggedDate = LocalDate.of(2026, 10, 12),
-                                        createdAt = Instant.ofEpochMilli(10L),
-                                    ),
-                                ),
-                        ),
-                    ),
-            )
-
-        composeTestRule.setContent {
-            SeshatTheme {
-                ArchiveMonthScreen(
-                    uiState =
-                        ArchiveMonthUiState(
-                            yearMonth = november,
-                            detail = staleOctoberDetail,
-                            isLoading = false,
-                        ),
-                    onNavigateBack = {},
-                )
-            }
-        }
-        composeTestRule.waitForIdle()
-
-        composeTestRule.onNodeWithTag("archive_detail_month_header").assertTextContains("November 2026")
-        composeTestRule.onNodeWithText("Stale October task").assertDoesNotExist()
-        composeTestRule.onNodeWithContentDescription("Loading November 2026").assertIsDisplayed()
     }
 }

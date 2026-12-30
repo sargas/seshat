@@ -498,6 +498,9 @@ class SeshatAdaptiveLayoutRobolectricTest {
         composeTestRule.onNodeWithTag("settings_open_source_licenses_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("Third-party software & fonts").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("licenses_back_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_screen").assertIsDisplayed()
     }
 
     private fun createHarnessWithArchivedAndPendingTasks(): SeshatUiTestHarness {
