@@ -25,7 +25,6 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.lifecycle.viewmodel.MutableCreationExtras
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination.Companion.hasRoute
@@ -40,8 +39,7 @@ import net.neoturbine.seshat.domain.model.ReflectionStatus
 import net.neoturbine.seshat.domain.model.RolloverMode
 import net.neoturbine.seshat.presentation.adaptive.SeshatWindowLayout
 import net.neoturbine.seshat.presentation.archive.ArchiveIntent
-import net.neoturbine.seshat.presentation.archive.ArchiveMonthIntent
-import net.neoturbine.seshat.presentation.archive.ArchiveMonthViewModel
+import net.neoturbine.seshat.presentation.archive.ArchiveMonthUiState
 import net.neoturbine.seshat.presentation.archive.ArchiveViewModel
 import net.neoturbine.seshat.presentation.components.formatMonthHeader
 import net.neoturbine.seshat.presentation.journal.JournalIntent
@@ -64,7 +62,6 @@ import net.neoturbine.seshat.presentation.settings.SettingsEffect
 import net.neoturbine.seshat.presentation.settings.SettingsIntent
 import net.neoturbine.seshat.presentation.settings.SettingsViewModel
 import java.io.IOException
-import java.time.YearMonth
 import java.util.Locale
 
 @Stable
@@ -273,44 +270,18 @@ private fun ArchiveDestination(
         onNavigateBack = navigator::navigateBack,
         onRetry = { archiveViewModel.onIntent(ArchiveIntent.RetryLoad) },
         onLoadMore = { archiveViewModel.onIntent(ArchiveIntent.LoadMore) },
+        onSelectedMonthChange = { archiveViewModel.onIntent(ArchiveIntent.SelectMonth(it)) },
         detailPane = { yearMonth, showBack, onBack ->
-            ArchiveMonthPane(
-                entry = entry,
-                yearMonth = yearMonth,
-                viewModelFactory = viewModelFactory,
-                showBack = showBack,
-                onBack = onBack,
+            val detailState =
+                archiveState.selectedMonthDetail?.takeIf { it.yearMonth == yearMonth }
+                    ?: ArchiveMonthUiState(yearMonth = yearMonth, isLoading = true)
+            ArchiveMonthScreen(
+                uiState = detailState,
                 onReviewOpenTasks = { navigator.openDrillDown(SeshatRoute.MonthlyReflection) },
+                onRetry = { archiveViewModel.onIntent(ArchiveIntent.RetryMonthDetail) },
+                onNavigateBack = if (showBack) onBack else null,
             )
         },
-    )
-}
-
-@Composable
-private fun ArchiveMonthPane(
-    entry: NavBackStackEntry,
-    yearMonth: YearMonth,
-    viewModelFactory: ViewModelProvider.Factory,
-    showBack: Boolean,
-    onBack: () -> Unit,
-    onReviewOpenTasks: () -> Unit,
-    archiveMonthViewModel: ArchiveMonthViewModel =
-        viewModel(
-            viewModelStoreOwner = entry,
-            key = "archive_month_$yearMonth",
-            factory = viewModelFactory,
-            extras =
-                MutableCreationExtras(entry.defaultViewModelCreationExtras).apply {
-                    set(ArchiveMonthViewModel.YEAR_MONTH_KEY, yearMonth)
-                },
-        ),
-) {
-    val monthState by archiveMonthViewModel.uiState.collectAsStateWithLifecycle()
-    ArchiveMonthScreen(
-        uiState = monthState,
-        onReviewOpenTasks = onReviewOpenTasks,
-        onRetry = { archiveMonthViewModel.onIntent(ArchiveMonthIntent.RetryLoad) },
-        onNavigateBack = if (showBack) onBack else null,
     )
 }
 

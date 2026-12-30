@@ -44,7 +44,6 @@ import net.neoturbine.seshat.domain.usecase.BuildMonthFeedUseCase
 import net.neoturbine.seshat.domain.usecase.BuildRolloverQueueUseCase
 import net.neoturbine.seshat.domain.usecase.EvaluateReflectionStatusUseCase
 import net.neoturbine.seshat.domain.usecase.ExecuteMonthlyReflectionUseCase
-import net.neoturbine.seshat.presentation.archive.ArchiveMonthViewModel
 import net.neoturbine.seshat.presentation.archive.ArchiveViewModel
 import net.neoturbine.seshat.presentation.journal.JournalViewModel
 import net.neoturbine.seshat.presentation.licenses.OpenSourceLicensesViewModel
@@ -334,13 +333,6 @@ class SeshatContainer internal constructor(
                         buildArchiveUseCase = buildArchiveUseCase,
                         clockProvider = clockProvider,
                         pageSize = overrides.archivePageSize,
-                    )
-                }
-                initializer {
-                    ArchiveMonthViewModel(
-                        yearMonth = requireNotNull(this[ArchiveMonthViewModel.YEAR_MONTH_KEY]),
-                        taskRepository = taskRepository,
-                        buildArchiveUseCase = buildArchiveUseCase,
                     )
                 }
                 initializer {

@@ -10,7 +10,10 @@ import androidx.compose.material3.adaptive.navigation.BackNavigationBehavior
 import androidx.compose.material3.adaptive.navigation.NavigableListDetailPaneScaffold
 import androidx.compose.material3.adaptive.navigation.rememberListDetailPaneScaffoldNavigator
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -30,11 +33,16 @@ fun ArchiveListDetailScreen(
     detailPane: @Composable (yearMonth: YearMonth, showBack: Boolean, onBack: () -> Unit) -> Unit,
     modifier: Modifier = Modifier,
     onLoadMore: () -> Unit = {},
+    onSelectedMonthChange: (YearMonth?) -> Unit = {},
 ) {
     val navigator = rememberListDetailPaneScaffoldNavigator<String>()
     val coroutineScope = rememberCoroutineScope()
     val currentDestination = navigator.currentDestination
     val selectedMonth = currentDestination?.contentKey?.let(YearMonth::parse)
+    val currentOnSelectedMonthChange by rememberUpdatedState(onSelectedMonthChange)
+    SideEffect(selectedMonth) {
+        currentOnSelectedMonthChange(selectedMonth)
+    }
     val isTwoPane =
         navigator.scaffoldValue[ListDetailPaneScaffoldRole.List] == PaneAdaptedValue.Expanded &&
             navigator.scaffoldValue[ListDetailPaneScaffoldRole.Detail] == PaneAdaptedValue.Expanded

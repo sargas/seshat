@@ -13,12 +13,19 @@ data class ArchiveUiState(
     val hasMoreMonths: Boolean = false,
     val isLoadingMore: Boolean = false,
     val hasLoadMoreError: Boolean = false,
+    val selectedMonthDetail: ArchiveMonthUiState? = null,
 )
 
 sealed interface ArchiveIntent {
     data object RetryLoad : ArchiveIntent
 
     data object LoadMore : ArchiveIntent
+
+    data class SelectMonth(
+        val yearMonth: YearMonth?,
+    ) : ArchiveIntent
+
+    data object RetryMonthDetail : ArchiveIntent
 }
 
 @Immutable
@@ -34,8 +41,4 @@ data class ArchiveMonthUiState(
                 archived.monthlySpread.any { it.isOpen } ||
                     archived.dailyLogs.any { section -> section.tasks.any { it.isOpen } }
             } == true
-}
-
-sealed interface ArchiveMonthIntent {
-    data object RetryLoad : ArchiveMonthIntent
 }
