@@ -48,6 +48,7 @@ import net.neoturbine.seshat.presentation.components.EmptyJournalState
 import net.neoturbine.seshat.presentation.components.QuickCaptureBar
 import net.neoturbine.seshat.presentation.components.RolloverBanner
 import net.neoturbine.seshat.presentation.components.RolloverCommitBar
+import net.neoturbine.seshat.presentation.components.RolloverCommitBarState
 import net.neoturbine.seshat.presentation.components.RolloverTriageCard
 import net.neoturbine.seshat.presentation.components.TaskEditorBottomSheet
 import net.neoturbine.seshat.presentation.components.TaskRow
@@ -484,13 +485,16 @@ class SeshatAccessibilityRobolectricTest {
             SeshatTheme {
                 androidx.compose.foundation.layout.Column {
                     RolloverCommitBar(
-                        canCommit = false,
-                        isCommitting = true,
-                        hasCommitError = true,
-                        targetMonthName = "December",
-                        onDismissError = {},
+                        state =
+                            RolloverCommitBarState(
+                                canCommit = false,
+                                isCommitting = true,
+                                hasCommitError = true,
+                                targetMonthName = "December",
+                                hasNewSyncedTasks = true,
+                            ),
                         onCommit = {},
-                        hasNewSyncedTasks = true,
+                        onDismissError = {},
                     )
                 }
             }

@@ -24,7 +24,12 @@ import androidx.compose.ui.unit.dp
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.model.ThemePreference
+import net.neoturbine.seshat.presentation.adaptive.rememberSeshatWindowLayout
+import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionUiState
+import net.neoturbine.seshat.presentation.rollover.RolloverTriageItem
+import net.neoturbine.seshat.presentation.screens.MonthlyReflectionScreen
 import net.neoturbine.seshat.testutil.SeshatUiTestHarness
+import net.neoturbine.seshat.ui.theme.SeshatTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -277,6 +282,72 @@ class SeshatAdaptiveLayoutRobolectricTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithText("First October item", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h915dp-xxhdpi")
+    fun `monthly reflection preserves scroll position across compact to expanded fold-unfold transition`() {
+        val oct = YearMonth.of(2026, 10)
+        val items =
+            (1..20).map { index ->
+                RolloverTriageItem(
+                    task =
+                        Task(
+                            id = "roll-$index",
+                            title = "October carryover item $index",
+                            status = TaskStatus.OPEN,
+                            loggedDate = LocalDate.of(2026, 10, (index % 28) + 1),
+                            activeMonth = oct,
+                            createdAt = Instant.parse("2026-10-01T09:00:00Z").plusSeconds(index * 60L),
+                        ),
+                )
+            }
+        val uiState =
+            MonthlyReflectionUiState(
+                closingYearMonth = oct,
+                targetYearMonth = YearMonth.of(2026, 11),
+                today = LocalDate.of(2026, 11, 3),
+                items = items,
+                isLoading = false,
+            )
+        var viewportSize by mutableStateOf(DpSize(411.dp, 915.dp))
+
+        composeTestRule.setContent {
+            DeviceConfigurationOverride(DeviceConfigurationOverride.ForcedSize(viewportSize)) {
+                SeshatTheme {
+                    MonthlyReflectionScreen(
+                        uiState = uiState,
+                        onIntent = {},
+                        onNavigateBack = {},
+                        windowLayout = rememberSeshatWindowLayout(),
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Compact width stacks cards vertically in 1 column
+        val compactFirst = composeTestRule.onNodeWithTag("rollover_card_roll-1").getUnclippedBoundsInRoot()
+        val compactSecond = composeTestRule.onNodeWithTag("rollover_card_roll-2").getUnclippedBoundsInRoot()
+        assertTrue(compactSecond.top >= compactFirst.bottom)
+
+        // Scroll deep into the checklist past the nudge header
+        composeTestRule.onNodeWithTag("rollover_checklist").performScrollToKey("rollover_item_roll-15")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("rollover_card_roll-15").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("rollover_universal_nudge").assertDoesNotExist()
+
+        // Unfold to expanded width -> scroll position survives (does not reset to top nudge)
+        composeTestRule.runOnUiThread { viewportSize = DpSize(1280.dp, 800.dp) }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("rollover_card_roll-15").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("rollover_universal_nudge").assertDoesNotExist()
+
+        // Fold back to compact width -> scroll position still survives
+        composeTestRule.runOnUiThread { viewportSize = DpSize(411.dp, 915.dp) }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("rollover_card_roll-15").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("rollover_universal_nudge").assertDoesNotExist()
     }
 
     @Test

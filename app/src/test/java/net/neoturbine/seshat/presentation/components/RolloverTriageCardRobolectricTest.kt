@@ -262,6 +262,40 @@ class RolloverTriageCardRobolectricTest {
         assertEquals(doneStyle.color, crossStyle.color)
     }
 
+    @Test
+    fun `RolloverCommitBar animates CommitErrorBanner exit instead of snapping out immediately`() {
+        var hasCommitError by mutableStateOf(true)
+        composeTestRule.setContent {
+            SeshatTheme {
+                RolloverCommitBar(
+                    state =
+                        RolloverCommitBarState(
+                            canCommit = true,
+                            isCommitting = false,
+                            hasCommitError = hasCommitError,
+                            targetMonthName = "December",
+                        ),
+                    onCommit = {},
+                    onDismissError = { hasCommitError = false },
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("rollover_error_banner").assertIsDisplayed()
+
+        composeTestRule.mainClock.autoAdvance = false
+        try {
+            composeTestRule.onNodeWithTag("rollover_error_dismiss_button").performClick()
+            composeTestRule.mainClock.advanceTimeByFrame()
+            composeTestRule.mainClock.advanceTimeBy(50L)
+            composeTestRule.onNodeWithTag("rollover_error_banner").assertExists()
+        } finally {
+            composeTestRule.mainClock.autoAdvance = true
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("rollover_error_banner").assertDoesNotExist()
+    }
+
     private fun SemanticsNodeInteraction.textLayoutResult(): TextLayoutResult {
         val results = mutableListOf<TextLayoutResult>()
         val action = fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult]

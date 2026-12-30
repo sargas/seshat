@@ -6,12 +6,12 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -19,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -35,12 +36,14 @@ import net.neoturbine.seshat.presentation.components.EditorialScreenScaffold
 import net.neoturbine.seshat.presentation.components.EmptyJournalState
 import net.neoturbine.seshat.presentation.components.LoadErrorState
 import net.neoturbine.seshat.presentation.components.RolloverCommitBar
+import net.neoturbine.seshat.presentation.components.RolloverCommitBarState
 import net.neoturbine.seshat.presentation.components.RolloverTriageCard
 import net.neoturbine.seshat.presentation.components.TargetDatePickerDialog
 import net.neoturbine.seshat.presentation.components.rememberFormattedMonthHeader
 import net.neoturbine.seshat.presentation.components.rememberFormattedMonthName
 import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionIntent
 import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionUiState
+import net.neoturbine.seshat.presentation.rollover.RolloverDraftChoice
 import net.neoturbine.seshat.presentation.rollover.RolloverError
 import net.neoturbine.seshat.presentation.rollover.RolloverTriageItem
 import java.time.LocalDate
@@ -52,6 +55,7 @@ fun MonthlyReflectionScreen(
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
     windowLayout: SeshatWindowLayout = SeshatWindowLayout.CompactPortrait,
+    gridState: LazyGridState = rememberLazyGridState(),
 ) {
     val targetMonthHeader = rememberFormattedMonthHeader(uiState.targetYearMonth)
     val targetMonthName = rememberFormattedMonthName(uiState.targetYearMonth)
@@ -86,6 +90,7 @@ fun MonthlyReflectionScreen(
             uiState = uiState,
             targetMonthHeader = targetMonthHeader,
             isWidthExpanded = windowLayout.isWidthExpanded,
+            gridState = gridState,
             onIntent = onIntent,
             onOpenDatePicker = { datePickerTaskId = it },
         )
@@ -93,15 +98,18 @@ fun MonthlyReflectionScreen(
         // Sticky bottom commit bar
         if (!uiState.isLoading && uiState.error != RolloverError.LOAD_FAILED && uiState.isRolloverEligible) {
             RolloverCommitBar(
-                canCommit = uiState.canCommit,
-                isCommitting = uiState.isCommitting,
-                hasCommitError = uiState.error == RolloverError.COMMIT_FAILED,
-                targetMonthName = targetMonthName,
-                onDismissError = { onIntent(MonthlyReflectionIntent.DismissError) },
+                state =
+                    RolloverCommitBarState(
+                        canCommit = uiState.canCommit,
+                        isCommitting = uiState.isCommitting,
+                        hasCommitError = uiState.error == RolloverError.COMMIT_FAILED,
+                        targetMonthName = targetMonthName,
+                        isOffline = uiState.isOffline,
+                        mode = uiState.mode,
+                        hasNewSyncedTasks = uiState.hasNewSyncedTasks,
+                    ),
                 onCommit = { onIntent(MonthlyReflectionIntent.CommitRollover) },
-                isOffline = uiState.isOffline,
-                mode = uiState.mode,
-                hasNewSyncedTasks = uiState.hasNewSyncedTasks,
+                onDismissError = { onIntent(MonthlyReflectionIntent.DismissError) },
                 onDismissSyncNotice = { onIntent(MonthlyReflectionIntent.DismissSyncNotice) },
             )
         }
@@ -130,6 +138,7 @@ private fun ColumnScope.MonthlyReflectionBody(
     uiState: MonthlyReflectionUiState,
     targetMonthHeader: String,
     isWidthExpanded: Boolean,
+    gridState: LazyGridState,
     onIntent: (MonthlyReflectionIntent) -> Unit,
     onOpenDatePicker: (String) -> Unit,
 ) {
@@ -171,6 +180,7 @@ private fun ColumnScope.MonthlyReflectionBody(
             RolloverTaskList(
                 uiState = uiState,
                 isWidthExpanded = isWidthExpanded,
+                gridState = gridState,
                 onIntent = onIntent,
                 onOpenDatePicker = onOpenDatePicker,
             )
@@ -182,53 +192,31 @@ private fun ColumnScope.MonthlyReflectionBody(
 private fun ColumnScope.RolloverTaskList(
     uiState: MonthlyReflectionUiState,
     isWidthExpanded: Boolean,
+    gridState: LazyGridState,
     onIntent: (MonthlyReflectionIntent) -> Unit,
     onOpenDatePicker: (String) -> Unit,
 ) {
-    if (isWidthExpanded) {
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 400.dp),
-            modifier = Modifier.weight(1f).fillMaxWidth().testTag("rollover_checklist"),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 24.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+    LazyVerticalGrid(
+        columns = if (isWidthExpanded) GridCells.Adaptive(minSize = 400.dp) else GridCells.Fixed(1),
+        state = gridState,
+        modifier = Modifier.weight(1f).fillMaxWidth().testTag("rollover_checklist"),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 24.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        item(
+            key = "rollover_universal_nudge",
+            span = { GridItemSpan(maxLineSpan) },
+            contentType = "rollover_nudge",
         ) {
-            item(
-                key = "rollover_universal_nudge",
-                span = { GridItemSpan(maxLineSpan) },
-                contentType = "rollover_nudge",
-            ) {
-                RolloverUniversalNudge()
-            }
-            items(
-                items = uiState.items,
-                key = { item -> "rollover_item_${item.task.id}" },
-                contentType = { "rollover_card" },
-            ) { item ->
-                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.TopStart) {
-                    RolloverCardItem(
-                        item = item,
-                        today = uiState.today,
-                        onIntent = onIntent,
-                        onOpenDatePicker = onOpenDatePicker,
-                    )
-                }
-            }
+            RolloverUniversalNudge()
         }
-    } else {
-        LazyColumn(
-            modifier = Modifier.weight(1f).fillMaxWidth().testTag("rollover_checklist"),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            item(key = "rollover_universal_nudge", contentType = "rollover_nudge") {
-                RolloverUniversalNudge()
-            }
-            items(
-                items = uiState.items,
-                key = { item -> "rollover_item_${item.task.id}" },
-                contentType = { "rollover_card" },
-            ) { item ->
+        items(
+            items = uiState.items,
+            key = { item -> "rollover_item_${item.task.id}" },
+            contentType = { "rollover_card" },
+        ) { item ->
+            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.TopStart) {
                 RolloverCardItem(
                     item = item,
                     today = uiState.today,
@@ -247,19 +235,27 @@ private fun RolloverCardItem(
     onIntent: (MonthlyReflectionIntent) -> Unit,
     onOpenDatePicker: (String) -> Unit,
 ) {
+    val taskId = item.task.id
+    val onSelectChoice =
+        remember(taskId, onIntent) {
+            { choice: RolloverDraftChoice -> onIntent(MonthlyReflectionIntent.SelectChoice(taskId, choice)) }
+        }
+    val onEditedTitleChange =
+        remember(taskId, onIntent) {
+            { text: String -> onIntent(MonthlyReflectionIntent.UpdateEditedTitle(taskId, text)) }
+        }
+    val onOpenPicker = remember(taskId, onOpenDatePicker) { { onOpenDatePicker(taskId) } }
+    val onClearTargetDate =
+        remember(taskId, onIntent) {
+            { onIntent(MonthlyReflectionIntent.UpdateEditedTargetDate(taskId, null)) }
+        }
     RolloverTriageCard(
         item = item,
         today = today,
-        onSelectChoice = { choice ->
-            onIntent(MonthlyReflectionIntent.SelectChoice(item.task.id, choice))
-        },
-        onEditedTitleChange = { text ->
-            onIntent(MonthlyReflectionIntent.UpdateEditedTitle(item.task.id, text))
-        },
-        onOpenDatePicker = { onOpenDatePicker(item.task.id) },
-        onClearTargetDate = {
-            onIntent(MonthlyReflectionIntent.UpdateEditedTargetDate(item.task.id, null))
-        },
+        onSelectChoice = onSelectChoice,
+        onEditedTitleChange = onEditedTitleChange,
+        onOpenDatePicker = onOpenPicker,
+        onClearTargetDate = onClearTargetDate,
     )
 }
 

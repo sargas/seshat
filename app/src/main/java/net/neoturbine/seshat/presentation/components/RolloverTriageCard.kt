@@ -1,5 +1,6 @@
 package net.neoturbine.seshat.presentation.components
 
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.spring
@@ -33,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -54,6 +56,48 @@ import java.time.LocalDate
 private enum class RolloverChipTone {
     FORWARD,
     RESOLVE,
+}
+
+private enum class RolloverChoiceSpec(
+    val choice: RolloverDraftChoice,
+    @StringRes val labelRes: Int,
+    val tone: RolloverChipTone,
+    val testTagPrefix: String,
+) {
+    CARRY_OVER(
+        choice = RolloverDraftChoice.CARRY_OVER,
+        labelRes = R.string.rollover_action_carry_over,
+        tone = RolloverChipTone.FORWARD,
+        testTagPrefix = "rollover_choice_carry_",
+    ),
+    EDIT_AND_CARRY(
+        choice = RolloverDraftChoice.EDIT_AND_CARRY,
+        labelRes = R.string.rollover_action_edit_carry,
+        tone = RolloverChipTone.FORWARD,
+        testTagPrefix = "rollover_choice_edit_",
+    ),
+    MARK_DONE(
+        choice = RolloverDraftChoice.MARK_DONE,
+        labelRes = R.string.task_action_mark_done,
+        tone = RolloverChipTone.RESOLVE,
+        testTagPrefix = "rollover_choice_done_",
+    ),
+    CROSS_OUT(
+        choice = RolloverDraftChoice.CROSS_OUT,
+        labelRes = R.string.action_cross_out,
+        tone = RolloverChipTone.RESOLVE,
+        testTagPrefix = "rollover_choice_cross_",
+    ),
+    ;
+
+    @Composable
+    fun icon(): ImageVector =
+        when (this) {
+            CARRY_OVER -> Icons.AutoMirrored.Outlined.ArrowForward
+            EDIT_AND_CARRY -> Icons.Outlined.Edit
+            MARK_DONE -> Icons.Outlined.Check
+            CROSS_OUT -> ImageVector.vectorResource(R.drawable.ic_strikethrough)
+        }
 }
 
 private data class RolloverCardStyle(
@@ -280,38 +324,17 @@ private fun RolloverChoiceRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        RolloverDecisionChip(
-            label = stringResource(R.string.rollover_action_carry_over),
-            icon = Icons.AutoMirrored.Outlined.ArrowForward,
-            selected = item.selectedChoice == RolloverDraftChoice.CARRY_OVER,
-            tone = RolloverChipTone.FORWARD,
-            onClick = { onSelectChoice(RolloverDraftChoice.CARRY_OVER) },
-            testTag = "rollover_choice_carry_$taskId",
-        )
-        RolloverDecisionChip(
-            label = stringResource(R.string.rollover_action_edit_carry),
-            icon = Icons.Outlined.Edit,
-            selected = item.selectedChoice == RolloverDraftChoice.EDIT_AND_CARRY,
-            tone = RolloverChipTone.FORWARD,
-            onClick = { onSelectChoice(RolloverDraftChoice.EDIT_AND_CARRY) },
-            testTag = "rollover_choice_edit_$taskId",
-        )
-        RolloverDecisionChip(
-            label = stringResource(R.string.task_action_mark_done),
-            icon = Icons.Outlined.Check,
-            selected = item.selectedChoice == RolloverDraftChoice.MARK_DONE,
-            tone = RolloverChipTone.RESOLVE,
-            onClick = { onSelectChoice(RolloverDraftChoice.MARK_DONE) },
-            testTag = "rollover_choice_done_$taskId",
-        )
-        RolloverDecisionChip(
-            label = stringResource(R.string.action_cross_out),
-            icon = ImageVector.vectorResource(R.drawable.ic_strikethrough),
-            selected = item.selectedChoice == RolloverDraftChoice.CROSS_OUT,
-            tone = RolloverChipTone.RESOLVE,
-            onClick = { onSelectChoice(RolloverDraftChoice.CROSS_OUT) },
-            testTag = "rollover_choice_cross_$taskId",
-        )
+        RolloverChoiceSpec.entries.forEach { spec ->
+            val onClick = remember(onSelectChoice, spec.choice) { { onSelectChoice(spec.choice) } }
+            RolloverDecisionChip(
+                label = stringResource(spec.labelRes),
+                icon = spec.icon(),
+                selected = item.selectedChoice == spec.choice,
+                tone = spec.tone,
+                onClick = onClick,
+                testTag = "${spec.testTagPrefix}$taskId",
+            )
+        }
     }
 }
 

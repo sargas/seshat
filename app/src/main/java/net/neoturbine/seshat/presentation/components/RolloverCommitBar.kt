@@ -27,6 +27,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -45,16 +46,10 @@ import net.neoturbine.seshat.domain.model.RolloverMode
  */
 @Composable
 fun RolloverCommitBar(
-    canCommit: Boolean,
-    isCommitting: Boolean,
-    hasCommitError: Boolean,
-    targetMonthName: String,
-    onDismissError: () -> Unit,
+    state: RolloverCommitBarState,
     onCommit: () -> Unit,
+    onDismissError: () -> Unit,
     modifier: Modifier = Modifier,
-    isOffline: Boolean = false,
-    mode: RolloverMode = RolloverMode.MONTHLY_ADVANCE,
-    hasNewSyncedTasks: Boolean = false,
     onDismissSyncNotice: () -> Unit = {},
 ) {
     val colorScheme = MaterialTheme.colorScheme
@@ -77,17 +72,17 @@ fun RolloverCommitBar(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 OfflineRolloverNoticeBanner(
-                    visible = isOffline,
-                    mode = mode,
-                    targetMonthName = targetMonthName,
+                    visible = state.isOffline,
+                    mode = state.mode,
+                    targetMonthName = state.targetMonthName,
                 )
-                SyncNoticeBanner(visible = hasNewSyncedTasks, onDismiss = onDismissSyncNotice)
-                if (hasCommitError) CommitErrorBanner(onDismiss = onDismissError)
+                SyncNoticeBanner(visible = state.hasNewSyncedTasks, onDismiss = onDismissSyncNotice)
+                CommitErrorBanner(visible = state.hasCommitError, onDismiss = onDismissError)
                 CommitRolloverButton(
-                    canCommit = canCommit,
-                    isCommitting = isCommitting,
-                    mode = mode,
-                    targetMonthName = targetMonthName,
+                    canCommit = state.canCommit,
+                    isCommitting = state.isCommitting,
+                    mode = state.mode,
+                    targetMonthName = state.targetMonthName,
                     onCommit = onCommit,
                 )
             }
@@ -102,29 +97,24 @@ private fun OfflineRolloverNoticeBanner(
     targetMonthName: String,
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    AnimatedVisibility(
-        visible = visible,
-        enter = expandVertically() + fadeIn(),
-        exit = shrinkVertically() + fadeOut(),
-    ) {
-        val noticeText =
-            when (mode) {
-                RolloverMode.MONTHLY_ADVANCE -> {
-                    stringResource(R.string.rollover_offline_notice, targetMonthName)
-                }
-
-                RolloverMode.LATE_SYNCED_RECOVERY -> {
-                    stringResource(R.string.rollover_recovery_offline_notice)
-                }
+    val noticeText =
+        when (mode) {
+            RolloverMode.MONTHLY_ADVANCE -> {
+                stringResource(R.string.rollover_offline_notice, targetMonthName)
             }
-        StatusBanner(
-            text = noticeText,
-            containerColor = colorScheme.secondaryContainer,
-            contentColor = colorScheme.onSecondaryContainer,
-            testTag = "rollover_offline_notice_banner",
-            liveRegion = LiveRegionMode.Polite,
-        )
-    }
+
+            RolloverMode.LATE_SYNCED_RECOVERY -> {
+                stringResource(R.string.rollover_recovery_offline_notice)
+            }
+        }
+    AnimatedStatusBanner(
+        visible = visible,
+        text = noticeText,
+        containerColor = colorScheme.secondaryContainer,
+        contentColor = colorScheme.onSecondaryContainer,
+        testTag = "rollover_offline_notice_banner",
+        liveRegion = LiveRegionMode.Polite,
+    )
 }
 
 @Composable
@@ -133,27 +123,26 @@ private fun SyncNoticeBanner(
     onDismiss: () -> Unit,
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    AnimatedVisibility(
+    AnimatedStatusBanner(
         visible = visible,
-        enter = expandVertically() + fadeIn(),
-        exit = shrinkVertically() + fadeOut(),
-    ) {
-        StatusBanner(
-            text = stringResource(R.string.rollover_notice_queue_refreshed),
-            containerColor = colorScheme.secondaryContainer,
-            contentColor = colorScheme.onSecondaryContainer,
-            testTag = "rollover_sync_notice_banner",
-            liveRegion = LiveRegionMode.Polite,
-            onDismiss = onDismiss,
-            dismissButtonTestTag = "rollover_sync_notice_dismiss_button",
-        )
-    }
+        text = stringResource(R.string.rollover_notice_queue_refreshed),
+        containerColor = colorScheme.secondaryContainer,
+        contentColor = colorScheme.onSecondaryContainer,
+        testTag = "rollover_sync_notice_banner",
+        liveRegion = LiveRegionMode.Polite,
+        onDismiss = onDismiss,
+        dismissButtonTestTag = "rollover_sync_notice_dismiss_button",
+    )
 }
 
 @Composable
-private fun CommitErrorBanner(onDismiss: () -> Unit) {
+private fun CommitErrorBanner(
+    visible: Boolean,
+    onDismiss: () -> Unit,
+) {
     val colorScheme = MaterialTheme.colorScheme
-    StatusBanner(
+    AnimatedStatusBanner(
+        visible = visible,
         text = stringResource(R.string.rollover_error_commit),
         containerColor = colorScheme.errorContainer,
         contentColor = colorScheme.onErrorContainer,
@@ -165,10 +154,38 @@ private fun CommitErrorBanner(onDismiss: () -> Unit) {
 }
 
 @Composable
+private fun AnimatedStatusBanner(
+    visible: Boolean,
+    text: String,
+    containerColor: Color,
+    contentColor: Color,
+    testTag: String,
+    liveRegion: LiveRegionMode,
+    onDismiss: (() -> Unit)? = null,
+    dismissButtonTestTag: String? = null,
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = expandVertically() + fadeIn(),
+        exit = shrinkVertically() + fadeOut(),
+    ) {
+        StatusBanner(
+            text = text,
+            containerColor = containerColor,
+            contentColor = contentColor,
+            testTag = testTag,
+            liveRegion = liveRegion,
+            onDismiss = onDismiss,
+            dismissButtonTestTag = dismissButtonTestTag,
+        )
+    }
+}
+
+@Composable
 private fun StatusBanner(
     text: String,
-    containerColor: androidx.compose.ui.graphics.Color,
-    contentColor: androidx.compose.ui.graphics.Color,
+    containerColor: Color,
+    contentColor: Color,
     testTag: String,
     liveRegion: LiveRegionMode,
     onDismiss: (() -> Unit)? = null,
