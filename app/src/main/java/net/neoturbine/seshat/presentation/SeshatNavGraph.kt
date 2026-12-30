@@ -110,7 +110,7 @@ internal fun SeshatNavigationGraph(
         }
         composable<SeshatRoute.Archive> { entry ->
             NavDestinationSurface {
-                ArchiveDestination(entry, viewModelFactory, navigator)
+                ArchiveDestination(entry, viewModelFactory, navigator, windowLayout = windowLayout)
             }
         }
         composable<SeshatRoute.Settings> { entry ->
@@ -122,6 +122,7 @@ internal fun SeshatNavigationGraph(
                     accountDeletionState = accountDeletionState,
                     navigator = navigator,
                     snackbarController = snackbarController,
+                    windowLayout = windowLayout,
                 )
             }
         }
@@ -130,6 +131,7 @@ internal fun SeshatNavigationGraph(
                 OpenSourceLicensesScreen(
                     licensesRepository = openSourceLicensesRepository,
                     onNavigateBack = navigator::navigateBack,
+                    windowLayout = windowLayout,
                 )
             }
         }
@@ -219,6 +221,7 @@ private fun ArchiveDestination(
     entry: NavBackStackEntry,
     viewModelFactory: ViewModelProvider.Factory,
     navigator: SeshatNavigator,
+    windowLayout: SeshatWindowLayout,
     archiveViewModel: ArchiveViewModel = viewModel(viewModelStoreOwner = entry, factory = viewModelFactory),
 ) {
     val archiveState by archiveViewModel.uiState.collectAsStateWithLifecycle()
@@ -228,6 +231,7 @@ private fun ArchiveDestination(
         onRetry = { archiveViewModel.onIntent(ArchiveIntent.RetryLoad) },
         onLoadMore = { archiveViewModel.onIntent(ArchiveIntent.LoadMore) },
         onSelectedMonthChange = { archiveViewModel.onIntent(ArchiveIntent.SelectMonth(it)) },
+        windowLayout = windowLayout,
         detailPane = { yearMonth, showBack, onBack ->
             val detailState =
                 archiveState.selectedMonthDetail?.takeIf { it.yearMonth == yearMonth }
@@ -250,6 +254,7 @@ private fun SettingsDestination(
     accountDeletionState: StateFlow<AccountDeletionUiState>?,
     navigator: SeshatNavigator,
     snackbarController: SeshatSnackbarController,
+    windowLayout: SeshatWindowLayout,
     settingsViewModel: SettingsViewModel = viewModel(viewModelStoreOwner = entry, factory = viewModelFactory),
 ) {
     val settingsState by settingsViewModel.uiState.collectAsStateWithLifecycle()
@@ -281,6 +286,7 @@ private fun SettingsDestination(
         onNavigateBack = navigator::navigateBack,
         accountManagement = resolvedAccountManagement,
         onOpenLicenses = { navigator.openDrillDown(SeshatRoute.OpenSourceLicenses) },
+        windowLayout = windowLayout,
     )
 }
 

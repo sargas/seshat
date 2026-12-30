@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,8 +32,10 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import net.neoturbine.seshat.R
+import net.neoturbine.seshat.presentation.adaptive.SeshatWindowLayout
 import net.neoturbine.seshat.presentation.archive.ArchiveUiState
-import net.neoturbine.seshat.presentation.components.EditorialTopBar
+import net.neoturbine.seshat.presentation.components.EditorialLoadingState
+import net.neoturbine.seshat.presentation.components.EditorialScreenScaffold
 import net.neoturbine.seshat.presentation.components.EmptyJournalState
 import net.neoturbine.seshat.presentation.components.LoadErrorState
 import net.neoturbine.seshat.presentation.components.rememberFormattedMonthHeader
@@ -49,37 +50,23 @@ fun ArchiveListScreen(
     selectedMonth: YearMonth? = null,
     onRetry: () -> Unit = {},
     onLoadMore: () -> Unit = {},
+    windowLayout: SeshatWindowLayout = SeshatWindowLayout.CompactPortrait,
 ) {
-    val colorScheme = MaterialTheme.colorScheme
-
-    Column(
-        modifier =
-            modifier
-                .widthIn(max = 640.dp)
-                .fillMaxSize()
-                .testTag("archive_list_screen"),
+    EditorialScreenScaffold(
+        title = stringResource(R.string.archive_title),
+        subtitle = stringResource(R.string.archive_subtitle),
+        onNavigateBack = onNavigateBack,
+        backButtonTestTag = "archive_back_button",
+        screenTestTag = "archive_list_screen",
+        windowLayout = windowLayout,
+        modifier = modifier,
     ) {
-        EditorialTopBar(
-            title = stringResource(R.string.archive_title),
-            subtitle = stringResource(R.string.archive_subtitle),
-            onNavigateBack = onNavigateBack,
-            backContentDescription = stringResource(R.string.archive_back_cd),
-            backButtonTestTag = "archive_back_button",
-        )
-
         when {
             uiState.isLoadingList -> {
-                val loadingCd = stringResource(R.string.loading_archive_cd)
-                Box(
+                EditorialLoadingState(
+                    contentDescription = stringResource(R.string.loading_archive_cd),
                     modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    CircularProgressIndicator(
-                        color = colorScheme.primary,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.semantics { contentDescription = loadingCd },
-                    )
-                }
+                )
             }
 
             uiState.hasListLoadError -> {

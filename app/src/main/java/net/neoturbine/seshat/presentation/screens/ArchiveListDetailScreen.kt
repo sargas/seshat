@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.launch
 import net.neoturbine.seshat.R
+import net.neoturbine.seshat.presentation.adaptive.SeshatWindowLayout
 import net.neoturbine.seshat.presentation.archive.ArchiveUiState
 import net.neoturbine.seshat.presentation.components.EmptyJournalState
 import java.time.YearMonth
@@ -34,6 +35,7 @@ fun ArchiveListDetailScreen(
     modifier: Modifier = Modifier,
     onLoadMore: () -> Unit = {},
     onSelectedMonthChange: (YearMonth?) -> Unit = {},
+    windowLayout: SeshatWindowLayout = SeshatWindowLayout.CompactPortrait,
 ) {
     val navigator = rememberListDetailPaneScaffoldNavigator<String>()
     val coroutineScope = rememberCoroutineScope()
@@ -52,46 +54,43 @@ fun ArchiveListDetailScreen(
         defaultBackBehavior = BackNavigationBehavior.PopUntilScaffoldValueChange,
         listPane = {
             AnimatedPane(modifier = Modifier.fillMaxSize()) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                    ArchiveListScreen(
-                        uiState = uiState,
-                        selectedMonth = selectedMonth.takeIf { isTwoPane },
-                        onSelectMonth = { month ->
-                            val alreadyShowingMonth =
-                                currentDestination?.pane == ListDetailPaneScaffoldRole.Detail &&
-                                    selectedMonth == month
-                            if (!alreadyShowingMonth) {
-                                coroutineScope.launch {
-                                    navigator.navigateTo(ListDetailPaneScaffoldRole.Detail, month.toString())
-                                }
+                ArchiveListScreen(
+                    uiState = uiState,
+                    selectedMonth = selectedMonth.takeIf { isTwoPane },
+                    onSelectMonth = { month ->
+                        val alreadyShowingMonth =
+                            currentDestination?.pane == ListDetailPaneScaffoldRole.Detail &&
+                                selectedMonth == month
+                        if (!alreadyShowingMonth) {
+                            coroutineScope.launch {
+                                navigator.navigateTo(ListDetailPaneScaffoldRole.Detail, month.toString())
                             }
-                        },
-                        onNavigateBack = onNavigateBack,
-                        onRetry = onRetry,
-                        onLoadMore = onLoadMore,
-                    )
-                }
+                        }
+                    },
+                    onNavigateBack = onNavigateBack,
+                    onRetry = onRetry,
+                    onLoadMore = onLoadMore,
+                    windowLayout = windowLayout,
+                )
             }
         },
         detailPane = {
             AnimatedPane(modifier = Modifier.fillMaxSize()) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                    if (selectedMonth == null) {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            EmptyJournalState(
-                                title = stringResource(R.string.archive_detail_placeholder_title),
-                                body = stringResource(R.string.archive_detail_placeholder_body),
-                                modifier = Modifier.testTag("archive_detail_placeholder"),
-                            )
-                        }
-                    } else {
-                        detailPane(
-                            selectedMonth,
-                            !isTwoPane,
-                        ) {
-                            coroutineScope.launch {
-                                navigator.navigateBack(BackNavigationBehavior.PopUntilScaffoldValueChange)
-                            }
+                if (selectedMonth == null) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        EmptyJournalState(
+                            title = stringResource(R.string.archive_detail_placeholder_title),
+                            body = stringResource(R.string.archive_detail_placeholder_body),
+                            modifier = Modifier.testTag("archive_detail_placeholder"),
+                        )
+                    }
+                } else {
+                    detailPane(
+                        selectedMonth,
+                        !isTwoPane,
+                    ) {
+                        coroutineScope.launch {
+                            navigator.navigateBack(BackNavigationBehavior.PopUntilScaffoldValueChange)
                         }
                     }
                 }

@@ -13,6 +13,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -276,6 +277,75 @@ class SeshatAdaptiveLayoutRobolectricTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithText("First October item", useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w915dp-h411dp-xxhdpi")
+    fun `compact height hides top bar subtitles on archive list settings and open source licenses`() {
+        val harness = createHarnessWithArchivedAndPendingTasks()
+        composeTestRule.setContent {
+            harness.AppContent(defaultDarkTheme = false)
+        }
+        composeTestRule.waitForIdle()
+
+        // Archive List
+        composeTestRule.onNodeWithTag("header_overflow_menu_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("menu_past_months_archive").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("archive_list_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Read-only journal snapshots").assertDoesNotExist()
+        composeTestRule.onNodeWithContentDescription("Navigate back").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("archive_back_button").performClick()
+        composeTestRule.waitForIdle()
+
+        // Settings
+        composeTestRule.onNodeWithTag("header_overflow_menu_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("menu_settings").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Appearance, sync & privacy").assertDoesNotExist()
+        composeTestRule.onNodeWithContentDescription("Navigate back").assertIsDisplayed()
+
+        // Open-Source Licenses
+        composeTestRule.onNodeWithTag("settings_list").performScrollToKey("section_about")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_open_source_licenses_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("licenses_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Third-party software & fonts").assertDoesNotExist()
+        composeTestRule.onNodeWithContentDescription("Navigate back").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w411dp-h915dp-xxhdpi")
+    fun `standard height displays top bar subtitles on archive list settings and open source licenses`() {
+        val harness = createHarnessWithArchivedAndPendingTasks()
+        composeTestRule.setContent {
+            harness.AppContent(defaultDarkTheme = false)
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("header_overflow_menu_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("menu_past_months_archive").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Read-only journal snapshots").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("archive_back_button").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("header_overflow_menu_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("menu_settings").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Appearance, sync & privacy").assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("settings_list").performScrollToKey("section_about")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_open_source_licenses_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Third-party software & fonts").assertIsDisplayed()
     }
 
     private fun createHarnessWithArchivedAndPendingTasks(): SeshatUiTestHarness {

@@ -5,7 +5,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,32 +13,29 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.StateFlow
 import net.neoturbine.seshat.R
 import net.neoturbine.seshat.presentation.adaptive.SeshatWindowLayout
 import net.neoturbine.seshat.presentation.components.DailyReflectionBanner
-import net.neoturbine.seshat.presentation.components.EmptyJournalState
+import net.neoturbine.seshat.presentation.components.EditorialReadingColumn
+import net.neoturbine.seshat.presentation.components.JournalFeedPlaceholder
 import net.neoturbine.seshat.presentation.components.JournalHeader
+import net.neoturbine.seshat.presentation.components.JournalPlaceholderState
+import net.neoturbine.seshat.presentation.components.JournalTaskRowItem
 import net.neoturbine.seshat.presentation.components.LateSyncedTasksBanner
-import net.neoturbine.seshat.presentation.components.LoadErrorState
 import net.neoturbine.seshat.presentation.components.OfflineIndicatorPill
 import net.neoturbine.seshat.presentation.components.QuickCaptureBar
 import net.neoturbine.seshat.presentation.components.RolloverBanner
@@ -47,27 +43,11 @@ import net.neoturbine.seshat.presentation.components.dailyLogSections
 import net.neoturbine.seshat.presentation.components.monthlySpreadSection
 import net.neoturbine.seshat.presentation.components.rememberFormattedMonthHeader
 import net.neoturbine.seshat.presentation.components.rememberJournalTaskActions
+import net.neoturbine.seshat.presentation.components.resolveJournalPlaceholderState
 import net.neoturbine.seshat.presentation.journal.JournalBanner
 import net.neoturbine.seshat.presentation.journal.JournalIntent
 import net.neoturbine.seshat.presentation.journal.JournalTaskActions
 import net.neoturbine.seshat.presentation.journal.JournalUiState
-
-private enum class FeedPlaceholderState(
-    val compactKey: String,
-    val contentType: String,
-) {
-    LOAD_ERROR("feed_compact_error", "error_state"),
-    LOADING("feed_compact_loading", "loading_state"),
-    EMPTY("feed_compact_empty", "empty_state"),
-}
-
-private fun JournalUiState.feedPlaceholderState(): FeedPlaceholderState? =
-    when {
-        hasLoadError -> FeedPlaceholderState.LOAD_ERROR
-        isLoading -> FeedPlaceholderState.LOADING
-        feed.isEmpty -> FeedPlaceholderState.EMPTY
-        else -> null
-    }
 
 @Composable
 fun FeedScreen(
@@ -85,70 +65,62 @@ fun FeedScreen(
     val monthTitle = rememberFormattedMonthHeader(uiState.activeYearMonth)
     val taskActions = rememberJournalTaskActions(onIntent)
 
-    Box(
-        modifier = modifier.fillMaxSize(),
-        contentAlignment = Alignment.TopCenter,
+    EditorialReadingColumn(
+        screenTestTag = "feed_screen",
+        modifier = modifier,
     ) {
-        Column(
-            modifier =
-                Modifier
-                    .widthIn(max = 640.dp)
-                    .fillMaxSize()
-                    .testTag("feed_screen"),
-        ) {
-            if (windowLayout.isHeightCompact) {
-                CompactHeightFeedList(
-                    uiState = uiState,
-                    monthTitle = monthTitle,
-                    captureTextFlow = captureTextFlow,
-                    taskActions = taskActions,
-                    onIntent = onIntent,
-                    listState = listState,
-                    header = {
-                        JournalHeader(
-                            monthTitle = monthTitle,
-                            titleTestTag = "feed_month_header",
-                            onOpenArchive = onOpenArchive,
-                            onOpenSettings = onOpenSettings,
-                            modifier = Modifier.padding(start = 4.dp, end = 0.dp, top = 8.dp, bottom = 6.dp),
-                        )
-                    },
-                    banners = {
-                        FeedBanners(
-                            banner = uiState.banner,
-                            onOpenRollover = onOpenRollover,
-                            onOpenDailyReflection = onOpenDailyReflection,
-                            modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 8.dp),
-                        )
-                    },
-                )
-            } else {
-                NormalHeightFeedContent(
-                    uiState = uiState,
-                    monthTitle = monthTitle,
-                    captureTextFlow = captureTextFlow,
-                    taskActions = taskActions,
-                    onIntent = onIntent,
-                    listState = listState,
-                    header = {
-                        JournalHeader(
-                            monthTitle = monthTitle,
-                            titleTestTag = "feed_month_header",
-                            onOpenArchive = onOpenArchive,
-                            onOpenSettings = onOpenSettings,
-                            modifier = Modifier.padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 8.dp),
-                        )
-                    },
-                    banners = {
-                        FeedBanners(
-                            banner = uiState.banner,
-                            onOpenRollover = onOpenRollover,
-                            onOpenDailyReflection = onOpenDailyReflection,
-                            modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp),
-                        )
-                    },
-                )
-            }
+        if (windowLayout.isHeightCompact) {
+            CompactHeightFeedList(
+                uiState = uiState,
+                monthTitle = monthTitle,
+                captureTextFlow = captureTextFlow,
+                taskActions = taskActions,
+                onIntent = onIntent,
+                listState = listState,
+                header = {
+                    JournalHeader(
+                        monthTitle = monthTitle,
+                        titleTestTag = "feed_month_header",
+                        onOpenArchive = onOpenArchive,
+                        onOpenSettings = onOpenSettings,
+                        modifier = Modifier.padding(start = 4.dp, end = 0.dp, top = 8.dp, bottom = 6.dp),
+                    )
+                },
+                banners = {
+                    FeedBanners(
+                        banner = uiState.banner,
+                        onOpenRollover = onOpenRollover,
+                        onOpenDailyReflection = onOpenDailyReflection,
+                        modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 8.dp),
+                    )
+                },
+            )
+        } else {
+            NormalHeightFeedContent(
+                uiState = uiState,
+                monthTitle = monthTitle,
+                captureTextFlow = captureTextFlow,
+                taskActions = taskActions,
+                onIntent = onIntent,
+                listState = listState,
+                header = {
+                    JournalHeader(
+                        monthTitle = monthTitle,
+                        titleTestTag = "feed_month_header",
+                        onOpenArchive = onOpenArchive,
+                        onOpenSettings = onOpenSettings,
+                        modifier = Modifier.padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 8.dp),
+                    )
+                },
+                banners = {
+                    FeedBanners(
+                        banner = uiState.banner,
+                        onOpenRollover = onOpenRollover,
+                        onOpenDailyReflection = onOpenDailyReflection,
+                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp),
+                    )
+                },
+            )
         }
     }
 }
@@ -179,14 +151,21 @@ private fun ColumnScope.NormalHeightFeedContent(
     )
     Spacer(modifier = Modifier.height(6.dp))
 
-    val placeholder = uiState.feedPlaceholderState()
+    val placeholder =
+        resolveJournalPlaceholderState(
+            hasLoadError = uiState.hasLoadError,
+            isLoading = uiState.isLoading,
+            isEmpty = uiState.feed.isEmpty,
+        )
     if (placeholder != null) {
-        FeedPlaceholder(
+        JournalFeedPlaceholder(
             state = placeholder,
-            monthTitle = monthTitle,
-            onIntent = onIntent,
+            emptyTitle = stringResource(R.string.empty_feed_title, monthTitle),
+            emptyBody = stringResource(R.string.empty_feed_body),
+            onRetry = { onIntent(JournalIntent.RetryLoad) },
+            tagPrefix = "feed",
             scrollable = true,
-            modifier = if (placeholder == FeedPlaceholderState.LOADING) Modifier.weight(1f) else Modifier,
+            modifier = if (placeholder == JournalPlaceholderState.LOADING) Modifier.weight(1f) else Modifier,
         )
     } else {
         LazyColumn(
@@ -210,7 +189,12 @@ private fun CompactHeightFeedList(
     header: @Composable () -> Unit,
     banners: @Composable () -> Unit,
 ) {
-    val placeholder = uiState.feedPlaceholderState()
+    val placeholder =
+        resolveJournalPlaceholderState(
+            hasLoadError = uiState.hasLoadError,
+            isLoading = uiState.isLoading,
+            isEmpty = uiState.feed.isEmpty,
+        )
     val hasBanners = uiState.banner != null
 
     LazyColumn(
@@ -248,13 +232,15 @@ private fun CompactHeightFeedList(
         }
         if (placeholder != null) {
             item(key = placeholder.compactKey, contentType = placeholder.contentType) {
-                FeedPlaceholder(
+                JournalFeedPlaceholder(
                     state = placeholder,
-                    monthTitle = monthTitle,
-                    onIntent = onIntent,
+                    emptyTitle = stringResource(R.string.empty_feed_title, monthTitle),
+                    emptyBody = stringResource(R.string.empty_feed_body),
+                    onRetry = { onIntent(JournalIntent.RetryLoad) },
+                    tagPrefix = "feed",
                     scrollable = false,
                     modifier =
-                        if (placeholder == FeedPlaceholderState.LOADING) {
+                        if (placeholder == JournalPlaceholderState.LOADING) {
                             Modifier.padding(vertical = 48.dp)
                         } else {
                             Modifier
@@ -275,56 +261,24 @@ private fun LazyListScope.feedTaskItems(
         sections = uiState.feed.dailyLogs,
         today = uiState.today,
         keyPrefix = "feed",
-        actions = taskActions,
-    )
+    ) { task ->
+        JournalTaskRowItem(
+            task = task,
+            today = uiState.today,
+            actions = taskActions,
+            modifier = Modifier.animateItem(),
+        )
+    }
     monthlySpreadSection(
         tasks = uiState.feed.monthlySpread,
-        today = uiState.today,
         keyPrefix = "feed",
-        actions = taskActions,
-    )
-}
-
-@Composable
-private fun FeedPlaceholder(
-    state: FeedPlaceholderState,
-    monthTitle: String,
-    onIntent: (JournalIntent) -> Unit,
-    scrollable: Boolean,
-    modifier: Modifier = Modifier,
-) {
-    when (state) {
-        FeedPlaceholderState.LOAD_ERROR -> {
-            LoadErrorState(
-                title = stringResource(R.string.journal_error_load_title),
-                body = stringResource(R.string.journal_error_load_body),
-                onRetry = { onIntent(JournalIntent.RetryLoad) },
-                modifier = modifier.testTag("feed_load_error_state"),
-                retryButtonTestTag = "feed_retry_button",
-                scrollable = scrollable,
-            )
-        }
-
-        FeedPlaceholderState.LOADING -> {
-            val loadingCd = stringResource(R.string.loading_journal_cd)
-            Box(
-                modifier = modifier.fillMaxWidth(),
-                contentAlignment = Alignment.Center,
-            ) {
-                CircularProgressIndicator(
-                    modifier = Modifier.semantics { contentDescription = loadingCd }.testTag("feed_loading_indicator"),
-                )
-            }
-        }
-
-        FeedPlaceholderState.EMPTY -> {
-            EmptyJournalState(
-                title = stringResource(R.string.empty_feed_title, monthTitle),
-                body = stringResource(R.string.empty_feed_body),
-                modifier = modifier.testTag("feed_empty_state"),
-                scrollable = scrollable,
-            )
-        }
+    ) { task ->
+        JournalTaskRowItem(
+            task = task,
+            today = uiState.today,
+            actions = taskActions,
+            modifier = Modifier.animateItem(),
+        )
     }
 }
 

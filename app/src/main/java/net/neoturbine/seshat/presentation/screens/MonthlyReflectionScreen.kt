@@ -2,14 +2,10 @@ package net.neoturbine.seshat.presentation.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -17,7 +13,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -30,14 +25,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import net.neoturbine.seshat.R
 import net.neoturbine.seshat.domain.model.RolloverMode
 import net.neoturbine.seshat.presentation.ResumePauseLifecycleEffect
 import net.neoturbine.seshat.presentation.adaptive.SeshatWindowLayout
-import net.neoturbine.seshat.presentation.components.EditorialTopBar
+import net.neoturbine.seshat.presentation.components.EditorialLoadingState
+import net.neoturbine.seshat.presentation.components.EditorialScreenScaffold
 import net.neoturbine.seshat.presentation.components.EmptyJournalState
 import net.neoturbine.seshat.presentation.components.LoadErrorState
 import net.neoturbine.seshat.presentation.components.RolloverCommitBar
@@ -67,50 +61,49 @@ fun MonthlyReflectionScreen(
         onPauseOrStop = { onIntent(MonthlyReflectionIntent.FlushDraft) },
     )
 
-    val maxContentWidth = if (windowLayout.isWidthExpanded) 1040.dp else 640.dp
+    val subtitleRes =
+        when (uiState.mode) {
+            RolloverMode.MONTHLY_ADVANCE -> R.string.rollover_subtitle
+            RolloverMode.LATE_SYNCED_RECOVERY -> R.string.rollover_recovery_subtitle
+        }
 
-    Box(
-        modifier = modifier.fillMaxSize(),
-        contentAlignment = Alignment.TopCenter,
+    EditorialScreenScaffold(
+        title = targetMonthHeader,
+        subtitle = stringResource(subtitleRes),
+        onNavigateBack = {
+            onIntent(MonthlyReflectionIntent.FlushDraft)
+            onNavigateBack()
+        },
+        backButtonTestTag = "rollover_back_button",
+        titleTestTag = "rollover_month_header",
+        screenTestTag = "monthly_reflection_screen",
+        modifier = modifier,
+        windowLayout = windowLayout,
+        maxWidth = if (windowLayout.isWidthExpanded) 1040.dp else 640.dp,
+        applyImePadding = true,
     ) {
-        Column(
-            modifier =
-                Modifier
-                    .widthIn(max = maxContentWidth)
-                    .fillMaxSize()
-                    .imePadding()
-                    .testTag("monthly_reflection_screen"),
-        ) {
-            MonthlyReflectionHeader(
-                targetMonthHeader = targetMonthHeader,
-                mode = uiState.mode,
-                showSubtitle = !windowLayout.isHeightCompact,
-                onIntent = onIntent,
-                onNavigateBack = onNavigateBack,
-            )
-            MonthlyReflectionBody(
-                uiState = uiState,
-                targetMonthHeader = targetMonthHeader,
-                isWidthExpanded = windowLayout.isWidthExpanded,
-                onIntent = onIntent,
-                onOpenDatePicker = { datePickerTaskId = it },
-            )
+        MonthlyReflectionBody(
+            uiState = uiState,
+            targetMonthHeader = targetMonthHeader,
+            isWidthExpanded = windowLayout.isWidthExpanded,
+            onIntent = onIntent,
+            onOpenDatePicker = { datePickerTaskId = it },
+        )
 
-            // Sticky bottom commit bar
-            if (!uiState.isLoading && uiState.error != RolloverError.LOAD_FAILED && uiState.isRolloverEligible) {
-                RolloverCommitBar(
-                    canCommit = uiState.canCommit,
-                    isCommitting = uiState.isCommitting,
-                    hasCommitError = uiState.error == RolloverError.COMMIT_FAILED,
-                    targetMonthName = targetMonthName,
-                    onDismissError = { onIntent(MonthlyReflectionIntent.DismissError) },
-                    onCommit = { onIntent(MonthlyReflectionIntent.CommitRollover) },
-                    isOffline = uiState.isOffline,
-                    mode = uiState.mode,
-                    hasNewSyncedTasks = uiState.hasNewSyncedTasks,
-                    onDismissSyncNotice = { onIntent(MonthlyReflectionIntent.DismissSyncNotice) },
-                )
-            }
+        // Sticky bottom commit bar
+        if (!uiState.isLoading && uiState.error != RolloverError.LOAD_FAILED && uiState.isRolloverEligible) {
+            RolloverCommitBar(
+                canCommit = uiState.canCommit,
+                isCommitting = uiState.isCommitting,
+                hasCommitError = uiState.error == RolloverError.COMMIT_FAILED,
+                targetMonthName = targetMonthName,
+                onDismissError = { onIntent(MonthlyReflectionIntent.DismissError) },
+                onCommit = { onIntent(MonthlyReflectionIntent.CommitRollover) },
+                isOffline = uiState.isOffline,
+                mode = uiState.mode,
+                hasNewSyncedTasks = uiState.hasNewSyncedTasks,
+                onDismissSyncNotice = { onIntent(MonthlyReflectionIntent.DismissSyncNotice) },
+            )
         }
     }
 
@@ -133,32 +126,6 @@ fun MonthlyReflectionScreen(
 }
 
 @Composable
-private fun MonthlyReflectionHeader(
-    targetMonthHeader: String,
-    mode: RolloverMode,
-    showSubtitle: Boolean,
-    onIntent: (MonthlyReflectionIntent) -> Unit,
-    onNavigateBack: () -> Unit,
-) {
-    val subtitleRes =
-        when (mode) {
-            RolloverMode.MONTHLY_ADVANCE -> R.string.rollover_subtitle
-            RolloverMode.LATE_SYNCED_RECOVERY -> R.string.rollover_recovery_subtitle
-        }
-    EditorialTopBar(
-        title = targetMonthHeader,
-        subtitle = if (showSubtitle) stringResource(subtitleRes) else null,
-        onNavigateBack = {
-            onIntent(MonthlyReflectionIntent.FlushDraft)
-            onNavigateBack()
-        },
-        backContentDescription = stringResource(R.string.rollover_back_cd),
-        backButtonTestTag = "rollover_back_button",
-        titleTestTag = "rollover_month_header",
-    )
-}
-
-@Composable
 private fun ColumnScope.MonthlyReflectionBody(
     uiState: MonthlyReflectionUiState,
     targetMonthHeader: String,
@@ -168,14 +135,10 @@ private fun ColumnScope.MonthlyReflectionBody(
 ) {
     when {
         uiState.isLoading -> {
-            val loadingCd = stringResource(R.string.loading_monthly_reflection_cd)
-            Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(
-                    color = MaterialTheme.colorScheme.primary,
-                    strokeWidth = 2.dp,
-                    modifier = Modifier.semantics { contentDescription = loadingCd },
-                )
-            }
+            EditorialLoadingState(
+                contentDescription = stringResource(R.string.loading_monthly_reflection_cd),
+                modifier = Modifier.weight(1f),
+            )
         }
 
         uiState.error == RolloverError.LOAD_FAILED -> {

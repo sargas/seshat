@@ -22,18 +22,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import net.neoturbine.seshat.R
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EditorialTopBar(
     title: String,
     onNavigateBack: (() -> Unit)?,
-    backContentDescription: String,
     backButtonTestTag: String,
     modifier: Modifier = Modifier,
+    backContentDescription: String = stringResource(R.string.action_navigate_back),
     subtitle: String? = null,
     titleTestTag: String? = null,
     trailingContent: (@Composable RowScope.() -> Unit)? = null,

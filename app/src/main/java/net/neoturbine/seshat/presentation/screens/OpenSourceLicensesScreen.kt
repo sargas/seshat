@@ -2,7 +2,6 @@ package net.neoturbine.seshat.presentation.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -12,14 +11,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -38,14 +35,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import net.neoturbine.seshat.R
 import net.neoturbine.seshat.domain.model.OpenSourceLibrary
 import net.neoturbine.seshat.domain.port.OpenSourceLicensesRepository
-import net.neoturbine.seshat.presentation.components.EditorialTopBar
+import net.neoturbine.seshat.presentation.adaptive.SeshatWindowLayout
+import net.neoturbine.seshat.presentation.components.EditorialLoadingState
+import net.neoturbine.seshat.presentation.components.EditorialScreenScaffold
 import net.neoturbine.seshat.presentation.components.LoadErrorState
 
 private sealed interface LicensesLoadState {
@@ -73,6 +70,7 @@ fun OpenSourceLicensesScreen(
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
     onOpenWebsite: ((String) -> Unit)? = null,
+    windowLayout: SeshatWindowLayout = SeshatWindowLayout.CompactPortrait,
 ) {
     var retryTick by rememberSaveable { mutableIntStateOf(0) }
     var selectedLibraryId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -97,35 +95,24 @@ fun OpenSourceLicensesScreen(
             ?.libraries
             ?.firstOrNull { it.id == selectedLibraryId }
 
-    Box(
-        modifier = modifier.fillMaxSize(),
-        contentAlignment = Alignment.TopCenter,
+    EditorialScreenScaffold(
+        title = stringResource(R.string.licenses_title),
+        subtitle = stringResource(R.string.licenses_subtitle),
+        onNavigateBack = onNavigateBack,
+        backButtonTestTag = "licenses_back_button",
+        titleTestTag = "licenses_title",
+        screenTestTag = "licenses_screen",
+        windowLayout = windowLayout,
+        modifier = modifier,
     ) {
-        Column(
-            modifier =
-                Modifier
-                    .widthIn(max = 640.dp)
-                    .fillMaxSize()
-                    .testTag("licenses_screen"),
-        ) {
-            EditorialTopBar(
-                title = stringResource(R.string.licenses_title),
-                subtitle = stringResource(R.string.licenses_subtitle),
-                onNavigateBack = onNavigateBack,
-                backContentDescription = stringResource(R.string.licenses_back_cd),
-                backButtonTestTag = "licenses_back_button",
-                titleTestTag = "licenses_title",
-            )
-
-            OpenSourceLicensesContent(
-                loadState = loadState,
-                onSelectLibrary = { libraryId -> selectedLibraryId = libraryId },
-                onRetry = {
-                    selectedLibraryId = null
-                    retryTick += 1
-                },
-            )
-        }
+        OpenSourceLicensesContent(
+            loadState = loadState,
+            onSelectLibrary = { libraryId -> selectedLibraryId = libraryId },
+            onRetry = {
+                selectedLibraryId = null
+                retryTick += 1
+            },
+        )
     }
 
     selectedLibrary?.let { library ->
@@ -146,17 +133,10 @@ private fun OpenSourceLicensesContent(
     val colorScheme = MaterialTheme.colorScheme
     when (loadState) {
         LicensesLoadState.Loading -> {
-            val loadingCd = stringResource(R.string.loading_licenses_cd)
-            Box(
+            EditorialLoadingState(
+                contentDescription = stringResource(R.string.loading_licenses_cd),
                 modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center,
-            ) {
-                CircularProgressIndicator(
-                    color = colorScheme.primary,
-                    strokeWidth = 2.dp,
-                    modifier = Modifier.semantics { contentDescription = loadingCd },
-                )
-            }
+            )
         }
 
         LicensesLoadState.Error -> {

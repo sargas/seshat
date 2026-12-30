@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -75,11 +76,73 @@ internal fun JournalHeader(
     }
 }
 
+internal enum class JournalPlaceholderState(
+    val compactKey: String,
+    val contentType: String,
+) {
+    LOAD_ERROR("feed_compact_error", "error_state"),
+    LOADING("feed_compact_loading", "loading_state"),
+    EMPTY("feed_compact_empty", "empty_state"),
+}
+
+internal fun resolveJournalPlaceholderState(
+    hasLoadError: Boolean,
+    isLoading: Boolean,
+    isEmpty: Boolean,
+): JournalPlaceholderState? =
+    when {
+        hasLoadError -> JournalPlaceholderState.LOAD_ERROR
+        isLoading -> JournalPlaceholderState.LOADING
+        isEmpty -> JournalPlaceholderState.EMPTY
+        else -> null
+    }
+
+@Composable
+internal fun JournalFeedPlaceholder(
+    state: JournalPlaceholderState,
+    emptyTitle: String,
+    emptyBody: String,
+    onRetry: () -> Unit,
+    tagPrefix: String,
+    modifier: Modifier = Modifier,
+    scrollable: Boolean = true,
+) {
+    when (state) {
+        JournalPlaceholderState.LOAD_ERROR -> {
+            LoadErrorState(
+                title = stringResource(R.string.journal_error_load_title),
+                body = stringResource(R.string.journal_error_load_body),
+                onRetry = onRetry,
+                modifier = modifier.testTag("${tagPrefix}_load_error_state"),
+                retryButtonTestTag = "${tagPrefix}_retry_button",
+                scrollable = scrollable,
+            )
+        }
+
+        JournalPlaceholderState.LOADING -> {
+            EditorialLoadingState(
+                contentDescription = stringResource(R.string.loading_journal_cd),
+                modifier = modifier,
+                indicatorTestTag = "${tagPrefix}_loading_indicator",
+            )
+        }
+
+        JournalPlaceholderState.EMPTY -> {
+            EmptyJournalState(
+                title = emptyTitle,
+                body = emptyBody,
+                modifier = modifier.testTag("${tagPrefix}_empty_state"),
+                scrollable = scrollable,
+            )
+        }
+    }
+}
+
 internal fun LazyListScope.dailyLogSections(
     sections: List<DailyLogSection>,
     today: LocalDate,
     keyPrefix: String,
-    actions: JournalTaskActions,
+    rowContent: @Composable LazyItemScope.(Task) -> Unit,
 ) {
     sections.forEach { section ->
         item(
@@ -100,21 +163,15 @@ internal fun LazyListScope.dailyLogSections(
             key = { task -> "${keyPrefix}_task_${task.id}" },
             contentType = { "task_row" },
         ) { task ->
-            JournalTaskRowItem(
-                task = task,
-                today = today,
-                actions = actions,
-                modifier = Modifier.animateItem(),
-            )
+            rowContent(task)
         }
     }
 }
 
 internal fun LazyListScope.monthlySpreadSection(
     tasks: List<Task>,
-    today: LocalDate,
     keyPrefix: String,
-    actions: JournalTaskActions,
+    rowContent: @Composable LazyItemScope.(Task) -> Unit,
 ) {
     if (tasks.isEmpty()) return
 
@@ -135,17 +192,12 @@ internal fun LazyListScope.monthlySpreadSection(
         key = { task -> "${keyPrefix}_spread_${task.id}" },
         contentType = { "task_row" },
     ) { task ->
-        JournalTaskRowItem(
-            task = task,
-            today = today,
-            actions = actions,
-            modifier = Modifier.animateItem(),
-        )
+        rowContent(task)
     }
 }
 
 @Composable
-private fun JournalTaskRowItem(
+internal fun JournalTaskRowItem(
     task: Task,
     today: LocalDate,
     actions: JournalTaskActions,

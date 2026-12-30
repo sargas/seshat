@@ -4,7 +4,6 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -15,7 +14,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -63,8 +61,9 @@ import net.neoturbine.seshat.BuildConfig
 import net.neoturbine.seshat.R
 import net.neoturbine.seshat.domain.model.ThemePreference
 import net.neoturbine.seshat.presentation.adaptive.LARGE_FONT_SCALE_THRESHOLD
+import net.neoturbine.seshat.presentation.adaptive.SeshatWindowLayout
 import net.neoturbine.seshat.presentation.components.AccountSyncCard
-import net.neoturbine.seshat.presentation.components.EditorialTopBar
+import net.neoturbine.seshat.presentation.components.EditorialScreenScaffold
 import net.neoturbine.seshat.presentation.components.LiveInkPreviewCard
 import net.neoturbine.seshat.presentation.components.SeshatBrandBadge
 import net.neoturbine.seshat.presentation.settings.AccountDeletionError
@@ -83,42 +82,32 @@ fun SettingsScreen(
     accountManagement: AccountManagementActions = AccountManagementActions(),
     onOpenExternalUrl: ((String) -> Unit)? = null,
     onOpenLicenses: () -> Unit = {},
+    windowLayout: SeshatWindowLayout = SeshatWindowLayout.CompactPortrait,
 ) {
     val isLargeFont = LocalDensity.current.fontScale >= LARGE_FONT_SCALE_THRESHOLD
     var showSignOutConfirm by rememberSaveable { mutableStateOf(false) }
     var showDeleteAccountConfirm by rememberSaveable { mutableStateOf(false) }
 
-    Box(
-        modifier = modifier.fillMaxSize(),
-        contentAlignment = Alignment.TopCenter,
+    EditorialScreenScaffold(
+        title = stringResource(R.string.settings_title),
+        subtitle = stringResource(R.string.settings_subtitle),
+        onNavigateBack = onNavigateBack,
+        backButtonTestTag = "settings_back_button",
+        titleTestTag = "settings_title",
+        screenTestTag = "settings_screen",
+        windowLayout = windowLayout,
+        modifier = modifier,
     ) {
-        Column(
-            modifier =
-                Modifier
-                    .widthIn(max = 640.dp)
-                    .fillMaxSize()
-                    .testTag("settings_screen"),
-        ) {
-            EditorialTopBar(
-                title = stringResource(R.string.settings_title),
-                subtitle = stringResource(R.string.settings_subtitle),
-                onNavigateBack = onNavigateBack,
-                backContentDescription = stringResource(R.string.settings_back_cd),
-                backButtonTestTag = "settings_back_button",
-                titleTestTag = "settings_title",
-            )
-
-            SettingsContentList(
-                uiState = uiState,
-                isLargeFont = isLargeFont,
-                isDeletingAccount = accountManagement.deletionState.isDeleting,
-                onIntent = onIntent,
-                onSignOutRequest = { showSignOutConfirm = true },
-                onDeleteAccountRequest = { showDeleteAccountConfirm = true },
-                onOpenExternalUrl = onOpenExternalUrl,
-                onOpenLicenses = onOpenLicenses,
-            )
-        }
+        SettingsContentList(
+            uiState = uiState,
+            isLargeFont = isLargeFont,
+            isDeletingAccount = accountManagement.deletionState.isDeleting,
+            onIntent = onIntent,
+            onSignOutRequest = { showSignOutConfirm = true },
+            onDeleteAccountRequest = { showDeleteAccountConfirm = true },
+            onOpenExternalUrl = onOpenExternalUrl,
+            onOpenLicenses = onOpenLicenses,
+        )
     }
 
     SettingsDialogs(

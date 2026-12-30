@@ -5,37 +5,30 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import net.neoturbine.seshat.R
 import net.neoturbine.seshat.domain.model.ArchivedMonthDetail
 import net.neoturbine.seshat.presentation.archive.ArchiveMonthUiState
 import net.neoturbine.seshat.presentation.components.ArchiveOpenTasksBanner
 import net.neoturbine.seshat.presentation.components.ArchiveTaskRow
-import net.neoturbine.seshat.presentation.components.DailyLogDateHeader
-import net.neoturbine.seshat.presentation.components.EditorialTopBar
+import net.neoturbine.seshat.presentation.components.EditorialLoadingState
+import net.neoturbine.seshat.presentation.components.EditorialScreenScaffold
 import net.neoturbine.seshat.presentation.components.EmptyJournalState
 import net.neoturbine.seshat.presentation.components.LoadErrorState
-import net.neoturbine.seshat.presentation.components.MonthlySpreadHeader
+import net.neoturbine.seshat.presentation.components.dailyLogSections
+import net.neoturbine.seshat.presentation.components.monthlySpreadSection
 import net.neoturbine.seshat.presentation.components.rememberFormattedMonthHeader
 import java.time.LocalDate
 
@@ -49,14 +42,25 @@ fun ArchiveMonthScreen(
 ) {
     val monthTitle = rememberFormattedMonthHeader(uiState.yearMonth)
     val matchingDetail = uiState.detail?.takeIf { it.activeMonth == uiState.yearMonth }
-    Column(
-        modifier =
-            modifier
-                .widthIn(max = 640.dp)
-                .fillMaxSize()
-                .testTag("archive_month_screen"),
+    EditorialScreenScaffold(
+        title = monthTitle,
+        onNavigateBack = onNavigateBack,
+        backButtonTestTag = "archive_detail_back_button",
+        titleTestTag = "archive_detail_month_header",
+        screenTestTag = "archive_month_screen",
+        modifier = modifier,
+        trailingContent = {
+            val colorScheme = MaterialTheme.colorScheme
+            Surface(shape = RoundedCornerShape(999.dp), color = colorScheme.surfaceContainerLow) {
+                Text(
+                    text = stringResource(R.string.archive_month_read_only_badge),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                )
+            }
+        },
     ) {
-        ArchiveMonthTopBar(monthTitle = monthTitle, onNavigateBack = onNavigateBack)
         AnimatedVisibility(
             visible = !uiState.isLoading && !uiState.hasLoadError && uiState.hasOpenTasks,
             enter = expandVertically() + fadeIn(),
@@ -74,31 +78,6 @@ fun ArchiveMonthScreen(
             onRetry = onRetry,
         )
     }
-}
-
-@Composable
-private fun ArchiveMonthTopBar(
-    monthTitle: String,
-    onNavigateBack: (() -> Unit)?,
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    EditorialTopBar(
-        title = monthTitle,
-        onNavigateBack = onNavigateBack,
-        backContentDescription = stringResource(R.string.archive_back_cd),
-        backButtonTestTag = "archive_detail_back_button",
-        titleTestTag = "archive_detail_month_header",
-        trailingContent = {
-            Surface(shape = RoundedCornerShape(999.dp), color = colorScheme.surfaceContainerLow) {
-                Text(
-                    text = stringResource(R.string.archive_month_read_only_badge),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                )
-            }
-        },
-    )
 }
 
 @Composable
@@ -120,7 +99,10 @@ private fun ArchiveMonthBody(
         }
 
         uiState.isLoading || detail == null -> {
-            ArchiveMonthLoading(monthTitle)
+            EditorialLoadingState(
+                contentDescription = stringResource(R.string.loading_archive_month_cd, monthTitle),
+                modifier = Modifier.fillMaxSize(),
+            )
         }
 
         detail.isEmpty -> {
@@ -138,50 +120,23 @@ private fun ArchiveMonthBody(
 }
 
 @Composable
-private fun ArchiveMonthLoading(monthTitle: String) {
-    val colorScheme = MaterialTheme.colorScheme
-    val loadingCd = stringResource(R.string.loading_archive_month_cd, monthTitle)
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        CircularProgressIndicator(
-            color = colorScheme.primary,
-            strokeWidth = 2.dp,
-            modifier = Modifier.semantics { contentDescription = loadingCd },
-        )
-    }
-}
-
-@Composable
 private fun ArchiveMonthTaskList(detail: ArchivedMonthDetail) {
     LazyColumn(
         modifier = Modifier.fillMaxSize().testTag("archive_month_task_list"),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
     ) {
-        if (detail.monthlySpread.isNotEmpty()) {
-            item(key = "archive_spread_header", contentType = "spread_header") {
-                MonthlySpreadHeader(
-                    modifier = Modifier.padding(horizontal = 4.dp).testTag("archive_monthly_spread_header"),
-                )
-            }
-            items(
-                items = detail.monthlySpread,
-                key = { task -> "archive_spread_${task.id}" },
-                contentType = { "archive_task" },
-            ) { task -> ArchiveTaskRow(task = task) }
+        monthlySpreadSection(
+            tasks = detail.monthlySpread,
+            keyPrefix = "archive",
+        ) { task ->
+            ArchiveTaskRow(task = task)
         }
-
-        detail.dailyLogs.forEach { section ->
-            item(key = "archive_date_${section.date}", contentType = "date_header") {
-                DailyLogDateHeader(
-                    date = section.date,
-                    today = LocalDate.MIN,
-                    modifier = Modifier.padding(horizontal = 4.dp),
-                )
-            }
-            items(
-                items = section.tasks,
-                key = { task -> "archive_task_${task.id}" },
-                contentType = { "archive_task" },
-            ) { task -> ArchiveTaskRow(task = task) }
+        dailyLogSections(
+            sections = detail.dailyLogs,
+            today = LocalDate.MIN,
+            keyPrefix = "archive",
+        ) { task ->
+            ArchiveTaskRow(task = task)
         }
     }
 }
