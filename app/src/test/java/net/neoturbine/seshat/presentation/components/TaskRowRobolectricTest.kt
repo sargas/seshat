@@ -1,6 +1,13 @@
 package net.neoturbine.seshat.presentation.components
 
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -138,5 +145,38 @@ class TaskRowRobolectricTest {
         composeTestRule.onNodeWithText("Restore to open").assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
         assertEquals(1, crossOutCount)
+    }
+
+    @Test
+    fun `CarryoverPill switches between compact accessible badge and verbose text pill`() {
+        composeTestRule.setContent {
+            SeshatTheme {
+                Column {
+                    CarryoverPill(
+                        carryoverCount = 2,
+                        modifier = Modifier.testTag("compact_pill"),
+                    )
+                    CarryoverPill(
+                        carryoverCount = 2,
+                        verbose = true,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.testTag("verbose_pill"),
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Compact pill exposes full description on Surface and clears abbreviated text semantics
+        composeTestRule.onNodeWithTag("compact_pill").assert(
+            SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("Carried over 2 months")),
+        )
+        composeTestRule.onNodeWithText("2 mos", useUnmergedTree = true).assertDoesNotExist()
+
+        // Verbose pill exposes readable text directly without duplicating contentDescription
+        composeTestRule.onNodeWithTag("verbose_pill").assert(
+            SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription),
+        )
+        composeTestRule.onNodeWithText("Carried over 2 months").assertIsDisplayed()
     }
 }

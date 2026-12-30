@@ -6,11 +6,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -37,7 +33,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
@@ -51,7 +46,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import net.neoturbine.seshat.R
@@ -60,7 +54,7 @@ import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.ui.theme.SeshatThemeTokens
 import java.time.LocalDate
 
-@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TaskRow(
     task: Task,
@@ -82,13 +76,7 @@ fun TaskRow(
     val labels = taskRowAccessibilityLabels(task)
     val isToggleable = task.status.isToggleable()
     val isCrossedOut = task.status == TaskStatus.CROSSED_OUT
-    val firstLineHeight =
-        with(LocalDensity.current) {
-            MaterialTheme.typography.bodyLarge.lineHeight
-                .toDp()
-        }
-    val controlHeight = maxOf(48.dp, firstLineHeight)
-    val textTopPadding = (controlHeight - firstLineHeight) / 2
+    val metrics = taskFirstLineMetrics(minSlotHeight = 48.dp)
     val rowCustomActions =
         remember(isToggleable, labels, onEditClick, onToggleCrossOut, onDelete) {
             taskRowCustomActions(isToggleable, labels, onEditClick, onToggleCrossOut, onDelete)
@@ -126,13 +114,17 @@ fun TaskRow(
             inkColor = inkColor,
             onToggleComplete = onToggleComplete,
             onShowMenu = { menuExpanded = true },
-            modifier = Modifier.height(controlHeight),
+            modifier = Modifier.height(metrics.slotHeight),
         )
-        TaskDetails(
+        TaskEntryBody(
             task = task,
-            today = today,
             inkColor = inkColor,
-            modifier = Modifier.weight(1f).padding(top = textTopPadding, bottom = 10.dp, end = 4.dp),
+            textDecoration = if (task.isResolved) TextDecoration.LineThrough else TextDecoration.None,
+            titleTestTag = "task_title_${task.id}",
+            today = today,
+            pillsResolved = task.isResolved,
+            targetDatePillTestTag = "target_date_pill_${task.id}",
+            modifier = Modifier.weight(1f).padding(top = metrics.textTopPadding, bottom = 10.dp, end = 4.dp),
         )
         TaskActionsMenu(
             task = task,
@@ -142,7 +134,7 @@ fun TaskRow(
             onEdit = onEditClick,
             onToggleCrossOut = onToggleCrossOut,
             onDelete = onDelete,
-            modifier = Modifier.height(controlHeight),
+            modifier = Modifier.height(metrics.slotHeight),
         )
     }
 }
@@ -256,49 +248,6 @@ private fun TouchOnlyIconTarget(
             contentAlignment = Alignment.Center,
         ) {
             content()
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun TaskDetails(
-    task: Task,
-    today: LocalDate,
-    inkColor: androidx.compose.ui.graphics.Color,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Text(
-            text = task.title,
-            style =
-                MaterialTheme.typography.bodyLarge.copy(
-                    fontWeight = if (task.isOpen) FontWeight.Medium else FontWeight.Normal,
-                    textDecoration = if (task.isResolved) TextDecoration.LineThrough else TextDecoration.None,
-                ),
-            color = inkColor,
-            modifier = Modifier.testTag("task_title_${task.id}"),
-        )
-        if (task.targetDate != null || task.carryoverCount >= 1) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                task.targetDate?.let { targetDate ->
-                    TargetDatePill(
-                        targetDate = targetDate,
-                        today = today,
-                        isResolved = task.isResolved,
-                        modifier = Modifier.testTag("target_date_pill_${task.id}"),
-                    )
-                }
-                if (task.carryoverCount >= 1) {
-                    CarryoverPill(carryoverCount = task.carryoverCount, isResolved = task.isResolved)
-                }
-            }
         }
     }
 }

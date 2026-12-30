@@ -2,13 +2,18 @@ package net.neoturbine.seshat.presentation.components
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
@@ -33,13 +38,94 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import net.neoturbine.seshat.R
+import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.ui.theme.JetBrainsMonoFontFamily
 import net.neoturbine.seshat.ui.theme.SeshatThemeTokens
 import java.time.LocalDate
+
+@Composable
+internal fun TaskGlyphSlot(
+    status: TaskStatus,
+    color: Color,
+    slotHeight: Dp,
+    minWidth: Dp,
+    modifier: Modifier = Modifier,
+    showMigratedChevron: Boolean = false,
+    glyphTestTag: String? = null,
+    clearSemantics: Boolean = false,
+) {
+    Box(
+        modifier =
+            modifier
+                .widthIn(min = minWidth)
+                .height(slotHeight)
+                .then(if (clearSemantics) Modifier.clearAndSetSemantics {} else Modifier),
+        contentAlignment = Alignment.Center,
+    ) {
+        TaskBulletGlyph(
+            status = status,
+            color = color,
+            showMigratedChevron = showMigratedChevron,
+            modifier =
+                Modifier
+                    .wrapContentHeight(unbounded = true)
+                    .then(glyphTestTag?.let(Modifier::testTag) ?: Modifier),
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun TaskEntryBody(
+    task: Task,
+    inkColor: Color,
+    textDecoration: TextDecoration,
+    titleTestTag: String,
+    modifier: Modifier = Modifier,
+    today: LocalDate? = null,
+    pillsResolved: Boolean = task.isResolved,
+    targetDatePillTestTag: String? = null,
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            text = task.title,
+            style =
+                MaterialTheme.typography.bodyLarge.copy(
+                    fontWeight = if (task.isOpen) FontWeight.Medium else FontWeight.Normal,
+                    textDecoration = textDecoration,
+                ),
+            color = inkColor,
+            modifier = Modifier.testTag(titleTestTag),
+        )
+        if (task.targetDate != null || task.carryoverCount >= 1) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                task.targetDate?.let { targetDate ->
+                    TargetDatePill(
+                        targetDate = targetDate,
+                        today = today,
+                        isResolved = pillsResolved,
+                        modifier = targetDatePillTestTag?.let(Modifier::testTag) ?: Modifier,
+                    )
+                }
+                if (task.carryoverCount >= 1) {
+                    CarryoverPill(carryoverCount = task.carryoverCount, isResolved = pillsResolved)
+                }
+            }
+        }
+    }
+}
 
 @Composable
 internal fun TaskBulletGlyph(
@@ -128,17 +214,39 @@ internal fun CarryoverPill(
     carryoverCount: Int,
     modifier: Modifier = Modifier,
     isResolved: Boolean = false,
+    verbose: Boolean = false,
+    containerColor: Color =
+        if (isResolved) {
+            SeshatThemeTokens.extendedColors.resolvedContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerLow
+        },
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val extendedColors = SeshatThemeTokens.extendedColors
-    val label = pluralStringResource(R.plurals.carryover_badge, carryoverCount, carryoverCount)
-    val carryoverDescription =
+    val fullDescription =
         pluralStringResource(R.plurals.rollover_carryover_history, carryoverCount, carryoverCount)
+    val label =
+        if (verbose) {
+            fullDescription
+        } else {
+            pluralStringResource(R.plurals.carryover_badge, carryoverCount, carryoverCount)
+        }
+    val surfaceModifier =
+        if (verbose) {
+            modifier
+        } else {
+            modifier.semantics { contentDescription = fullDescription }
+        }
+    val textModifier =
+        Modifier
+            .padding(horizontal = if (verbose) 8.dp else 7.dp, vertical = 3.dp)
+            .then(if (verbose) Modifier else Modifier.clearAndSetSemantics {})
 
     Surface(
         shape = RoundedCornerShape(6.dp),
-        color = if (isResolved) extendedColors.resolvedContainer else colorScheme.surfaceContainerLow,
-        modifier = modifier.semantics { contentDescription = carryoverDescription },
+        color = containerColor,
+        modifier = surfaceModifier,
     ) {
         Text(
             text = label,
@@ -149,7 +257,7 @@ internal fun CarryoverPill(
                 } else {
                     colorScheme.onSurfaceVariant
                 },
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp).clearAndSetSemantics {},
+            modifier = textModifier,
         )
     }
 }
