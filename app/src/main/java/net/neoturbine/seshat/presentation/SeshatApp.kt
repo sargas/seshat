@@ -13,12 +13,9 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalResources
@@ -30,8 +27,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import kotlinx.coroutines.flow.StateFlow
 import net.neoturbine.seshat.R
-import net.neoturbine.seshat.domain.model.AppLaunchRequest
-import net.neoturbine.seshat.domain.model.AppLaunchTarget
+import net.neoturbine.seshat.domain.model.ReflectionStatus
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.presentation.adaptive.rememberSeshatWindowLayout
 import net.neoturbine.seshat.presentation.components.TaskEditorBottomSheet
@@ -52,8 +48,8 @@ fun SeshatApp(
         ),
     accountManagement: AccountManagementActions = AccountManagementActions(),
     navController: NavHostController = rememberNavController(),
-    launchRequest: AppLaunchRequest? = null,
-    onConsumeLaunchRequest: (Long) -> Unit = {},
+    pendingReflectionLaunchId: Long? = null,
+    onConsumeReflectionLaunch: (Long) -> Unit = {},
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
@@ -116,12 +112,12 @@ fun SeshatApp(
     }
 
     HandleLaunchRequestEffect(
-        launchRequest = launchRequest,
+        pendingReflectionLaunchId = pendingReflectionLaunchId,
         isNavGraphReady = navBackStackEntry?.destination != null,
         refreshClockAndAwaitState = viewModel::refreshClockAndAwaitState,
         navigator = navigator,
         snackbarController = snackbarController,
-        onConsumeLaunchRequest = onConsumeLaunchRequest,
+        onConsumeReflectionLaunch = onConsumeReflectionLaunch,
     )
 
     JournalTaskEditorHost(
@@ -132,41 +128,32 @@ fun SeshatApp(
 
 @Composable
 private fun HandleLaunchRequestEffect(
-    launchRequest: AppLaunchRequest?,
+    pendingReflectionLaunchId: Long?,
     isNavGraphReady: Boolean,
     refreshClockAndAwaitState: suspend () -> JournalUiState,
     navigator: SeshatNavigator,
     snackbarController: SeshatSnackbarController,
-    onConsumeLaunchRequest: (Long) -> Unit,
+    onConsumeReflectionLaunch: (Long) -> Unit,
 ) {
-    var lastHandledRequestId by rememberSaveable { mutableLongStateOf(0L) }
     val currentResources by rememberUpdatedState(LocalResources.current)
     val currentRefreshAndAwait by rememberUpdatedState(refreshClockAndAwaitState)
-    val currentConsume by rememberUpdatedState(onConsumeLaunchRequest)
+    val currentConsume by rememberUpdatedState(onConsumeReflectionLaunch)
 
-    LaunchedEffect(launchRequest?.id, isNavGraphReady, navigator, snackbarController) {
-        val request = launchRequest ?: return@LaunchedEffect
-        if (!isNavGraphReady || request.id == lastHandledRequestId) return@LaunchedEffect
+    LaunchedEffect(pendingReflectionLaunchId, isNavGraphReady, navigator, snackbarController) {
+        val launchId = pendingReflectionLaunchId ?: return@LaunchedEffect
+        if (!isNavGraphReady) return@LaunchedEffect
 
-        val action =
-            if (request.target != AppLaunchTarget.REFLECTION) {
-                LaunchRoutingAction.NONE
-            } else {
-                val freshState = currentRefreshAndAwait()
-                resolveLaunchRoutingAction(
-                    target = request.target,
-                    hasLoadError = freshState.hasLoadError,
-                    reflectionStatus = freshState.reflectionStatus,
+        val freshState = currentRefreshAndAwait()
+        currentConsume(launchId)
+        if (freshState.hasLoadError) {
+            navigator.popToFeed()
+        } else {
+            navigator.openReflection(freshState.reflectionStatus)
+            if (freshState.reflectionStatus == ReflectionStatus.CLEAR) {
+                snackbarController.showMessage(
+                    currentResources.getString(R.string.snackbar_reflection_already_caught_up),
                 )
             }
-
-        lastHandledRequestId = request.id
-        currentConsume(request.id)
-        navigator.navigateFromLaunch(action)
-        if (action == LaunchRoutingAction.OPEN_FEED_ALREADY_CAUGHT_UP) {
-            snackbarController.showMessage(
-                currentResources.getString(R.string.snackbar_reflection_already_caught_up),
-            )
         }
     }
 }

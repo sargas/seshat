@@ -16,7 +16,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -39,8 +38,6 @@ import net.neoturbine.seshat.app.AuthRootState
 import net.neoturbine.seshat.app.SeshatApplication
 import net.neoturbine.seshat.app.SeshatContainer
 import net.neoturbine.seshat.app.SignInOutcome
-import net.neoturbine.seshat.domain.model.AppLaunchRequest
-import net.neoturbine.seshat.domain.model.AppLaunchTarget
 import net.neoturbine.seshat.domain.model.DiagnosticsConsentState
 import net.neoturbine.seshat.domain.model.DisplayPreferences
 import net.neoturbine.seshat.domain.model.ThemePreference
@@ -55,7 +52,7 @@ import net.neoturbine.seshat.ui.theme.SeshatTheme
 class MainActivity : ComponentActivity() {
     internal var nextLaunchRequestId: Long = 0L
         private set
-    internal var pendingLaunchRequest by mutableStateOf<AppLaunchRequest?>(null)
+    internal var pendingReflectionLaunchId by mutableStateOf<Long?>(null)
         private set
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -110,8 +107,8 @@ class MainActivity : ComponentActivity() {
                     activity = this@MainActivity,
                     container = container,
                     initialConsentState = loadedConsent,
-                    launchRequest = pendingLaunchRequest,
-                    onConsumeLaunchRequest = ::consumeLaunchRequest,
+                    pendingReflectionLaunchId = pendingReflectionLaunchId,
+                    onConsumeReflectionLaunch = ::consumeReflectionLaunch,
                 )
             }
         }
@@ -120,9 +117,8 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putLong(KEY_NEXT_LAUNCH_REQUEST_ID, nextLaunchRequestId)
-        pendingLaunchRequest?.let { request ->
-            outState.putLong(KEY_PENDING_LAUNCH_REQUEST_ID, request.id)
-            outState.putString(KEY_PENDING_LAUNCH_TARGET, request.target.wireValue)
+        pendingReflectionLaunchId?.let { id ->
+            outState.putLong(KEY_PENDING_REFLECTION_LAUNCH_ID, id)
         }
     }
 
@@ -132,35 +128,26 @@ class MainActivity : ComponentActivity() {
         acceptLaunchIntent(intent)
     }
 
-    internal fun consumeLaunchRequest(handledId: Long) {
-        if (pendingLaunchRequest?.id == handledId) {
-            pendingLaunchRequest = null
+    internal fun consumeReflectionLaunch(handledId: Long) {
+        if (pendingReflectionLaunchId == handledId) {
+            pendingReflectionLaunchId = null
         }
     }
 
     private fun restoreLaunchRequestState(savedInstanceState: Bundle) {
         nextLaunchRequestId = savedInstanceState.getLong(KEY_NEXT_LAUNCH_REQUEST_ID, 0L)
-        val pendingId = savedInstanceState.getLong(KEY_PENDING_LAUNCH_REQUEST_ID, 0L)
-        val pendingTarget = savedInstanceState.getString(KEY_PENDING_LAUNCH_TARGET)
-        if (pendingId > 0L && pendingTarget != null) {
-            pendingLaunchRequest =
-                AppLaunchRequest(
-                    id = pendingId,
-                    target = AppLaunchTarget.fromWireValue(pendingTarget),
-                )
+        val pendingId = savedInstanceState.getLong(KEY_PENDING_REFLECTION_LAUNCH_ID, 0L)
+        if (pendingId > 0L) {
+            pendingReflectionLaunchId = pendingId
         }
     }
 
     private fun acceptLaunchIntent(intent: Intent?) {
-        pendingLaunchRequest =
-            when (val target = AppLaunchIntentContract.extractLaunchTarget(intent)) {
-                AppLaunchTarget.REFLECTION -> {
-                    AppLaunchRequest(id = ++nextLaunchRequestId, target = target)
-                }
-
-                AppLaunchTarget.JOURNAL -> {
-                    null
-                }
+        pendingReflectionLaunchId =
+            if (AppLaunchIntentContract.isReflectionLaunch(intent)) {
+                ++nextLaunchRequestId
+            } else {
+                null
             }
     }
 
@@ -180,8 +167,7 @@ class MainActivity : ComponentActivity() {
 
     private companion object {
         const val KEY_NEXT_LAUNCH_REQUEST_ID = "seshat_next_launch_request_id"
-        const val KEY_PENDING_LAUNCH_REQUEST_ID = "seshat_pending_launch_request_id"
-        const val KEY_PENDING_LAUNCH_TARGET = "seshat_pending_launch_target"
+        const val KEY_PENDING_REFLECTION_LAUNCH_ID = "seshat_pending_reflection_launch_id"
     }
 }
 
@@ -196,8 +182,8 @@ internal fun SeshatAuthenticatedRoot(
     activity: Activity,
     container: SeshatContainer,
     initialConsentState: DiagnosticsConsentState? = null,
-    launchRequest: AppLaunchRequest? = null,
-    onConsumeLaunchRequest: (Long) -> Unit = {},
+    pendingReflectionLaunchId: Long? = null,
+    onConsumeReflectionLaunch: (Long) -> Unit = {},
 ) {
     val authCoordinator = container.authSessionCoordinator
     val consentState by container.diagnosticsConsentRepository
@@ -209,13 +195,9 @@ internal fun SeshatAuthenticatedRoot(
         authCoordinator.attemptAutoSignInIfNeeded(activity)
     }
 
-    var lastDiscardedLaunchRequestId by rememberSaveable { mutableLongStateOf(0L) }
-    val activeLaunchRequest = launchRequest?.takeUnless { it.id == lastDiscardedLaunchRequestId }
-
-    if (activeLaunchRequest != null && authState is AuthRootState.Unauthenticated) {
+    if (pendingReflectionLaunchId != null && authState is AuthRootState.Unauthenticated) {
         SideEffect {
-            lastDiscardedLaunchRequestId = activeLaunchRequest.id
-            onConsumeLaunchRequest(activeLaunchRequest.id)
+            onConsumeReflectionLaunch(pendingReflectionLaunchId)
         }
     }
 
@@ -247,8 +229,8 @@ internal fun SeshatAuthenticatedRoot(
                 activity = activity,
                 container = container,
                 userId = state.account.uid,
-                launchRequest = activeLaunchRequest,
-                onConsumeLaunchRequest = onConsumeLaunchRequest,
+                pendingReflectionLaunchId = pendingReflectionLaunchId,
+                onConsumeReflectionLaunch = onConsumeReflectionLaunch,
             )
         }
     }
@@ -386,8 +368,8 @@ private fun SeshatSignedInRoot(
     activity: Activity,
     container: SeshatContainer,
     userId: String,
-    launchRequest: AppLaunchRequest?,
-    onConsumeLaunchRequest: (Long) -> Unit,
+    pendingReflectionLaunchId: Long?,
+    onConsumeReflectionLaunch: (Long) -> Unit,
 ) {
     val authCoordinator = container.authSessionCoordinator
     // Keep authenticated ViewModels and Firestore listeners scoped to this user.
@@ -426,8 +408,8 @@ private fun SeshatSignedInRoot(
                         },
                         onDismissDeleteAccountError = authCoordinator::dismissAccountDeletionError,
                     ),
-                launchRequest = launchRequest,
-                onConsumeLaunchRequest = onConsumeLaunchRequest,
+                pendingReflectionLaunchId = pendingReflectionLaunchId,
+                onConsumeReflectionLaunch = onConsumeReflectionLaunch,
             )
         }
     }

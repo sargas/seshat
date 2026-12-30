@@ -36,6 +36,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
 import net.neoturbine.seshat.R
+import net.neoturbine.seshat.domain.model.ReflectionStatus
 import net.neoturbine.seshat.domain.model.RolloverMode
 import net.neoturbine.seshat.presentation.adaptive.SeshatWindowLayout
 import net.neoturbine.seshat.presentation.archive.ArchiveIntent
@@ -86,30 +87,28 @@ internal class SeshatNavigator(
         navController.popBackStack<SeshatRoute.MonthlyReflection>(inclusive = true)
     }
 
-    fun navigateFromLaunch(action: LaunchRoutingAction) {
-        when (action) {
-            LaunchRoutingAction.NONE -> {
-                return
+    fun popToFeed() {
+        navController.popBackStack<SeshatRoute.Feed>(inclusive = false)
+    }
+
+    fun openReflection(status: ReflectionStatus) {
+        when (status) {
+            ReflectionStatus.MONTHLY_PENDING -> {
+                if (navController.currentDestination?.hasRoute<SeshatRoute.MonthlyReflection>() != true) {
+                    popToFeed()
+                    openDrillDown(SeshatRoute.MonthlyReflection)
+                }
             }
 
-            LaunchRoutingAction.OPEN_FEED,
-            LaunchRoutingAction.OPEN_FEED_ALREADY_CAUGHT_UP,
-            -> {
-                navController.popBackStack<SeshatRoute.Feed>(inclusive = false)
-            }
-
-            LaunchRoutingAction.OPEN_DAILY_REFLECTION -> {
+            ReflectionStatus.DAILY_PENDING -> {
                 if (navController.currentDestination?.hasRoute<SeshatRoute.DailyReflection>() != true) {
-                    navController.popBackStack<SeshatRoute.Feed>(inclusive = false)
+                    popToFeed()
                     openDrillDown(SeshatRoute.DailyReflection)
                 }
             }
 
-            LaunchRoutingAction.OPEN_MONTHLY_REFLECTION -> {
-                if (navController.currentDestination?.hasRoute<SeshatRoute.MonthlyReflection>() != true) {
-                    navController.popBackStack<SeshatRoute.Feed>(inclusive = false)
-                    openDrillDown(SeshatRoute.MonthlyReflection)
-                }
+            ReflectionStatus.CLEAR -> {
+                popToFeed()
             }
         }
     }

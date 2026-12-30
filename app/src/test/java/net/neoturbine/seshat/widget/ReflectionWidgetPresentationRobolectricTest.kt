@@ -11,8 +11,8 @@ import android.widget.ImageView
 import android.widget.TextView
 import androidx.core.view.children
 import androidx.test.core.app.ApplicationProvider
-import net.neoturbine.seshat.MainActivity
 import net.neoturbine.seshat.R
+import net.neoturbine.seshat.app.AppLaunchIntentContract
 import net.neoturbine.seshat.testutil.WIDGET_HEIGHT_DP
 import net.neoturbine.seshat.testutil.WIDGET_MIN_HEIGHT_DP
 import net.neoturbine.seshat.testutil.WIDGET_MIN_WIDTH_DP
@@ -97,7 +97,7 @@ class ReflectionWidgetPresentationRobolectricTest {
         context: Context,
         label: String,
     ) {
-        val launchIntent = ReflectionWidgetRenderer.createLaunchPendingIntent(context, MainActivity::class.java)
+        val launchIntent = AppLaunchIntentContract.createLaunchPendingIntent(context, openReflection = false)
         val widthPx = dpToPx(context, WIDGET_WIDTH_DP)
         val heightPx = dpToPx(context, WIDGET_HEIGHT_DP)
         val minWidthPx = dpToPx(context, WIDGET_MIN_WIDTH_DP)

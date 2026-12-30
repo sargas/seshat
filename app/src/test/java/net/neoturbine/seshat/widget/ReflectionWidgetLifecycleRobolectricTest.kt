@@ -19,10 +19,10 @@ import androidx.work.workDataOf
 import kotlinx.coroutines.test.runTest
 import net.neoturbine.seshat.MainActivity
 import net.neoturbine.seshat.R
+import net.neoturbine.seshat.app.AppLaunchIntentContract
 import net.neoturbine.seshat.app.SeshatApplication
 import net.neoturbine.seshat.app.SeshatContainer
 import net.neoturbine.seshat.app.SeshatWorkerFactory
-import net.neoturbine.seshat.domain.model.AppLaunchTarget
 import net.neoturbine.seshat.domain.model.UserAccount
 import net.neoturbine.seshat.testutil.FakeAuthSessionRepository
 import net.neoturbine.seshat.testutil.FakeClockProvider
@@ -187,7 +187,45 @@ class ReflectionWidgetLifecycleRobolectricTest {
     }
 
     @Test
-    fun `surface renders all installed widgets with explicit immutable launch intent`() {
+    fun `AppLaunchIntentContract creates, parses, and ignores Recents history launch intents`() {
+        assertFalse(AppLaunchIntentContract.isReflectionLaunch(null))
+        assertFalse(AppLaunchIntentContract.isReflectionLaunch(Intent()))
+        assertFalse(
+            AppLaunchIntentContract.isReflectionLaunch(
+                Intent().putExtra("net.neoturbine.seshat.extra.LAUNCH_TARGET", "unknown_destination"),
+            ),
+        )
+
+        val reflectionIntent = AppLaunchIntentContract.createLaunchIntent(context, openReflection = true)
+        assertTrue(AppLaunchIntentContract.isReflectionLaunch(reflectionIntent))
+        assertEquals(ComponentName(context, MainActivity::class.java), reflectionIntent.component)
+        assertTrue((reflectionIntent.flags and Intent.FLAG_ACTIVITY_SINGLE_TOP) != 0)
+
+        val recentsIntent =
+            Intent(reflectionIntent).apply {
+                addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)
+            }
+        assertFalse(AppLaunchIntentContract.isReflectionLaunch(recentsIntent))
+
+        val journalIntent = AppLaunchIntentContract.createLaunchIntent(context, openReflection = false)
+        assertFalse(AppLaunchIntentContract.isReflectionLaunch(journalIntent))
+        assertEquals(Intent.ACTION_MAIN, journalIntent.action)
+        assertTrue((journalIntent.flags and Intent.FLAG_ACTIVITY_SINGLE_TOP) != 0)
+
+        val journalPending = AppLaunchIntentContract.createLaunchPendingIntent(context, openReflection = false)
+        val reflectionPending = AppLaunchIntentContract.createLaunchPendingIntent(context, openReflection = true)
+        val shadowJournal = shadowOf(journalPending)
+        val shadowReflection = shadowOf(reflectionPending)
+        assertTrue(shadowJournal.isActivity)
+        assertTrue(shadowReflection.isActivity)
+        assertNotEquals(shadowJournal.requestCode, shadowReflection.requestCode)
+        assertEquals(ComponentName(context, MainActivity::class.java), shadowReflection.savedIntent.component)
+        assertTrue(AppLaunchIntentContract.isReflectionLaunch(shadowReflection.savedIntent))
+        assertFalse(AppLaunchIntentContract.isReflectionLaunch(shadowJournal.savedIntent))
+    }
+
+    @Test
+    fun `surface renders all installed widgets and launches MainActivity via AppLaunchIntentContract`() {
         val appWidgetManager = AppWidgetManager.getInstance(context)
         val shadowManager = shadowOf(appWidgetManager)
         val widgetIds =
@@ -198,7 +236,13 @@ class ReflectionWidgetLifecycleRobolectricTest {
             )
         assertEquals(2, widgetIds.size)
 
-        val surface = AndroidReflectionWidgetSurface(context, MainActivity::class.java)
+        val surface =
+            AndroidReflectionWidgetSurface(
+                context = context,
+                createLaunchPendingIntent = { openReflection ->
+                    AppLaunchIntentContract.createLaunchPendingIntent(context, openReflection)
+                },
+            )
         assertTrue(surface.hasInstalledWidgets())
         assertTrue(surface.renderIfInstalled(ReflectionWidgetState.MONTHLY_PENDING))
 
@@ -211,16 +255,33 @@ class ReflectionWidgetLifecycleRobolectricTest {
             assertEquals(context.getString(R.string.widget_status_monthly_subtitle), subtitle.text.toString())
         }
 
-        // Verify explicit immutable PendingIntent targets MainActivity
-        val pendingIntent = ReflectionWidgetRenderer.createLaunchPendingIntent(context, MainActivity::class.java)
-        val shadowPendingIntent = shadowOf(pendingIntent)
-        assertTrue(shadowPendingIntent.isActivity)
+        val monthlyView = shadowManager.getViewFor(widgetIds.first())
         assertEquals(
-            ComponentName(context, MainActivity::class.java),
-            shadowPendingIntent.savedIntent.component,
+            "Seshat. Monthly reflection ready to review. Open Monthly Reflection.",
+            monthlyView.contentDescription.toString(),
         )
+        monthlyView.performClick()
+        val monthlyLaunched = shadowOf(app).nextStartedActivity
+        assertNotNull(monthlyLaunched)
+        assertTrue(AppLaunchIntentContract.isReflectionLaunch(monthlyLaunched))
+
+        assertTrue(surface.renderIfInstalled(ReflectionWidgetState.DAILY_PENDING))
+        val dailyView = shadowManager.getViewFor(widgetIds.first())
+        assertEquals("Seshat. Daily reflection ready. Open Daily Reflection.", dailyView.contentDescription.toString())
+        dailyView.performClick()
+        val dailyLaunched = shadowOf(app).nextStartedActivity
+        assertNotNull(dailyLaunched)
+        assertTrue(AppLaunchIntentContract.isReflectionLaunch(dailyLaunched))
+
+        assertTrue(surface.renderIfInstalled(ReflectionWidgetState.CLEAR))
+        val clearView = shadowManager.getViewFor(widgetIds.first())
+        clearView.performClick()
+        val clearLaunched = shadowOf(app).nextStartedActivity
+        assertNotNull(clearLaunched)
+        assertFalse(AppLaunchIntentContract.isReflectionLaunch(clearLaunched))
 
         // Verify RemoteViews applies cleanly to a real ViewGroup without crashing
+        val pendingIntent = AppLaunchIntentContract.createLaunchPendingIntent(context, openReflection = false)
         val remoteViews =
             ReflectionWidgetRenderer.buildRemoteViews(
                 context = context,
@@ -232,83 +293,6 @@ class ReflectionWidgetLifecycleRobolectricTest {
             context.getString(R.string.widget_status_daily_title),
             inflated.findViewById<TextView>(R.id.widget_title).text.toString(),
         )
-    }
-
-    @Test
-    fun `pending reflection widget states build reflection launch intents and updated accessibility descriptions`() {
-        assertTrue(ReflectionWidgetState.MONTHLY_PENDING.opensReflection)
-        assertTrue(ReflectionWidgetState.DAILY_PENDING.opensReflection)
-        assertFalse(ReflectionWidgetState.CLEAR.opensReflection)
-        assertFalse(ReflectionWidgetState.SIGNED_OUT.opensReflection)
-        assertFalse(ReflectionWidgetState.UNAVAILABLE.opensReflection)
-
-        val journalPendingIntent =
-            ReflectionWidgetRenderer.createLaunchPendingIntent(
-                context = context,
-                launchActivityClass = MainActivity::class.java,
-                target = AppLaunchTarget.JOURNAL,
-            )
-        val reflectionPendingIntent =
-            ReflectionWidgetRenderer.createLaunchPendingIntent(
-                context = context,
-                launchActivityClass = MainActivity::class.java,
-                target = AppLaunchTarget.REFLECTION,
-            )
-
-        val shadowJournal = shadowOf(journalPendingIntent)
-        val shadowReflection = shadowOf(reflectionPendingIntent)
-        assertTrue(shadowReflection.isActivity)
-        assertNotEquals(shadowJournal.requestCode, shadowReflection.requestCode)
-        assertEquals(
-            ComponentName(context, MainActivity::class.java),
-            shadowReflection.savedIntent.component,
-        )
-        assertEquals(
-            AppLaunchTarget.REFLECTION.wireValue,
-            shadowReflection.savedIntent.getStringExtra(AppLaunchTarget.EXTRA_KEY),
-        )
-        assertEquals(
-            AppLaunchTarget.JOURNAL.wireValue,
-            shadowJournal.savedIntent.getStringExtra(AppLaunchTarget.EXTRA_KEY),
-        )
-        assertTrue((shadowReflection.savedIntent.flags and Intent.FLAG_ACTIVITY_SINGLE_TOP) != 0)
-        assertTrue((shadowJournal.savedIntent.flags and Intent.FLAG_ACTIVITY_SINGLE_TOP) != 0)
-
-        val appWidgetManager = AppWidgetManager.getInstance(context)
-        val shadowManager = shadowOf(appWidgetManager)
-        val widgetIds =
-            shadowManager.createWidgets(
-                ReflectionStatusWidgetProvider::class.java,
-                R.layout.widget_reflection_status,
-                1,
-            )
-        val surface = AndroidReflectionWidgetSurface(context, MainActivity::class.java)
-
-        assertTrue(surface.renderIfInstalled(ReflectionWidgetState.DAILY_PENDING))
-        val dailyView = shadowManager.getViewFor(widgetIds.single())
-        assertEquals("Seshat. Daily reflection ready. Open Daily Reflection.", dailyView.contentDescription.toString())
-        dailyView.performClick()
-        val dailyLaunched = shadowOf(app).nextStartedActivity
-        assertNotNull(dailyLaunched)
-        assertEquals(AppLaunchTarget.REFLECTION.wireValue, dailyLaunched.getStringExtra(AppLaunchTarget.EXTRA_KEY))
-
-        assertTrue(surface.renderIfInstalled(ReflectionWidgetState.MONTHLY_PENDING))
-        val monthlyView = shadowManager.getViewFor(widgetIds.single())
-        assertEquals(
-            "Seshat. Monthly reflection ready to review. Open Monthly Reflection.",
-            monthlyView.contentDescription.toString(),
-        )
-        monthlyView.performClick()
-        val monthlyLaunched = shadowOf(app).nextStartedActivity
-        assertNotNull(monthlyLaunched)
-        assertEquals(AppLaunchTarget.REFLECTION.wireValue, monthlyLaunched.getStringExtra(AppLaunchTarget.EXTRA_KEY))
-
-        assertTrue(surface.renderIfInstalled(ReflectionWidgetState.CLEAR))
-        val clearView = shadowManager.getViewFor(widgetIds.single())
-        clearView.performClick()
-        val clearLaunched = shadowOf(app).nextStartedActivity
-        assertNotNull(clearLaunched)
-        assertEquals(AppLaunchTarget.JOURNAL.wireValue, clearLaunched.getStringExtra(AppLaunchTarget.EXTRA_KEY))
     }
 
     private class RecordingSurface(

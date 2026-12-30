@@ -15,7 +15,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import net.neoturbine.seshat.BuildConfig
-import net.neoturbine.seshat.MainActivity
 import net.neoturbine.seshat.R
 import net.neoturbine.seshat.data.export.JsonJournalExportSerializer
 import net.neoturbine.seshat.data.remote.CrashlyticsDiagnosticReporter
@@ -162,7 +161,9 @@ class SeshatContainer internal constructor(
         overrides.widgetSurface
             ?: AndroidReflectionWidgetSurface(
                 context = appContext,
-                launchActivityClass = MainActivity::class.java,
+                createLaunchPendingIntent = { openReflection ->
+                    AppLaunchIntentContract.createLaunchPendingIntent(appContext, openReflection)
+                },
             )
     }
 

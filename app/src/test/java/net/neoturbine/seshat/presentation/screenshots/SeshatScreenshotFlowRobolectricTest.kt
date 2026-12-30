@@ -18,8 +18,8 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
-import net.neoturbine.seshat.MainActivity
 import net.neoturbine.seshat.R
+import net.neoturbine.seshat.app.AppLaunchIntentContract
 import net.neoturbine.seshat.app.SignInOutcome
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
@@ -1174,7 +1174,7 @@ class SeshatScreenshotFlowRobolectricTest {
                 nightMode = theme == ScreenshotThemeVariant.DARK,
                 fontScale = baseContext.resources.configuration.fontScale,
             )
-        val launchIntent = ReflectionWidgetRenderer.createLaunchPendingIntent(widgetContext, MainActivity::class.java)
+        val launchIntent = AppLaunchIntentContract.createLaunchPendingIntent(widgetContext, openReflection = false)
         val widthPx = dpToPx(widgetContext, WIDGET_WIDTH_DP)
         val heightPx = dpToPx(widgetContext, WIDGET_HEIGHT_DP)
         val sectionWidget = "8. Home-Screen Reflection Status Widget"

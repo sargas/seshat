@@ -645,6 +645,59 @@ class SeshatUiRobolectricTest {
     }
 
     @Test
+    fun `external rollover completion from another device pops Monthly Reflection back to Journal`() {
+        val harness =
+            SeshatUiTestHarness(
+                today = LocalDate.of(2026, 12, 2),
+                initialActiveMonth = YearMonth.of(2026, 11),
+                initialTasks = listOf(testTask(id = "nov-1", title = "Finalize budget")),
+            )
+        setAppContent(harness)
+
+        composeTestRule.onNodeWithTag("rollover_banner").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("monthly_reflection_screen").assertIsDisplayed()
+
+        // Simulate Firestore syncing a completed December rollover from another device
+        composeTestRule.runOnUiThread { harness.taskRepository.setActiveMonth(YearMonth.of(2026, 12)) }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("feed_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Monthly reflection already complete").assertIsDisplayed()
+    }
+
+    @Test
+    fun `external completion during late-synced recovery pops back to Journal with recovery snackbar`() {
+        val lateTask =
+            testTask(
+                id = "late-nov-1",
+                title = "Synced from offline tablet",
+                loggedDate = LocalDate.of(2026, 11, 29),
+            )
+        val harness =
+            SeshatUiTestHarness(
+                today = LocalDate.of(2026, 12, 4),
+                initialActiveMonth = YearMonth.of(2026, 12),
+                initialTasks = listOf(lateTask),
+            )
+        setAppContent(harness)
+
+        composeTestRule.onNodeWithTag("late_synced_banner").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("monthly_reflection_screen").assertIsDisplayed()
+
+        // Simulate another device marking the late-synced item done
+        composeTestRule.runOnUiThread {
+            harness.store.value =
+                mapOf(lateTask.id to lateTask.copy(status = TaskStatus.DONE, resolvedAt = Instant.ofEpochMilli(200L)))
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("feed_screen").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Earlier items already reviewed").assertIsDisplayed()
+    }
+
+    @Test
     fun `task counts are hidden across feed monthly spread rollover and archive`() {
         val nov = YearMonth.of(2026, 11)
         val harness =

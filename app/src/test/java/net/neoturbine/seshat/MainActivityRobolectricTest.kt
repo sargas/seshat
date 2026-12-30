@@ -19,11 +19,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import net.neoturbine.seshat.app.AppLaunchIntentContract
 import net.neoturbine.seshat.app.AuthRootState
 import net.neoturbine.seshat.app.SeshatApplication
 import net.neoturbine.seshat.app.SignInOutcome
-import net.neoturbine.seshat.domain.model.AppLaunchRequest
-import net.neoturbine.seshat.domain.model.AppLaunchTarget
 import net.neoturbine.seshat.domain.model.CrashDiagnosticsDecision
 import net.neoturbine.seshat.domain.model.DiagnosticsConsentState
 import net.neoturbine.seshat.domain.model.DisplayPreferences
@@ -40,7 +39,6 @@ import net.neoturbine.seshat.testutil.testTask
 import net.neoturbine.seshat.ui.theme.SeshatTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -82,47 +80,32 @@ class MainActivityRobolectricTest {
 
         var controller: ActivityController<MainActivity>? = null
         try {
-            val reflectionIntent =
-                Intent(app, MainActivity::class.java).apply {
-                    putExtra(AppLaunchTarget.EXTRA_KEY, AppLaunchTarget.REFLECTION.wireValue)
-                }
+            val reflectionIntent = AppLaunchIntentContract.createLaunchIntent(app, openReflection = true)
             val activityController = Robolectric.buildActivity(MainActivity::class.java, reflectionIntent).setup()
             controller = activityController
             assertEquals(1L, activityController.get().nextLaunchRequestId)
-            assertEquals(
-                AppLaunchRequest(1L, AppLaunchTarget.REFLECTION),
-                activityController.get().pendingLaunchRequest,
-            )
+            assertEquals(1L, activityController.get().pendingReflectionLaunchId)
 
             // Recreating before consumption preserves the unconsumed cold-start request
             activityController.recreate()
-            assertEquals(
-                AppLaunchRequest(1L, AppLaunchTarget.REFLECTION),
-                activityController.get().pendingLaunchRequest,
-            )
+            assertEquals(1L, activityController.get().pendingReflectionLaunchId)
             assertEquals(1L, activityController.get().nextLaunchRequestId)
 
-            // Consuming request 1L clears pendingLaunchRequest; recreating keeps it null and counter at 1L
-            activityController.get().consumeLaunchRequest(1L)
-            assertNull(activityController.get().pendingLaunchRequest)
+            // Consuming request 1L clears pendingReflectionLaunchId; recreating keeps it null and counter at 1L
+            activityController.get().consumeReflectionLaunch(1L)
+            assertNull(activityController.get().pendingReflectionLaunchId)
             activityController.recreate()
-            assertNull(activityController.get().pendingLaunchRequest)
+            assertNull(activityController.get().pendingReflectionLaunchId)
             assertEquals(1L, activityController.get().nextLaunchRequestId)
 
             // Warm reflection widget tap after recreation must receive a strictly newer request id (> 1L)
             activityController.newIntent(reflectionIntent)
-            val warmRequest = activityController.get().pendingLaunchRequest
-            assertNotNull(warmRequest)
-            assertEquals(2L, warmRequest?.id)
-            assertEquals(AppLaunchTarget.REFLECTION, warmRequest?.target)
+            assertEquals(2L, activityController.get().pendingReflectionLaunchId)
 
             // Subsequent normal Journal launch clears any pending reflection request
-            val journalIntent =
-                Intent(app, MainActivity::class.java).apply {
-                    putExtra(AppLaunchTarget.EXTRA_KEY, AppLaunchTarget.JOURNAL.wireValue)
-                }
+            val journalIntent = AppLaunchIntentContract.createLaunchIntent(app, openReflection = false)
             activityController.newIntent(journalIntent)
-            assertNull(activityController.get().pendingLaunchRequest)
+            assertNull(activityController.get().pendingReflectionLaunchId)
         } finally {
             controller?.destroy()
             app.container = originalContainer
@@ -272,9 +255,7 @@ class MainActivityRobolectricTest {
         val autoSignInGate = CompletableDeferred<Boolean>()
         val cleanupGate = CompletableDeferred<Unit>()
         val handledIds = mutableListOf<Long>()
-        var pendingLaunchRequest by mutableStateOf<AppLaunchRequest?>(
-            AppLaunchRequest(id = 42L, target = AppLaunchTarget.REFLECTION),
-        )
+        var pendingLaunchId by mutableStateOf<Long?>(42L)
         val container =
             createTestSeshatContainer(
                 context = app,
@@ -309,11 +290,11 @@ class MainActivityRobolectricTest {
                     SeshatAuthenticatedRoot(
                         activity = composeTestRule.activity,
                         container = container,
-                        launchRequest = pendingLaunchRequest,
-                        onConsumeLaunchRequest = { handledId ->
+                        pendingReflectionLaunchId = pendingLaunchId,
+                        onConsumeReflectionLaunch = { handledId ->
                             handledIds += handledId
-                            if (pendingLaunchRequest?.id == handledId) {
-                                pendingLaunchRequest = null
+                            if (pendingLaunchId == handledId) {
+                                pendingLaunchId = null
                             }
                         },
                     )
@@ -341,7 +322,7 @@ class MainActivityRobolectricTest {
             composeTestRule.mainClock.autoAdvance = false
             composeTestRule.runOnUiThread {
                 authFlow.value = null
-                pendingLaunchRequest = AppLaunchRequest(id = 8L, target = AppLaunchTarget.REFLECTION)
+                pendingLaunchId = 8L
             }
             composeTestRule.mainClock.advanceTimeBy(100L)
             composeTestRule.onNodeWithTag("auth_checking_screen").assertIsDisplayed()

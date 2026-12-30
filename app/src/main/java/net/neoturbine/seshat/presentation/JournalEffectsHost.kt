@@ -1,15 +1,10 @@
 package net.neoturbine.seshat.presentation
 
 import android.content.res.Resources
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalResources
 import androidx.lifecycle.Lifecycle
@@ -18,77 +13,13 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.NavController
 import androidx.navigation.NavHostController
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import net.neoturbine.seshat.R
-import net.neoturbine.seshat.domain.model.AppLaunchTarget
-import net.neoturbine.seshat.domain.model.ReflectionStatus
 import net.neoturbine.seshat.presentation.journal.JournalEffect
 import net.neoturbine.seshat.presentation.journal.JournalIntent
 import net.neoturbine.seshat.presentation.journal.SnackbarKind
-
-@Stable
-internal class SeshatSnackbarController(
-    val hostState: SnackbarHostState,
-    private val scope: CoroutineScope,
-) {
-    private var activeSnackbarJob: Job? = null
-
-    fun showMessage(
-        message: String,
-        duration: SnackbarDuration = SnackbarDuration.Short,
-    ) {
-        launchSnackbar {
-            hostState.showSnackbar(
-                message = message,
-                duration = duration,
-            )
-        }
-    }
-
-    fun showUndo(
-        message: String,
-        actionLabel: String,
-        onAction: () -> Unit,
-    ) {
-        launchSnackbar {
-            val result =
-                hostState.showSnackbar(
-                    message = message,
-                    actionLabel = actionLabel,
-                    duration = SnackbarDuration.Long,
-                )
-            if (result == SnackbarResult.ActionPerformed) {
-                onAction()
-            }
-        }
-    }
-
-    fun dismiss() {
-        activeSnackbarJob?.cancel()
-        activeSnackbarJob = null
-        hostState.currentSnackbarData?.dismiss()
-    }
-
-    private fun launchSnackbar(block: suspend () -> Unit) {
-        activeSnackbarJob?.cancel()
-        hostState.currentSnackbarData?.dismiss()
-        activeSnackbarJob = scope.launch { block() }
-    }
-}
-
-@Composable
-internal fun rememberSeshatSnackbarController(
-    hostState: SnackbarHostState,
-    scope: CoroutineScope,
-): SeshatSnackbarController =
-    remember(hostState, scope) {
-        SeshatSnackbarController(hostState = hostState, scope = scope)
-    }
 
 @Composable
 internal fun ResumePauseLifecycleEffect(
@@ -154,28 +85,6 @@ internal fun JournalEffectsHost(
                 }
             }
         }
-    }
-}
-
-internal enum class LaunchRoutingAction {
-    NONE,
-    OPEN_FEED,
-    OPEN_FEED_ALREADY_CAUGHT_UP,
-    OPEN_DAILY_REFLECTION,
-    OPEN_MONTHLY_REFLECTION,
-}
-
-internal fun resolveLaunchRoutingAction(
-    target: AppLaunchTarget,
-    hasLoadError: Boolean,
-    reflectionStatus: ReflectionStatus,
-): LaunchRoutingAction {
-    if (target != AppLaunchTarget.REFLECTION) return LaunchRoutingAction.NONE
-    if (hasLoadError) return LaunchRoutingAction.OPEN_FEED
-    return when (reflectionStatus) {
-        ReflectionStatus.MONTHLY_PENDING -> LaunchRoutingAction.OPEN_MONTHLY_REFLECTION
-        ReflectionStatus.DAILY_PENDING -> LaunchRoutingAction.OPEN_DAILY_REFLECTION
-        ReflectionStatus.CLEAR -> LaunchRoutingAction.OPEN_FEED_ALREADY_CAUGHT_UP
     }
 }
 

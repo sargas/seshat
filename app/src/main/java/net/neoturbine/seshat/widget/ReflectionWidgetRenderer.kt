@@ -1,14 +1,11 @@
 package net.neoturbine.seshat.widget
 
-import android.app.Activity
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
 import android.widget.RemoteViews
 import net.neoturbine.seshat.R
-import net.neoturbine.seshat.domain.model.AppLaunchTarget
 
 /**
  * Abstraction over installed home-screen widget instances so [ReflectionWidgetCoordinator]
@@ -44,51 +41,11 @@ object ReflectionWidgetRenderer {
             setColorStateList(R.id.widget_icon, "setImageTintList", state.badgeIconColorRes)
             setOnClickPendingIntent(R.id.widget_root, launchPendingIntent)
         }
-
-    fun createLaunchPendingIntent(
-        context: Context,
-        launchActivityClass: Class<out Activity>,
-        target: AppLaunchTarget = AppLaunchTarget.JOURNAL,
-    ): PendingIntent {
-        val intent =
-            Intent(context, launchActivityClass).apply {
-                when (target) {
-                    AppLaunchTarget.JOURNAL -> {
-                        action = Intent.ACTION_MAIN
-                        addCategory(Intent.CATEGORY_LAUNCHER)
-                    }
-
-                    AppLaunchTarget.REFLECTION -> {
-                        action = ACTION_OPEN_REFLECTION
-                    }
-                }
-                putExtra(AppLaunchTarget.EXTRA_KEY, target.wireValue)
-                flags =
-                    Intent.FLAG_ACTIVITY_NEW_TASK or
-                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                    Intent.FLAG_ACTIVITY_SINGLE_TOP
-            }
-        val requestCode =
-            when (target) {
-                AppLaunchTarget.JOURNAL -> LAUNCH_JOURNAL_REQUEST_CODE
-                AppLaunchTarget.REFLECTION -> LAUNCH_REFLECTION_REQUEST_CODE
-            }
-        return PendingIntent.getActivity(
-            context,
-            requestCode,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-    }
-
-    private const val ACTION_OPEN_REFLECTION = "net.neoturbine.seshat.action.OPEN_REFLECTION"
-    private const val LAUNCH_JOURNAL_REQUEST_CODE = 1001
-    private const val LAUNCH_REFLECTION_REQUEST_CODE = 1002
 }
 
 class AndroidReflectionWidgetSurface(
     context: Context,
-    private val launchActivityClass: Class<out Activity>,
+    private val createLaunchPendingIntent: (openReflection: Boolean) -> PendingIntent,
 ) : ReflectionWidgetSurface {
     private val appContext = context.applicationContext
     private val providerComponent = ComponentName(appContext, ReflectionStatusWidgetProvider::class.java)
@@ -112,17 +69,11 @@ class AndroidReflectionWidgetSurface(
     ) {
         if (appWidgetIds.isEmpty()) return
         val manager = appWidgetManager() ?: return
-        val launchIntent =
-            ReflectionWidgetRenderer.createLaunchPendingIntent(
-                context = appContext,
-                launchActivityClass = launchActivityClass,
-                target = if (state.opensReflection) AppLaunchTarget.REFLECTION else AppLaunchTarget.JOURNAL,
-            )
         val remoteViews =
             ReflectionWidgetRenderer.buildRemoteViews(
                 context = appContext,
                 state = state,
-                launchPendingIntent = launchIntent,
+                launchPendingIntent = createLaunchPendingIntent(state.opensReflection),
             )
         manager.updateAppWidget(appWidgetIds, remoteViews)
     }
