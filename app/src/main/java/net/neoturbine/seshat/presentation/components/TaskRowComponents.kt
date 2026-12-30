@@ -19,12 +19,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -108,11 +106,7 @@ internal fun TargetDatePill(
             else -> colorScheme.outlineVariant
         }
 
-    val locale = LocalLocale.current.platformLocale
-    val formatted =
-        remember(targetDate, locale) {
-            formatShortMonthDay(targetDate, locale)
-        }
+    val formatted = rememberFormattedShortMonthDay(targetDate)
 
     Surface(
         shape = RoundedCornerShape(6.dp),
@@ -171,11 +165,7 @@ internal fun TargetDateSelectorRow(
     modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val locale = LocalLocale.current.platformLocale
-    val formattedDate =
-        remember(targetDate, locale) {
-            targetDate?.let { formatMediumDate(it, locale) }
-        }
+    val formattedDate = targetDate?.let { rememberFormattedMediumDate(it) }
 
     FlowRow(
         modifier = modifier.fillMaxWidth(),

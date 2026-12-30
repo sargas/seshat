@@ -37,13 +37,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -92,11 +90,7 @@ fun RolloverTriageCard(
     modifier: Modifier = Modifier,
 ) {
     val task = item.task
-    val locale = LocalLocale.current.platformLocale
-    val loggedLabel =
-        remember(task.loggedDate, locale) {
-            formatShortMonthDay(task.loggedDate, locale)
-        }
+    val loggedLabel = rememberFormattedShortMonthDay(task.loggedDate)
     // Deliberately drop past target dates during monthly reflection so slipped dates do not shame the user.
     val upcomingTargetDate = task.targetDate?.takeUnless { it.isBefore(today) }
     val cardStyle = rolloverCardStyle(item)
@@ -266,7 +260,7 @@ private fun RolloverContextPills(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text(
-            text = stringResource(R.string.rollover_logged_date, loggedLabel),
+            text = stringResource(R.string.task_logged_on, loggedLabel),
             style = MaterialTheme.typography.labelSmall,
             color = metadataTextColor,
             modifier = Modifier.align(Alignment.CenterVertically),
@@ -330,7 +324,7 @@ private fun RolloverChoiceRow(
             testTag = "rollover_choice_edit_$taskId",
         )
         RolloverDecisionChip(
-            label = stringResource(R.string.rollover_action_mark_done),
+            label = stringResource(R.string.task_action_mark_done),
             icon = Icons.Outlined.Check,
             selected = item.selectedChoice == RolloverDraftChoice.MARK_DONE,
             tone = RolloverChipTone.RESOLVE,
@@ -338,7 +332,7 @@ private fun RolloverChoiceRow(
             testTag = "rollover_choice_done_$taskId",
         )
         RolloverDecisionChip(
-            label = stringResource(R.string.rollover_action_cross_out),
+            label = stringResource(R.string.action_cross_out),
             icon = ImageVector.vectorResource(R.drawable.ic_strikethrough),
             selected = item.selectedChoice == RolloverDraftChoice.CROSS_OUT,
             tone = RolloverChipTone.RESOLVE,
@@ -363,7 +357,7 @@ private fun RolloverInlineEditor(
         OutlinedTextField(
             value = item.editedTitle,
             onValueChange = { updated -> onEditedTitleChange(updated.take(Task.MAX_TITLE_LENGTH)) },
-            label = { Text(stringResource(R.string.rollover_edit_label)) },
+            label = { Text(stringResource(R.string.task_title_label)) },
             placeholder = { Text(stringResource(R.string.rollover_edit_placeholder)) },
             isError = item.isEditBlankError,
             supportingText = {

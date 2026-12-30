@@ -24,12 +24,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -45,8 +43,8 @@ import net.neoturbine.seshat.presentation.components.LoadErrorState
 import net.neoturbine.seshat.presentation.components.RolloverCommitBar
 import net.neoturbine.seshat.presentation.components.RolloverTriageCard
 import net.neoturbine.seshat.presentation.components.TargetDatePickerDialog
-import net.neoturbine.seshat.presentation.components.formatMonthHeader
-import net.neoturbine.seshat.presentation.components.formatMonthName
+import net.neoturbine.seshat.presentation.components.rememberFormattedMonthHeader
+import net.neoturbine.seshat.presentation.components.rememberFormattedMonthName
 import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionIntent
 import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionUiState
 import net.neoturbine.seshat.presentation.rollover.RolloverError
@@ -61,15 +59,8 @@ fun MonthlyReflectionScreen(
     modifier: Modifier = Modifier,
     windowLayout: SeshatWindowLayout = SeshatWindowLayout.CompactPortrait,
 ) {
-    val locale = LocalLocale.current.platformLocale
-    val targetMonthHeader =
-        remember(uiState.targetYearMonth, locale) {
-            formatMonthHeader(uiState.targetYearMonth, locale)
-        }
-    val targetMonthName =
-        remember(uiState.targetYearMonth, locale) {
-            formatMonthName(uiState.targetYearMonth, locale)
-        }
+    val targetMonthHeader = rememberFormattedMonthHeader(uiState.targetYearMonth)
+    val targetMonthName = rememberFormattedMonthName(uiState.targetYearMonth)
     var datePickerTaskId by rememberSaveable { mutableStateOf<String?>(null) }
     ResumePauseLifecycleEffect(
         onResume = { onIntent(MonthlyReflectionIntent.RefreshClock) },

@@ -33,14 +33,12 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
@@ -69,11 +67,7 @@ fun TaskEditorBottomSheet(
 
     val colorScheme = MaterialTheme.colorScheme
     val isLargeFont = LocalDensity.current.fontScale >= LARGE_FONT_SCALE_THRESHOLD
-    val locale = LocalLocale.current.platformLocale
-    val loggedDateLabel =
-        remember(task.loggedDate, locale) {
-            formatFullDayDate(task.loggedDate, locale)
-        }
+    val loggedDateLabel = rememberFormattedFullDayDate(task.loggedDate)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -150,7 +144,7 @@ private fun TaskEditorHeader(loggedDateLabel: String) {
             modifier = Modifier.semantics { heading() }.testTag("editor_sheet_title"),
         )
         Text(
-            text = stringResource(R.string.editor_logged_on, loggedDateLabel),
+            text = stringResource(R.string.task_logged_on, loggedDateLabel),
             style = MaterialTheme.typography.labelSmall,
             color = colorScheme.onSurfaceVariant,
         )
@@ -165,7 +159,7 @@ private fun TaskTitleField(
     OutlinedTextField(
         value = title,
         onValueChange = onTitleChange,
-        label = { Text(stringResource(R.string.editor_title_label)) },
+        label = { Text(stringResource(R.string.task_title_label)) },
         placeholder = { Text(stringResource(R.string.editor_title_placeholder)) },
         minLines = 2,
         maxLines = 5,

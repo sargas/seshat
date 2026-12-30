@@ -24,10 +24,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -39,7 +37,7 @@ import net.neoturbine.seshat.presentation.archive.ArchiveUiState
 import net.neoturbine.seshat.presentation.components.EditorialTopBar
 import net.neoturbine.seshat.presentation.components.EmptyJournalState
 import net.neoturbine.seshat.presentation.components.LoadErrorState
-import net.neoturbine.seshat.presentation.components.formatMonthHeader
+import net.neoturbine.seshat.presentation.components.rememberFormattedMonthHeader
 import java.time.YearMonth
 
 @Composable
@@ -238,11 +236,7 @@ private fun ArchivedMonthCard(
     modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val locale = LocalLocale.current.platformLocale
-    val monthTitle =
-        remember(yearMonth, locale) {
-            formatMonthHeader(yearMonth, locale)
-        }
+    val monthTitle = rememberFormattedMonthHeader(yearMonth)
     val containerColor = if (isSelected) colorScheme.secondaryContainer else colorScheme.surfaceContainerLow
     val contentColor = if (isSelected) colorScheme.onSecondaryContainer else colorScheme.onSurface
     val iconColor = if (isSelected) colorScheme.onSecondaryContainer else colorScheme.onSurfaceVariant

@@ -24,7 +24,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -174,11 +173,7 @@ fun DailyLogDateHeader(
     today: LocalDate,
     modifier: Modifier = Modifier,
 ) {
-    val locale = LocalLocale.current.platformLocale
-    val formattedDay =
-        remember(date, locale) {
-            formatDayHeader(date, locale)
-        }
+    val formattedDay = rememberFormattedDayHeader(date)
     val label =
         if (date == today) {
             stringResource(R.string.section_today_prefix, formattedDay)

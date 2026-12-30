@@ -13,11 +13,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -124,12 +122,9 @@ private fun archiveTaskRowDescription(task: Task): String {
             TaskStatus.MIGRATED -> stringResource(R.string.archive_task_migrated_cd, task.title)
             TaskStatus.OPEN -> stringResource(R.string.archive_task_open_cd, task.title)
         }
-    val locale = LocalLocale.current.platformLocale
     val targetDateSuffix =
         task.targetDate?.let { targetDate ->
-            val formatted =
-                remember(targetDate, locale) { formatShortMonthDay(targetDate, locale) }
-            stringResource(R.string.target_date_pill, formatted)
+            stringResource(R.string.target_date_pill, rememberFormattedShortMonthDay(targetDate))
         }
     val carryoverSuffix =
         if (task.carryoverCount >= 1) {

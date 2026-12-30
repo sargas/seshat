@@ -53,9 +53,9 @@
 
     <!-- Editor Bottom Sheet -->
     <string name="editor_sheet_title">Edit task</string>
-    <string name="editor_title_label">Task</string>
+    <string name="task_title_label">Task</string>
     <string name="editor_title_placeholder">What needs doing?</string>
-    <string name="editor_logged_on">Logged %1$s</string>
+    <string name="task_logged_on">Logged %1$s</string>
 
     <!-- Snackbars -->
     <string name="snackbar_task_done">Task completed</string>
@@ -110,16 +110,12 @@
     <string name="rollover_recovery_subtitle">Earlier Items</string>
     <string name="rollover_back_cd">Navigate back</string>
     <string name="rollover_nudge">Carry forward as-is, edit into a smaller next step, or drop (cross out)?</string>
-    <string name="rollover_logged_date">Logged %1$s</string>
     <plurals name="rollover_carryover_history">
         <item quantity="one">Carried over %1$d month</item>
         <item quantity="other">Carried over %1$d months</item>
     </plurals>
     <string name="rollover_action_carry_over">Carry over</string>
     <string name="rollover_action_edit_carry">Edit &amp; carry</string>
-    <string name="rollover_action_mark_done">Mark done</string>
-    <string name="rollover_action_cross_out">Cross out</string>
-    <string name="rollover_edit_label">Task</string>
     <string name="rollover_edit_placeholder">Write a smaller, concrete next step</string>
     <string name="rollover_edit_helper">Original entry stays preserved in archive.</string>
     <string name="rollover_edit_error_blank">Enter a task title to carry forward</string>
@@ -184,18 +180,16 @@
     <string name="settings_section_durability">Account &amp; Sync</string>
     <string name="settings_account_default_name">Google Account</string>
     <string name="settings_sync_status_active">Cloud sync active</string>
-    <string name="settings_sync_status_offline">Offline · changes saved locally</string>
     <string name="settings_sync_note">Your journal syncs automatically across devices signed into this Google account. Theme and Dynamic color stay local to each device.</string>
     <string name="settings_export_data_action">Export journal data</string>
     <string name="settings_export_data_in_progress">Exporting journal…</string>
     <string name="settings_export_error_title">Could not export journal</string>
-    <string name="settings_export_error_offline">You are offline. Reconnect to the internet and try again.</string>
+    <string name="settings_account_error_offline">You are offline. Reconnect to the internet and try again.</string>
     <string name="settings_export_error_write">Could not save the exported file. Check available storage and try again.</string>
     <string name="settings_export_error_generic">Something went wrong while exporting your journal. Please try again, or visit seshat-neoturbine.web.app/export.</string>
     <string name="settings_sign_out_action">Sign out</string>
     <string name="settings_sign_out_dialog_title">Sign out of Seshat?</string>
     <string name="settings_sign_out_dialog_body">Your journal entries stay safely stored in your Google-linked cloud space and will sync back whenever you sign in again.</string>
-    <string name="settings_sign_out_confirm">Sign out</string>
     <string name="settings_delete_account_action">Delete account</string>
     <string name="settings_delete_account_in_progress">Deleting account…</string>
     <string name="settings_delete_account_offline_note">Connect to the internet to export your journal or delete your account.</string>
@@ -204,7 +198,6 @@
     <string name="settings_delete_account_export_first">Export data first</string>
     <string name="settings_delete_account_confirm">Delete permanently</string>
     <string name="settings_delete_account_error_title">Could not delete account</string>
-    <string name="settings_delete_account_error_offline">You are offline. Reconnect to the internet and try again.</string>
     <string name="settings_delete_account_error_wrong_account">Please choose the same Google account you are currently signed into.</string>
     <string name="settings_delete_account_error_generic">Something went wrong while deleting your account. Please try again, or visit seshat-neoturbine.web.app/delete-account.</string>
     <string name="settings_section_privacy">Privacy &amp; Diagnostics</string>

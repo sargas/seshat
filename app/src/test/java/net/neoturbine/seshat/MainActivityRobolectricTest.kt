@@ -426,7 +426,7 @@ class MainActivityRobolectricTest {
 
         composeTestRule.onNodeWithTag("settings_delete_account_error_dialog").assertIsDisplayed()
         composeTestRule
-            .onNodeWithText(app.getString(R.string.settings_delete_account_error_offline))
+            .onNodeWithText(app.getString(R.string.settings_account_error_offline))
             .assertIsDisplayed()
         composeTestRule.onNodeWithTag("settings_delete_account_error_dismiss_button").performClick()
         composeTestRule.waitForIdle()

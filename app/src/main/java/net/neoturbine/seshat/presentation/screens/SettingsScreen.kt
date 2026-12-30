@@ -220,7 +220,7 @@ private fun SettingsDialogs(
         SettingsAlertDialog(
             titleRes = R.string.settings_sign_out_dialog_title,
             bodyRes = R.string.settings_sign_out_dialog_body,
-            confirmLabelRes = R.string.settings_sign_out_confirm,
+            confirmLabelRes = R.string.settings_sign_out_action,
             dialogTestTag = "settings_sign_out_dialog",
             confirmButtonTestTag = "settings_sign_out_confirm_button",
             onConfirm = onConfirmSignOut,
@@ -241,7 +241,7 @@ private fun SettingsDialogs(
     deletionError?.let { error ->
         val messageRes =
             when (error) {
-                AccountDeletionError.OFFLINE -> R.string.settings_delete_account_error_offline
+                AccountDeletionError.OFFLINE -> R.string.settings_account_error_offline
                 AccountDeletionError.WRONG_ACCOUNT -> R.string.settings_delete_account_error_wrong_account
                 AccountDeletionError.GENERIC -> R.string.settings_delete_account_error_generic
             }
@@ -258,7 +258,7 @@ private fun SettingsDialogs(
     uiState.exportError?.let { error ->
         val messageRes =
             when (error) {
-                JournalExportError.OFFLINE -> R.string.settings_export_error_offline
+                JournalExportError.OFFLINE -> R.string.settings_account_error_offline
                 JournalExportError.WRITE_FAILED -> R.string.settings_export_error_write
                 JournalExportError.GENERIC -> R.string.settings_export_error_generic
             }

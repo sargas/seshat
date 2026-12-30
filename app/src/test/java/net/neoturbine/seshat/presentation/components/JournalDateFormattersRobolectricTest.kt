@@ -1,8 +1,17 @@
 package net.neoturbine.seshat.presentation.components
 
+import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalProvidableLocaleList
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.text.intl.LocaleList
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -13,6 +22,9 @@ import java.util.Locale
 
 @RunWith(RobolectricTestRunner::class)
 class JournalDateFormattersRobolectricTest {
+    @get:Rule
+    val composeTestRule = createAndroidComposeRule<ComponentActivity>()
+
     private val sampleDate = LocalDate.of(2026, Month.DECEMBER, 3)
     private val sampleMonth = YearMonth.of(2026, Month.NOVEMBER)
 
@@ -68,5 +80,67 @@ class JournalDateFormattersRobolectricTest {
         } finally {
             Locale.setDefault(originalDefault)
         }
+    }
+
+    @Test
+    fun `rememberFormatted composables format all patterns and update when LocalLocale changes`() {
+        var activeLocales by mutableStateOf(LocaleList("en-US"))
+        var values by mutableStateOf<List<String>>(emptyList())
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalProvidableLocaleList provides activeLocales) {
+                values =
+                    listOf(
+                        rememberFormattedShortMonthDay(sampleDate),
+                        rememberFormattedMediumDate(sampleDate),
+                        rememberFormattedMonthHeader(sampleMonth),
+                        rememberFormattedMonthName(sampleMonth),
+                        rememberFormattedDayHeader(sampleDate),
+                        rememberFormattedFullDayDate(sampleDate),
+                    )
+            }
+        }
+        composeTestRule.waitForIdle()
+        assertEquals(
+            listOf("Dec 3", "Dec 3, 2026", "November 2026", "November", "Thu, Dec 3", "Thu, Dec 3, 2026"),
+            values,
+        )
+
+        composeTestRule.runOnUiThread {
+            activeLocales = LocaleList("en-GB")
+        }
+        composeTestRule.waitForIdle()
+        assertEquals(
+            listOf("3 Dec", "3 Dec 2026", "November 2026", "November", "Thu 3 Dec", "Thu, 3 Dec 2026"),
+            values,
+        )
+    }
+
+    @Test
+    fun `recreates cached formatters cleanly after exceeding LRU cache capacity`() {
+        val locales =
+            listOf(
+                Locale.US,
+                Locale.UK,
+                Locale.GERMANY,
+                Locale.FRANCE,
+                Locale.ITALY,
+                Locale.JAPAN,
+                Locale.KOREA,
+                Locale.CANADA,
+                Locale.CANADA_FRENCH,
+                Locale.forLanguageTag("es-ES"),
+            )
+        locales.forEach { locale ->
+            assertTrue(formatShortMonthDay(sampleDate, locale).isNotBlank())
+            assertTrue(formatMediumDate(sampleDate, locale).isNotBlank())
+            assertTrue(formatMonthHeader(sampleMonth, locale).isNotBlank())
+            assertTrue(formatMonthName(sampleMonth, locale).isNotBlank())
+            assertTrue(formatDayHeader(sampleDate, locale).isNotBlank())
+            assertTrue(formatFullDayDate(sampleDate, locale).isNotBlank())
+        }
+        // Re-query evicted first locale to verify clean EnumMap recreation
+        assertEquals("Dec 3", formatShortMonthDay(sampleDate, Locale.US))
+        assertEquals("Thu, Dec 3, 2026", formatFullDayDate(sampleDate, Locale.US))
     }
 }

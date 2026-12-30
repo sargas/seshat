@@ -195,7 +195,7 @@ private fun SyncStatusPill(isOffline: Boolean) {
             Text(
                 text =
                     stringResource(
-                        if (isOffline) R.string.settings_sync_status_offline else R.string.settings_sync_status_active,
+                        if (isOffline) R.string.sync_offline_pill else R.string.settings_sync_status_active,
                     ),
                 style = MaterialTheme.typography.labelMedium,
                 color = colorScheme.onSurfaceVariant,

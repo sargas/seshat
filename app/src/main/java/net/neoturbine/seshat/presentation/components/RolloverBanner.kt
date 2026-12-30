@@ -1,10 +1,8 @@
 package net.neoturbine.seshat.presentation.components
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
 import net.neoturbine.seshat.R
@@ -21,8 +19,7 @@ fun RolloverBanner(
     modifier: Modifier = Modifier,
     hasDraftInProgress: Boolean = false,
 ) {
-    val locale = LocalLocale.current.platformLocale
-    val monthName = remember(targetMonth, locale) { formatMonthName(targetMonth, locale) }
+    val monthName = rememberFormattedMonthName(targetMonth)
     val actionLabel =
         if (hasDraftInProgress) {
             stringResource(R.string.rollover_banner_action_continue)
