@@ -20,9 +20,15 @@ class FakeUserDraftsRepository(
         private set
     var quickCaptureClearCalls: Int = 0
         private set
+    var rolloverSaveCalls: Int = 0
+        private set
+    var rolloverClearCalls: Int = 0
+        private set
 
     var failNextQuickCaptureRead: Boolean = false
     var failNextQuickCaptureWrite: Boolean = false
+    var failNextRolloverRead: Boolean = false
+    var failNextRolloverWrite: Boolean = false
 
     val currentQuickCaptureDraft: String
         get() = quickCaptureDraftFlow.value
@@ -58,13 +64,29 @@ class FakeUserDraftsRepository(
 
     override fun observeRolloverDraft(): Flow<RolloverDraft> = rolloverDraftFlow
 
-    override suspend fun getRolloverDraft(): RolloverDraft = rolloverDraftFlow.value
+    override suspend fun getRolloverDraft(): RolloverDraft {
+        if (failNextRolloverRead) {
+            failNextRolloverRead = false
+            throw IOException("Simulated rollover draft read failure")
+        }
+        return rolloverDraftFlow.value
+    }
 
     override suspend fun saveRolloverDraft(draft: RolloverDraft) {
+        if (failNextRolloverWrite) {
+            failNextRolloverWrite = false
+            throw IOException("Simulated rollover draft write failure")
+        }
+        rolloverSaveCalls++
         rolloverDraftFlow.value = draft
     }
 
     override suspend fun clearRolloverDraft() {
+        if (failNextRolloverWrite) {
+            failNextRolloverWrite = false
+            throw IOException("Simulated rollover draft clear failure")
+        }
+        rolloverClearCalls++
         rolloverDraftFlow.value = RolloverDraft.EMPTY
     }
 

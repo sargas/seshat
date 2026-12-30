@@ -38,26 +38,32 @@ internal class DebouncedDraftWriter(
     private val scope: CoroutineScope,
     private val onPersistLocked: suspend () -> Unit,
     private val debounceMillis: Long = DEFAULT_DEBOUNCE_MILLIS,
+    initialLocked: Boolean = false,
 ) {
     private val writeMutex = Mutex()
     private var pendingSaveJob: Job? = null
 
+    @Volatile
+    private var writesLocked: Boolean = initialLocked
+
     fun scheduleSave() {
+        if (writesLocked) return
         cancelPending()
         pendingSaveJob =
             scope.launch {
                 delay(debounceMillis)
-                withWriteLock { onPersistLocked() }
+                persistIfUnlocked()
             }
     }
 
     fun launchSaveNow() {
+        if (writesLocked) return
         cancelPending()
-        scope.launch { withWriteLock { onPersistLocked() } }
+        scope.launch { persistIfUnlocked() }
     }
 
     fun flush() {
-        if (pendingSaveJob?.isActive != true) return
+        if (writesLocked || pendingSaveJob?.isActive != true) return
         launchSaveNow()
     }
 
@@ -68,12 +74,35 @@ internal class DebouncedDraftWriter(
 
     suspend fun persistNow() {
         cancelPending()
-        withWriteLock { onPersistLocked() }
+        persistIfUnlocked()
     }
 
-    suspend fun withWriteLock(block: suspend () -> Unit) {
+    suspend fun runSerialized(block: suspend () -> Unit) {
         withContext(NonCancellable) {
             writeMutex.withLock { block() }
+        }
+    }
+
+    suspend fun lockAndRun(block: suspend () -> Unit) {
+        cancelPending()
+        runSerialized {
+            writesLocked = true
+            block()
+        }
+    }
+
+    suspend fun unlockAndRun(block: suspend () -> Unit = {}) {
+        runSerialized {
+            writesLocked = false
+            block()
+        }
+    }
+
+    private suspend fun persistIfUnlocked() {
+        runSerialized {
+            if (!writesLocked) {
+                onPersistLocked()
+            }
         }
     }
 

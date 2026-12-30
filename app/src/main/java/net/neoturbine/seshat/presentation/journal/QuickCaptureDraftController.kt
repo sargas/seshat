@@ -71,7 +71,7 @@ internal class QuickCaptureDraftController(
                         .takeUnless { it.isBlank() }
                         .orEmpty()
                 } ?: return@launch
-            writer.withWriteLock {
+            writer.runSerialized {
                 if (lastPersistedDraft == null) {
                     lastPersistedDraft = restored
                 }

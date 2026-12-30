@@ -36,8 +36,6 @@ import net.neoturbine.seshat.domain.port.TaskRepository
 import net.neoturbine.seshat.domain.port.UserDraftsRepository
 import net.neoturbine.seshat.domain.usecase.BuildRolloverQueueUseCase
 import net.neoturbine.seshat.domain.usecase.ExecuteMonthlyReflectionUseCase
-import net.neoturbine.seshat.presentation.DebouncedDraftWriter
-import net.neoturbine.seshat.presentation.runDraftIo
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -48,7 +46,7 @@ class MonthlyReflectionViewModel(
     private val executeMonthlyReflectionUseCase: ExecuteMonthlyReflectionUseCase,
     private val clockProvider: ClockProvider,
     private val connectivityRepository: ConnectivityRepository,
-    private val userDraftsRepository: UserDraftsRepository,
+    userDraftsRepository: UserDraftsRepository,
 ) : ViewModel() {
     private val _uiState =
         MutableStateFlow(
@@ -70,8 +68,12 @@ class MonthlyReflectionViewModel(
     private val _effects = Channel<MonthlyReflectionEffect>(Channel.BUFFERED)
     val effects: Flow<MonthlyReflectionEffect> = _effects.receiveAsFlow()
 
-    private val draftWriter =
-        DebouncedDraftWriter(scope = viewModelScope, onPersistLocked = ::persistLatestDraftLocked)
+    private val draftController =
+        RolloverDraftController(
+            scope = viewModelScope,
+            userDraftsRepository = userDraftsRepository,
+            readCurrentItems = { _uiState.value.items },
+        )
 
     private val metaRetryTrigger = MutableStateFlow(0L)
     private val sharedMetaFlow: SharedFlow<Pair<Long, Result<JournalMeta>>> =
@@ -92,9 +94,6 @@ class MonthlyReflectionViewModel(
 
     @Volatile
     private var hasLoadedQueue: Boolean = false
-
-    @Volatile
-    private var draftClearedAfterCompletion: Boolean = false
 
     @Volatile
     private var hasEmittedExternalCompletion: Boolean = false
@@ -247,7 +246,7 @@ class MonthlyReflectionViewModel(
                 triggerExternalCompletion(activeYearMonth = activeMonth, completedMode = previousState.mode)
                 return
             }
-            if (!isOffline) clearDraftAfterCompletion()
+            if (!isOffline) draftController.clearAfterCompletion()
             hasLoadedQueue = true
             _uiState.value =
                 MonthlyReflectionUiState(
@@ -262,13 +261,11 @@ class MonthlyReflectionViewModel(
             return
         }
 
-        val inMemoryDraft = if (!showLoading && hasLoadedQueue) buildDraftFromItems(_uiState.value.items) else null
-        val savedDraft =
-            inMemoryDraft ?: runDraftIo(fallback = RolloverDraft.EMPTY) { userDraftsRepository.getRolloverDraft() }
+        val inMemoryItems = if (!showLoading && hasLoadedQueue) _uiState.value.items else null
+        val savedDraft = draftController.loadDraftForMerge(inMemoryItems = inMemoryItems)
         val mergedItems = mergeQueueWithDraft(queue = queue, draft = savedDraft, today = today)
-        val prunedDraft = buildDraftFromItems(mergedItems)
+        val prunedDraft = RolloverDraftController.buildDraftFromItems(mergedItems)
 
-        draftClearedAfterCompletion = false
         hasEmittedExternalCompletion = false
         hasLoadedQueue = true
         _uiState.value =
@@ -285,16 +282,14 @@ class MonthlyReflectionViewModel(
         if (mode == RolloverMode.LATE_SYNCED_RECOVERY && mergedItems.isNotEmpty()) {
             observeRecoveryExternalCompletion(targetMonth = targetMonth)
         }
-        if (prunedDraft != savedDraft) {
-            draftWriter.persistNow()
-        }
+        draftController.unlockAfterLoad(persistIfChanged = prunedDraft != savedDraft)
     }
 
     fun onIntent(intent: MonthlyReflectionIntent) {
         when (intent) {
             is MonthlyReflectionIntent.SelectChoice -> {
                 updateItemAndState(intent.taskId) { it.copy(selectedChoice = intent.choice) }
-                if (canWriteDraft()) draftWriter.launchSaveNow()
+                draftController.saveNow()
             }
 
             is MonthlyReflectionIntent.UpdateEditedTitle -> {
@@ -302,14 +297,14 @@ class MonthlyReflectionViewModel(
                 updateItemAndState(intent.taskId) {
                     it.copy(selectedChoice = RolloverDraftChoice.EDIT_AND_CARRY, editedTitle = clamped)
                 }
-                if (canWriteDraft()) draftWriter.scheduleSave()
+                draftController.scheduleSave()
             }
 
             is MonthlyReflectionIntent.UpdateEditedTargetDate -> {
                 updateItemAndState(intent.taskId) {
                     it.copy(selectedChoice = RolloverDraftChoice.EDIT_AND_CARRY, editedTargetDate = intent.targetDate)
                 }
-                if (canWriteDraft()) draftWriter.launchSaveNow()
+                draftController.saveNow()
             }
 
             MonthlyReflectionIntent.CommitRollover -> {
@@ -329,7 +324,7 @@ class MonthlyReflectionViewModel(
             }
 
             MonthlyReflectionIntent.FlushDraft -> {
-                if (canWriteDraft()) draftWriter.flush()
+                draftController.flush()
             }
 
             MonthlyReflectionIntent.RefreshClock -> {
@@ -337,8 +332,6 @@ class MonthlyReflectionViewModel(
             }
         }
     }
-
-    private fun canWriteDraft(): Boolean = hasLoadedQueue && !draftClearedAfterCompletion
 
     private fun refreshClockIfNeeded() {
         val current = _uiState.value
@@ -374,7 +367,7 @@ class MonthlyReflectionViewModel(
                 }
             }
 
-        draftWriter.cancelPending()
+        draftController.cancelPending()
         _uiState.update { it.copy(isCommitting = true, error = null, hasNewSyncedTasks = false) }
 
         viewModelScope.launch {
@@ -406,7 +399,7 @@ class MonthlyReflectionViewModel(
                 recoveryTasksObserverJob?.cancel()
                 recoveryTasksObserverJob = null
                 hasEmittedExternalCompletion = true
-                clearDraftAfterCompletion()
+                draftController.clearAfterCompletion()
                 _uiState.update {
                     it.copy(
                         closingYearMonth = result.targetMonth,
@@ -424,7 +417,7 @@ class MonthlyReflectionViewModel(
                 val refreshedItems =
                     mergeQueueWithDraft(
                         queue = result.refreshedQueue,
-                        draft = buildDraftFromItems(previousItems),
+                        draft = RolloverDraftController.buildDraftFromItems(previousItems),
                         today = today,
                     )
                 _uiState.update {
@@ -437,7 +430,7 @@ class MonthlyReflectionViewModel(
                         hasNewSyncedTasks = true,
                     )
                 }
-                draftWriter.persistNow()
+                draftController.persistNow()
             }
 
             is RolloverExecutionResult.AlreadyUpToDate -> {
@@ -472,28 +465,8 @@ class MonthlyReflectionViewModel(
             )
         }
         viewModelScope.launch {
-            clearDraftAfterCompletion()
+            draftController.clearAfterCompletion()
             _effects.send(MonthlyReflectionEffect.AlreadyCompletedExternally(mode = completedMode))
-        }
-    }
-
-    private suspend fun persistLatestDraftLocked() {
-        if (draftClearedAfterCompletion) return
-        val draft = buildDraftFromItems(_uiState.value.items)
-        runDraftIo {
-            if (draft.isEmpty) {
-                userDraftsRepository.clearRolloverDraft()
-            } else {
-                userDraftsRepository.saveRolloverDraft(draft)
-            }
-        }
-    }
-
-    private suspend fun clearDraftAfterCompletion() {
-        draftWriter.cancelPending()
-        draftWriter.withWriteLock {
-            draftClearedAfterCompletion = true
-            runDraftIo { userDraftsRepository.clearRolloverDraft() }
         }
     }
 
@@ -529,12 +502,4 @@ class MonthlyReflectionViewModel(
                 }
             }
         }
-
-    private fun buildDraftFromItems(items: List<RolloverTriageItem>): RolloverDraft {
-        val entries =
-            buildMap {
-                items.forEach { item -> item.toDomainDecision()?.let { put(item.task.id, it) } }
-            }
-        return if (entries.isEmpty()) RolloverDraft.EMPTY else RolloverDraft(entries = entries)
-    }
 }
