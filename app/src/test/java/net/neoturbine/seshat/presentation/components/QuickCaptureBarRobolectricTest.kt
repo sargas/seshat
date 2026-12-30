@@ -4,6 +4,9 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -68,6 +71,14 @@ class QuickCaptureBarRobolectricTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("quick_capture_input").performTextInput("Buy espresso filters")
         composeTestRule.waitForIdle()
+        composeTestRule
+            .onNodeWithTag("quick_capture_input")
+            .assert(
+                SemanticsMatcher.expectValue(
+                    SemanticsProperties.ContentDescription,
+                    listOf("Capture into Today…"),
+                ),
+            )
         composeTestRule.onNodeWithText("Capture into Today…", useUnmergedTree = true).assertDoesNotExist()
         composeTestRule.onNodeWithTag("quick_capture_submit_button").assertIsEnabled().performClick()
         composeTestRule.waitForIdle()

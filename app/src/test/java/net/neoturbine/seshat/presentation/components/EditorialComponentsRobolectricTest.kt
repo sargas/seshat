@@ -12,6 +12,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -139,6 +140,23 @@ class EditorialComponentsRobolectricTest {
             .performClick()
         composeTestRule.waitForIdle()
         assertEquals(ThemePreference.LIGHT, selected)
+        composeTestRule.onRoot().tryPerformAccessibilityChecks()
+    }
+
+    @Test
+    fun `empty journal state supports vertical scrolling`() {
+        composeTestRule.enableAccessibilityChecks()
+        composeTestRule.setContent {
+            SeshatTheme {
+                EmptyJournalState(
+                    title = "Quiet month",
+                    body = "Start logging whenever you are ready.",
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNode(hasScrollAction()).assertExists()
         composeTestRule.onRoot().tryPerformAccessibilityChecks()
     }
 }

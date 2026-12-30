@@ -6,6 +6,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
@@ -88,6 +90,9 @@ class RolloverTriageCardRobolectricTest {
         composeTestRule.onNodeWithText("Carried over 2 months").assertIsDisplayed()
         composeTestRule.onNodeWithText("by Dec 15").assertIsDisplayed()
         composeTestRule.onNodeWithTag("rollover_edit_input_roll-1").assertDoesNotExist()
+        composeTestRule
+            .onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.SelectableGroup))
+            .assertExists()
 
         // Selecting Carry Over updates selection without expanding inline editor
         composeTestRule.onNodeWithTag("rollover_choice_carry_roll-1").performClick()

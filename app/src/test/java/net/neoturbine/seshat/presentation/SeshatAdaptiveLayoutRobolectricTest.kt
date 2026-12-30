@@ -13,13 +13,16 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.tryPerformAccessibilityChecks
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -131,10 +134,13 @@ class SeshatAdaptiveLayoutRobolectricTest {
     @Config(qualifiers = "w1280dp-h800dp-xhdpi")
     fun `expanded archive shows placeholder then two-pane list and detail simultaneously`() {
         val harness = createHarnessWithArchivedAndPendingTasks()
+        composeTestRule.enableAccessibilityChecks()
         composeTestRule.setContent {
             harness.AppContent(defaultDarkTheme = false)
         }
         composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("feed_screen").assertIsDisplayed()
+        composeTestRule.onRoot().tryPerformAccessibilityChecks()
 
         composeTestRule.onNodeWithTag("header_overflow_menu_button").performClick()
         composeTestRule.waitForIdle()
@@ -153,6 +159,7 @@ class SeshatAdaptiveLayoutRobolectricTest {
         composeTestRule
             .onNodeWithTag("archive_month_card_2026-10")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, true))
+        composeTestRule.onRoot().tryPerformAccessibilityChecks()
     }
 
     @Test
