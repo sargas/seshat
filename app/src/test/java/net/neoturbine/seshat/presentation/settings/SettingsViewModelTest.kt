@@ -218,9 +218,11 @@ class SettingsViewModelTest {
 
             var writtenContent: String? = null
             viewModel.onIntent(
-                SettingsIntent.SavePendingExport { content ->
-                    writtenContent = content
-                },
+                SettingsIntent.CompleteExportSave(
+                    ExportSaveResult.Write { content ->
+                        writtenContent = content
+                    },
+                ),
             )
             advanceUntilIdle()
 
@@ -252,7 +254,7 @@ class SettingsViewModelTest {
             advanceUntilIdle()
             assertTrue(viewModel.uiState.value.isExporting)
 
-            viewModel.onIntent(SettingsIntent.CancelPendingExport)
+            viewModel.onIntent(SettingsIntent.CompleteExportSave(ExportSaveResult.Cancelled))
             advanceUntilIdle()
 
             assertFalse(viewModel.uiState.value.isExporting)
@@ -298,20 +300,38 @@ class SettingsViewModelTest {
             viewModel.onIntent(SettingsIntent.RequestExportJournal)
             advanceUntilIdle()
             viewModel.onIntent(
-                SettingsIntent.SavePendingExport {
-                    throw IOException("Disk full")
-                },
+                SettingsIntent.CompleteExportSave(
+                    ExportSaveResult.Write {
+                        throw IOException("Disk full")
+                    },
+                ),
             )
             advanceUntilIdle()
             assertFalse(viewModel.uiState.value.isExporting)
             assertEquals(JournalExportError.WRITE_FAILED, viewModel.uiState.value.exportError)
             assertEquals(1, reportedErrors.size)
 
+            // Write SecurityException -> WRITE_FAILED + non-fatal diagnostic
+            viewModel.onIntent(SettingsIntent.DismissExportError)
+            viewModel.onIntent(SettingsIntent.RequestExportJournal)
+            advanceUntilIdle()
+            viewModel.onIntent(
+                SettingsIntent.CompleteExportSave(
+                    ExportSaveResult.Write {
+                        throw SecurityException("Permission revoked")
+                    },
+                ),
+            )
+            advanceUntilIdle()
+            assertFalse(viewModel.uiState.value.isExporting)
+            assertEquals(JournalExportError.WRITE_FAILED, viewModel.uiState.value.exportError)
+            assertEquals(2, reportedErrors.size)
+
             // Launcher unavailable -> WRITE_FAILED
             viewModel.onIntent(SettingsIntent.DismissExportError)
             viewModel.onIntent(SettingsIntent.RequestExportJournal)
             advanceUntilIdle()
-            viewModel.onIntent(SettingsIntent.ReportExportWriteFailed)
+            viewModel.onIntent(SettingsIntent.CompleteExportSave(ExportSaveResult.Failed))
             advanceUntilIdle()
             assertFalse(viewModel.uiState.value.isExporting)
             assertEquals(JournalExportError.WRITE_FAILED, viewModel.uiState.value.exportError)
@@ -343,7 +363,7 @@ class SettingsViewModelTest {
 
             gate.complete(JournalExportData(journalMeta = null, tasks = emptyList()))
             advanceUntilIdle()
-            viewModel.onIntent(SettingsIntent.CancelPendingExport)
+            viewModel.onIntent(SettingsIntent.CompleteExportSave(ExportSaveResult.Cancelled))
             advanceUntilIdle()
             assertFalse(viewModel.uiState.value.isExporting)
         }

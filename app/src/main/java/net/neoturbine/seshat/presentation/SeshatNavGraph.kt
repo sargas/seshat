@@ -1,41 +1,24 @@
 package net.neoturbine.seshat.presentation
 
-import android.content.ActivityNotFoundException
-import android.content.Context
 import android.content.res.Resources
-import android.net.Uri
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.LocalResources
-import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavBackStackEntry
-import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.withContext
 import net.neoturbine.seshat.R
-import net.neoturbine.seshat.domain.model.ReflectionStatus
 import net.neoturbine.seshat.domain.model.RolloverMode
 import net.neoturbine.seshat.domain.port.OpenSourceLicensesRepository
 import net.neoturbine.seshat.presentation.adaptive.SeshatWindowLayout
@@ -43,11 +26,8 @@ import net.neoturbine.seshat.presentation.archive.ArchiveIntent
 import net.neoturbine.seshat.presentation.archive.ArchiveMonthUiState
 import net.neoturbine.seshat.presentation.archive.ArchiveViewModel
 import net.neoturbine.seshat.presentation.components.formatMonthHeader
-import net.neoturbine.seshat.presentation.journal.JournalIntent
-import net.neoturbine.seshat.presentation.journal.JournalUiState
 import net.neoturbine.seshat.presentation.navigation.SeshatNavTransitions
 import net.neoturbine.seshat.presentation.navigation.SeshatRoute
-import net.neoturbine.seshat.presentation.navigation.popBackStackIfResumed
 import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionEffect
 import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionViewModel
 import net.neoturbine.seshat.presentation.screens.ArchiveListDetailScreen
@@ -58,71 +38,10 @@ import net.neoturbine.seshat.presentation.screens.MonthlyReflectionScreen
 import net.neoturbine.seshat.presentation.screens.OpenSourceLicensesScreen
 import net.neoturbine.seshat.presentation.screens.SettingsScreen
 import net.neoturbine.seshat.presentation.settings.AccountManagementActions
-import net.neoturbine.seshat.presentation.settings.SettingsEffect
+import net.neoturbine.seshat.presentation.settings.JournalExportDocumentHost
 import net.neoturbine.seshat.presentation.settings.SettingsIntent
 import net.neoturbine.seshat.presentation.settings.SettingsViewModel
-import java.io.IOException
 import java.util.Locale
-
-@Stable
-internal class SeshatNavigator(
-    private val navController: NavHostController,
-) {
-    fun openDrillDown(route: SeshatRoute) {
-        navController.navigate(route) { launchSingleTop = true }
-    }
-
-    fun navigateBack() {
-        navController.popBackStackIfResumed()
-    }
-
-    fun popDailyReflection() {
-        navController.popBackStack<SeshatRoute.DailyReflection>(inclusive = true)
-    }
-
-    fun popMonthlyReflection() {
-        navController.popBackStack<SeshatRoute.MonthlyReflection>(inclusive = true)
-    }
-
-    fun popToFeed() {
-        navController.popBackStack<SeshatRoute.Feed>(inclusive = false)
-    }
-
-    fun openReflection(status: ReflectionStatus) {
-        when (status) {
-            ReflectionStatus.MONTHLY_PENDING -> {
-                if (navController.currentDestination?.hasRoute<SeshatRoute.MonthlyReflection>() != true) {
-                    popToFeed()
-                    openDrillDown(SeshatRoute.MonthlyReflection)
-                }
-            }
-
-            ReflectionStatus.DAILY_PENDING -> {
-                if (navController.currentDestination?.hasRoute<SeshatRoute.DailyReflection>() != true) {
-                    popToFeed()
-                    openDrillDown(SeshatRoute.DailyReflection)
-                }
-            }
-
-            ReflectionStatus.CLEAR -> {
-                popToFeed()
-            }
-        }
-    }
-}
-
-@Composable
-internal fun rememberSeshatNavigator(navController: NavHostController): SeshatNavigator =
-    remember(navController) {
-        SeshatNavigator(navController)
-    }
-
-internal data class JournalNavigationContent(
-    val journalUiState: JournalUiState,
-    val captureTextFlow: StateFlow<String>,
-    val onJournalIntent: (JournalIntent) -> Unit,
-    val windowLayout: SeshatWindowLayout,
-)
 
 @Composable
 internal fun SeshatNavigationGraph(
@@ -234,20 +153,15 @@ private fun MonthlyReflectionDestination(
         viewModel(viewModelStoreOwner = entry, factory = viewModelFactory),
 ) {
     val rolloverState by rolloverViewModel.uiState.collectAsStateWithLifecycle()
-    val lifecycleOwner = LocalLifecycleOwner.current
+    val currentNavigator by rememberUpdatedState(navigator)
+    val currentSnackbarController by rememberUpdatedState(snackbarController)
     val currentResources by rememberUpdatedState(LocalResources.current)
     val currentLocale by rememberUpdatedState(LocalLocale.current.platformLocale)
-    LaunchedEffect(rolloverViewModel, lifecycleOwner, navigator, snackbarController) {
-        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            withContext(Dispatchers.Main.immediate) {
-                rolloverViewModel.effects.collect { effect ->
-                    val message = effect.toSnackbarMessage(currentResources, currentLocale)
-                    // Pop before showing the snackbar so DismissSnackbarOnNavigationEffect clears only prior snackbars.
-                    navigator.popMonthlyReflection()
-                    snackbarController.showMessage(message)
-                }
-            }
-        }
+    CollectEffects(rolloverViewModel.effects) { effect ->
+        val message = effect.toSnackbarMessage(currentResources, currentLocale)
+        // Pop before showing the snackbar so DismissSnackbarOnNavigationEffect clears only prior snackbars.
+        currentNavigator.popMonthlyReflection()
+        currentSnackbarController.showMessage(message)
     }
     MonthlyReflectionScreen(
         uiState = rolloverState,
@@ -295,47 +209,20 @@ private fun SettingsDestination(
     settingsViewModel: SettingsViewModel = viewModel(viewModelStoreOwner = entry, factory = viewModelFactory),
 ) {
     val settingsState by settingsViewModel.uiState.collectAsStateWithLifecycle()
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val appContext = LocalContext.current.applicationContext
     val currentResources by rememberUpdatedState(LocalResources.current)
-    val createExportDocumentLauncher =
-        rememberLauncherForActivityResult(
-            contract = ActivityResultContracts.CreateDocument(EXPORT_JSON_MIME_TYPE),
-        ) { uri ->
-            if (uri == null) {
-                settingsViewModel.onIntent(SettingsIntent.CancelPendingExport)
-            } else {
-                settingsViewModel.onIntent(
-                    SettingsIntent.SavePendingExport { content ->
-                        writeExportJsonToUri(appContext, uri, content)
-                    },
-                )
-            }
-        }
+    val currentSnackbarController by rememberUpdatedState(snackbarController)
 
-    LaunchedEffect(settingsViewModel, lifecycleOwner, snackbarController) {
-        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            withContext(Dispatchers.Main.immediate) {
-                settingsViewModel.effects.collect { effect ->
-                    when (effect) {
-                        is SettingsEffect.PromptExportSave -> {
-                            try {
-                                createExportDocumentLauncher.launch(effect.suggestedFileName)
-                            } catch (_: ActivityNotFoundException) {
-                                settingsViewModel.onIntent(SettingsIntent.ReportExportWriteFailed)
-                            }
-                        }
-
-                        SettingsEffect.ExportSucceeded -> {
-                            snackbarController.showMessage(
-                                currentResources.getString(R.string.snackbar_journal_exported),
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
+    JournalExportDocumentHost(
+        effects = settingsViewModel.effects,
+        onCompleteExportSave = { result ->
+            settingsViewModel.onIntent(SettingsIntent.CompleteExportSave(result))
+        },
+        onExportSuccess = {
+            currentSnackbarController.showMessage(
+                currentResources.getString(R.string.snackbar_journal_exported),
+            )
+        },
+    )
 
     SettingsScreen(
         uiState = settingsState,
@@ -345,22 +232,6 @@ private fun SettingsDestination(
         onOpenLicenses = { navigator.openDrillDown(SeshatRoute.OpenSourceLicenses) },
     )
 }
-
-private fun writeExportJsonToUri(
-    context: Context,
-    uri: Uri,
-    content: String,
-) {
-    val outputStream =
-        context.contentResolver.openOutputStream(uri, "wt")
-            ?: throw IOException("Unable to open output stream for journal export")
-    outputStream.use { stream ->
-        stream.write(content.toByteArray(Charsets.UTF_8))
-        stream.flush()
-    }
-}
-
-private const val EXPORT_JSON_MIME_TYPE = "application/json"
 
 private fun MonthlyReflectionEffect.toSnackbarMessage(
     resources: Resources,

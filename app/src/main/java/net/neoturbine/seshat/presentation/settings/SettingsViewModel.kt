@@ -90,18 +90,22 @@ class SettingsViewModel(
                 startJournalExport()
             }
 
-            is SettingsIntent.SavePendingExport -> {
-                savePendingExport(intent.writeContent)
-            }
+            is SettingsIntent.CompleteExportSave -> {
+                when (val result = intent.result) {
+                    is ExportSaveResult.Write -> {
+                        savePendingExport(result.writeContent)
+                    }
 
-            SettingsIntent.CancelPendingExport -> {
-                pendingExportJson = null
-                exportActionState.value = ExportActionState()
-            }
+                    ExportSaveResult.Cancelled -> {
+                        pendingExportJson = null
+                        exportActionState.value = ExportActionState()
+                    }
 
-            SettingsIntent.ReportExportWriteFailed -> {
-                pendingExportJson = null
-                exportActionState.value = ExportActionState(error = JournalExportError.WRITE_FAILED)
+                    ExportSaveResult.Failed -> {
+                        pendingExportJson = null
+                        exportActionState.value = ExportActionState(error = JournalExportError.WRITE_FAILED)
+                    }
+                }
             }
 
             SettingsIntent.DismissExportError -> {

@@ -21,6 +21,16 @@ data class SettingsUiState(
     val exportError: JournalExportError? = null,
 )
 
+sealed interface ExportSaveResult {
+    data class Write(
+        val writeContent: suspend (String) -> Unit,
+    ) : ExportSaveResult
+
+    data object Cancelled : ExportSaveResult
+
+    data object Failed : ExportSaveResult
+}
+
 sealed interface SettingsIntent {
     data class SelectThemePreference(
         val preference: ThemePreference,
@@ -36,13 +46,9 @@ sealed interface SettingsIntent {
 
     data object RequestExportJournal : SettingsIntent
 
-    data class SavePendingExport(
-        val writeContent: suspend (String) -> Unit,
+    data class CompleteExportSave(
+        val result: ExportSaveResult,
     ) : SettingsIntent
-
-    data object CancelPendingExport : SettingsIntent
-
-    data object ReportExportWriteFailed : SettingsIntent
 
     data object DismissExportError : SettingsIntent
 }

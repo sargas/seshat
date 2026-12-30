@@ -11,8 +11,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.navigation.NavController
-import androidx.navigation.NavHostController
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
@@ -20,6 +18,24 @@ import net.neoturbine.seshat.R
 import net.neoturbine.seshat.presentation.journal.JournalEffect
 import net.neoturbine.seshat.presentation.journal.JournalIntent
 import net.neoturbine.seshat.presentation.journal.SnackbarKind
+
+@Composable
+internal fun <T> CollectEffects(
+    effects: Flow<T>,
+    onEffect: (T) -> Unit,
+) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val currentOnEffect by rememberUpdatedState(onEffect)
+    LaunchedEffect(effects, lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            withContext(Dispatchers.Main.immediate) {
+                effects.collect { effect ->
+                    currentOnEffect(effect)
+                }
+            }
+        }
+    }
+}
 
 @Composable
 internal fun ResumePauseLifecycleEffect(
@@ -44,21 +60,6 @@ internal fun ResumePauseLifecycleEffect(
 }
 
 @Composable
-internal fun DismissSnackbarOnNavigationEffect(
-    navController: NavHostController,
-    snackbarController: SeshatSnackbarController,
-) {
-    DisposableEffect(navController, snackbarController) {
-        val listener =
-            NavController.OnDestinationChangedListener { _, _, _ ->
-                snackbarController.dismiss()
-            }
-        navController.addOnDestinationChangedListener(listener)
-        onDispose { navController.removeOnDestinationChangedListener(listener) }
-    }
-}
-
-@Composable
 internal fun JournalEffectsHost(
     journalEffects: Flow<JournalEffect>,
     snackbarController: SeshatSnackbarController,
@@ -66,25 +67,19 @@ internal fun JournalEffectsHost(
     onJournalIntent: (JournalIntent) -> Unit,
 ) {
     val currentResources by rememberUpdatedState(LocalResources.current)
+    val currentSnackbarController by rememberUpdatedState(snackbarController)
     val currentOnPopDailyReflection by rememberUpdatedState(onPopDailyReflection)
     val currentOnJournalIntent by rememberUpdatedState(onJournalIntent)
-    val lifecycleOwner = LocalLifecycleOwner.current
-    LaunchedEffect(journalEffects, lifecycleOwner, snackbarController) {
-        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            withContext(Dispatchers.Main.immediate) {
-                journalEffects.collect { effect ->
-                    if (effect is JournalEffect.DailyReflectionCompleted) {
-                        currentOnPopDailyReflection()
-                    }
-                    showJournalEffectSnackbar(
-                        effect = effect,
-                        snackbarController = snackbarController,
-                        resources = currentResources,
-                        onJournalIntent = currentOnJournalIntent,
-                    )
-                }
-            }
+    CollectEffects(journalEffects) { effect ->
+        if (effect is JournalEffect.DailyReflectionCompleted) {
+            currentOnPopDailyReflection()
         }
+        showJournalEffectSnackbar(
+            effect = effect,
+            snackbarController = currentSnackbarController,
+            resources = currentResources,
+            onJournalIntent = currentOnJournalIntent,
+        )
     }
 }
 
