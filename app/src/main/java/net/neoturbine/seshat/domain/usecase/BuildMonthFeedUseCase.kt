@@ -23,53 +23,42 @@ class BuildMonthFeedUseCase {
         activeMonth: YearMonth,
         tasks: List<Task>,
         ordering: FeedOrdering,
-    ): MonthFeed {
-        val visibleTasks =
-            tasks.filter { task ->
-                !task.activeMonth.isBefore(activeMonth) && task.status != TaskStatus.MIGRATED
-            }
-
-        val monthlySpread =
-            visibleTasks
-                .filter { it.isMonthlySpread }
-                .sortedWith(MonthlySpreadTaskComparator)
-
-        val dailyGroups =
-            visibleTasks
-                .filterNot { it.isMonthlySpread }
-                .groupBy { it.loggedDate }
-
-        val sortedDates =
-            when (ordering) {
-                FeedOrdering.NEWEST_FIRST -> dailyGroups.keys.sortedDescending()
-                FeedOrdering.OLDEST_FIRST -> dailyGroups.keys.sorted()
-            }
-
-        val taskComparator =
-            when (ordering) {
-                FeedOrdering.NEWEST_FIRST -> {
-                    compareByDescending<Task> { it.createdAt }
-                        .thenByDescending { it.sortOrder }
-                        .thenBy { it.id }
-                }
-
-                FeedOrdering.OLDEST_FIRST -> {
-                    ChronologicalDailyTaskComparator
-                }
-            }
-
-        val dailyLogs =
-            sortedDates.map { date ->
-                DailyLogSection(
-                    date = date,
-                    tasks = dailyGroups.getValue(date).sortedWith(taskComparator),
-                )
-            }
-
-        return MonthFeed(
-            activeMonth = activeMonth,
-            dailyLogs = dailyLogs,
-            monthlySpread = monthlySpread,
+    ): MonthFeed =
+        projectMonthFeed(
+            month = activeMonth,
+            tasks = tasks.filter { it.isVisibleInActiveWindow(activeMonth) },
+            ordering = ordering,
         )
-    }
+}
+
+internal fun projectMonthFeed(
+    month: YearMonth,
+    tasks: List<Task>,
+    ordering: FeedOrdering,
+): MonthFeed {
+    val (spreadTasks, dailyTasks) = tasks.partition { it.isMonthlySpread }
+    val monthlySpread = spreadTasks.sortedWith(MonthlySpreadTaskComparator)
+    val dailyGroups = dailyTasks.groupBy { it.loggedDate }
+    val sortedDates =
+        when (ordering) {
+            FeedOrdering.NEWEST_FIRST -> dailyGroups.keys.sortedDescending()
+            FeedOrdering.OLDEST_FIRST -> dailyGroups.keys.sorted()
+        }
+    val taskComparator =
+        when (ordering) {
+            FeedOrdering.NEWEST_FIRST -> ReverseChronologicalDailyTaskComparator
+            FeedOrdering.OLDEST_FIRST -> ChronologicalDailyTaskComparator
+        }
+    val dailyLogs =
+        sortedDates.map { date ->
+            DailyLogSection(
+                date = date,
+                tasks = dailyGroups.getValue(date).sortedWith(taskComparator),
+            )
+        }
+    return MonthFeed(
+        activeMonth = month,
+        dailyLogs = dailyLogs,
+        monthlySpread = monthlySpread,
+    )
 }

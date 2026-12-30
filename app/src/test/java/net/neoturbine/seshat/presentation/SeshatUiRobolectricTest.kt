@@ -1183,7 +1183,7 @@ class SeshatUiRobolectricTest {
         val november = YearMonth.of(2026, 11)
         val staleOctoberDetail =
             ArchivedMonthDetail(
-                yearMonth = october,
+                activeMonth = october,
                 monthlySpread = emptyList(),
                 dailyLogs =
                     listOf(

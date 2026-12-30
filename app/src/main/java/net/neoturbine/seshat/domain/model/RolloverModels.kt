@@ -126,9 +126,30 @@ sealed interface RolloverExecutionResult {
 }
 
 /**
- * Planned mutations computed before committing a rollover transaction.
+ * Returns whether [draft] contains any decision matching an eligible prior-month OPEN task
+ * under the current [eligibility] state.
  */
-internal data class RolloverPlan(
-    val updatedClosing: List<Task>,
-    val insertedTarget: List<Task>,
-)
+fun hasMatchingRolloverDraft(
+    draft: RolloverDraft,
+    eligibility: ReflectionEligibility,
+    activeTasks: List<Task>,
+    priorOpenTasks: List<Task>,
+): Boolean {
+    if (draft.isEmpty) return false
+    val draftIds = draft.entries.keys
+    val matchesPrior = priorOpenTasks.any { it.isOpen && it.id in draftIds }
+    val pendingTarget = eligibility.pendingRolloverTarget
+    return when {
+        pendingTarget != null -> {
+            matchesPrior || activeTasks.any { it.isPriorOpenBefore(pendingTarget) && it.id in draftIds }
+        }
+
+        eligibility.hasLateSyncedPriorOpenTasks -> {
+            matchesPrior
+        }
+
+        else -> {
+            false
+        }
+    }
+}

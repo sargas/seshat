@@ -15,6 +15,11 @@ internal val ChronologicalDailyTaskComparator: Comparator<Task> =
         .thenBy { it.sortOrder }
         .thenBy { it.id }
 
+internal val ReverseChronologicalDailyTaskComparator: Comparator<Task> =
+    compareByDescending<Task> { it.createdAt }
+        .thenByDescending { it.sortOrder }
+        .thenBy { it.id }
+
 internal val ExportTaskComparator: Comparator<Task> =
     compareBy<Task> { it.activeMonth }
         .thenBy { it.loggedDate }

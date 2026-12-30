@@ -989,7 +989,7 @@ class SeshatAccessibilityRobolectricTest {
         val oct = YearMonth.of(2026, 10)
         val detail =
             ArchivedMonthDetail(
-                yearMonth = oct,
+                activeMonth = oct,
                 monthlySpread = emptyList(),
                 dailyLogs =
                     listOf(

@@ -1,7 +1,6 @@
 package net.neoturbine.seshat.domain.usecase
 
 import net.neoturbine.seshat.domain.model.Task
-import net.neoturbine.seshat.domain.model.TaskStatus
 import java.time.YearMonth
 
 /**
@@ -19,21 +18,12 @@ class BuildRolloverQueueUseCase {
         targetMonth: YearMonth,
         tasks: List<Task>,
     ): List<Task> {
-        val openTasks =
-            tasks.filter { task ->
-                task.activeMonth.isBefore(targetMonth) && task.status == TaskStatus.OPEN
-            }
+        val (spreadTasks, dailyTasks) =
+            tasks
+                .filter { it.isPriorOpenBefore(targetMonth) }
+                .partition { it.isMonthlySpread }
 
-        val spreadTasks =
-            openTasks
-                .filter { it.isMonthlySpread }
-                .sortedWith(MonthlySpreadTaskComparator)
-
-        val dailyTasks =
-            openTasks
-                .filterNot { it.isMonthlySpread }
-                .sortedWith(ChronologicalDailyTaskComparator)
-
-        return spreadTasks + dailyTasks
+        return spreadTasks.sortedWith(MonthlySpreadTaskComparator) +
+            dailyTasks.sortedWith(ChronologicalDailyTaskComparator)
     }
 }

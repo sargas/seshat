@@ -53,6 +53,14 @@ data class Task(
     val isResolved: Boolean
         get() = status == TaskStatus.DONE || status == TaskStatus.CROSSED_OUT
 
+    fun isVisibleInActiveWindow(activeYearMonth: YearMonth): Boolean =
+        !activeMonth.isBefore(activeYearMonth) && status != TaskStatus.MIGRATED
+
+    fun isPriorOpenBefore(beforeMonth: YearMonth): Boolean = activeMonth.isBefore(beforeMonth) && isOpen
+
+    // Deliberately drop past target dates during monthly reflection so slipped dates do not shame the user.
+    fun carryoverTargetDate(today: LocalDate): LocalDate? = targetDate?.takeUnless { it.isBefore(today) }
+
     companion object {
         const val MAX_TITLE_LENGTH: Int = 500
         const val MAX_CARRYOVER_COUNT: Int = 1000

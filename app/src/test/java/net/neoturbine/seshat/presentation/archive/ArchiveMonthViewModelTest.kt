@@ -68,7 +68,7 @@ class ArchiveMonthViewModelTest {
             assertFalse(state.hasLoadError)
             val detail = state.detail
             assertNotNull(detail)
-            assertEquals(nov, detail!!.yearMonth)
+            assertEquals(nov, detail!!.activeMonth)
             assertEquals(
                 listOf("nov-1"),
                 detail.dailyLogs
@@ -116,7 +116,7 @@ class ArchiveMonthViewModelTest {
             assertEquals(
                 nov,
                 viewModel.uiState.value.detail
-                    ?.yearMonth,
+                    ?.activeMonth,
             )
         }
 

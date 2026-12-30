@@ -4,7 +4,6 @@ import net.neoturbine.seshat.domain.model.JournalMeta
 import net.neoturbine.seshat.domain.model.ReflectionEligibility
 import net.neoturbine.seshat.domain.model.ReflectionStatus
 import net.neoturbine.seshat.domain.model.Task
-import net.neoturbine.seshat.domain.model.TaskStatus
 import java.time.LocalDate
 import java.time.YearMonth
 
@@ -44,14 +43,11 @@ class EvaluateReflectionStatusUseCase {
         val currentMonth = YearMonth.from(today)
         val hasEntriesOutsideToday =
             activeTasks.any { task ->
-                !task.activeMonth.isBefore(meta.activeYearMonth) &&
-                    task.status != TaskStatus.MIGRATED &&
-                    task.loggedDate != today
+                task.isVisibleInActiveWindow(meta.activeYearMonth) && task.loggedDate != today
             }
         val hasPriorOpenTasks =
             priorOpenTasks.any { task ->
-                task.activeMonth.isBefore(meta.activeYearMonth) &&
-                    task.status == TaskStatus.OPEN
+                task.isPriorOpenBefore(meta.activeYearMonth)
             }
 
         val pendingRolloverTarget =

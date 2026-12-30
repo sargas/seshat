@@ -1,6 +1,10 @@
 package net.neoturbine.seshat.domain.model
 
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
 import java.time.LocalDate
@@ -52,18 +56,49 @@ class TaskTest {
         assertThrows(IllegalArgumentException::class.java) { task(sortOrder = 1_000_001) }
     }
 
+    @Test
+    fun `evaluates active window visibility, prior-open eligibility, and guilt-free carryover target date`() {
+        val nov = YearMonth.of(2026, 11)
+        val dec = YearMonth.of(2026, 12)
+        val today = LocalDate.of(2026, 12, 1)
+
+        val octOpen = task(activeMonth = YearMonth.of(2026, 10), status = TaskStatus.OPEN)
+        val octDone = task(activeMonth = YearMonth.of(2026, 10), status = TaskStatus.DONE)
+        val novOpen = task(activeMonth = nov, status = TaskStatus.OPEN, targetDate = LocalDate.of(2026, 11, 30))
+        val novMigrated = task(activeMonth = nov, status = TaskStatus.MIGRATED)
+        val decOpen = task(activeMonth = dec, status = TaskStatus.OPEN, targetDate = today)
+        val futureTarget = task(activeMonth = nov, status = TaskStatus.OPEN, targetDate = LocalDate.of(2026, 12, 15))
+
+        assertFalse(octOpen.isVisibleInActiveWindow(nov))
+        assertTrue(novOpen.isVisibleInActiveWindow(nov))
+        assertFalse(novMigrated.isVisibleInActiveWindow(nov))
+        assertTrue(decOpen.isVisibleInActiveWindow(nov))
+
+        assertTrue(octOpen.isPriorOpenBefore(nov))
+        assertFalse(octDone.isPriorOpenBefore(nov))
+        assertFalse(novOpen.isPriorOpenBefore(nov))
+
+        assertNull(novOpen.carryoverTargetDate(today))
+        assertEquals(today, decOpen.carryoverTargetDate(today))
+        assertEquals(LocalDate.of(2026, 12, 15), futureTarget.carryoverTargetDate(today))
+    }
+
     private fun task(
         id: String = "task_1",
         title: String = "Example task",
+        status: TaskStatus = TaskStatus.OPEN,
+        activeMonth: YearMonth = YearMonth.of(2026, 11),
+        targetDate: LocalDate? = null,
         carryoverCount: Int = 0,
         originTaskId: String? = null,
         sortOrder: Int = 0,
     ) = Task(
         id = id,
         title = title,
-        status = TaskStatus.OPEN,
+        status = status,
         loggedDate = LocalDate.of(2026, 11, 29),
-        activeMonth = YearMonth.of(2026, 11),
+        activeMonth = activeMonth,
+        targetDate = targetDate,
         carryoverCount = carryoverCount,
         originTaskId = originTaskId,
         createdAt = Instant.parse("2026-11-29T12:00:00Z"),

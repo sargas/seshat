@@ -51,7 +51,7 @@ fun ArchiveMonthScreen(
 ) {
     val locale = LocalLocale.current.platformLocale
     val monthTitle = remember(uiState.yearMonth, locale) { formatMonthHeader(uiState.yearMonth, locale) }
-    val matchingDetail = uiState.detail?.takeIf { it.yearMonth == uiState.yearMonth }
+    val matchingDetail = uiState.detail?.takeIf { it.activeMonth == uiState.yearMonth }
     Column(
         modifier =
             modifier

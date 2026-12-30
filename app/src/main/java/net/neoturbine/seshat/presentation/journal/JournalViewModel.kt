@@ -32,6 +32,7 @@ import net.neoturbine.seshat.domain.model.ReflectionStatus
 import net.neoturbine.seshat.domain.model.RolloverDraft
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
+import net.neoturbine.seshat.domain.model.hasMatchingRolloverDraft
 import net.neoturbine.seshat.domain.port.ClockProvider
 import net.neoturbine.seshat.domain.port.ConnectivityRepository
 import net.neoturbine.seshat.domain.port.ReflectionStatusObserver
@@ -197,9 +198,8 @@ class JournalViewModel(
                     val hasLateSyncedPriorOpenTasks = eligibility.hasLateSyncedPriorOpenTasks
                     val hasDraftInProgress =
                         hasMatchingRolloverDraft(
-                            draftIds = metaAndDraft.rolloverDraft.entries.keys,
-                            pendingRolloverTarget = pendingTarget,
-                            hasLateSyncedPriorOpenTasks = hasLateSyncedPriorOpenTasks,
+                            draft = metaAndDraft.rolloverDraft,
+                            eligibility = eligibility,
                             activeTasks = builtFeeds.tasks,
                             priorOpenTasks = builtFeeds.priorOpenTasks,
                         )
@@ -638,34 +638,5 @@ class JournalViewModel(
 
     internal companion object {
         const val KEY_EDITING_TASK_ID = "editing_task_id"
-    }
-}
-
-private fun hasMatchingRolloverDraft(
-    draftIds: Set<String>,
-    pendingRolloverTarget: YearMonth?,
-    hasLateSyncedPriorOpenTasks: Boolean,
-    activeTasks: List<Task>,
-    priorOpenTasks: List<Task>,
-): Boolean {
-    if (draftIds.isEmpty()) return false
-    val matchesPrior = priorOpenTasks.any { it.id in draftIds }
-    return when {
-        pendingRolloverTarget != null -> {
-            matchesPrior ||
-                activeTasks.any {
-                    it.activeMonth.isBefore(pendingRolloverTarget) &&
-                        it.status == TaskStatus.OPEN &&
-                        it.id in draftIds
-                }
-        }
-
-        hasLateSyncedPriorOpenTasks -> {
-            matchesPrior
-        }
-
-        else -> {
-            false
-        }
     }
 }

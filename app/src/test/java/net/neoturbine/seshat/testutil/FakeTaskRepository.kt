@@ -110,7 +110,7 @@ class FakeTaskRepository(
             checkFailure(Op.ACTIVE_MONTH_STREAM)
             emitAll(
                 store.map { map ->
-                    map.values.filter { !it.activeMonth.isBefore(activeMonth) && it.status != TaskStatus.MIGRATED }
+                    map.values.filter { it.isVisibleInActiveWindow(activeMonth) }
                 },
             )
         }
@@ -120,14 +120,14 @@ class FakeTaskRepository(
             checkFailure(Op.PRIOR_OPEN_TASKS_STREAM)
             emitAll(
                 store.map { map ->
-                    map.values.filter { it.activeMonth.isBefore(beforeMonth) && it.status == TaskStatus.OPEN }
+                    map.values.filter { it.isPriorOpenBefore(beforeMonth) }
                 },
             )
         }
 
     override suspend fun getOpenTasksBeforeMonth(beforeMonth: YearMonth): List<Task> {
         checkFailure(Op.LOAD_OPEN_BEFORE_MONTH)
-        return store.value.values.filter { it.activeMonth.isBefore(beforeMonth) && it.status == TaskStatus.OPEN }
+        return store.value.values.filter { it.isPriorOpenBefore(beforeMonth) }
     }
 
     override suspend fun fetchServerReflectionSnapshot(): ReflectionSnapshot {
@@ -140,10 +140,8 @@ class FakeTaskRepository(
                     activeYearMonth = currentActiveMonth,
                     lastDailyReflectionDate = lastDailyReflectionDate.value,
                 ),
-            activeTasks =
-                allTasks.filter { !it.activeMonth.isBefore(currentActiveMonth) && it.status != TaskStatus.MIGRATED },
-            priorOpenTasks =
-                allTasks.filter { it.activeMonth.isBefore(currentActiveMonth) && it.status == TaskStatus.OPEN },
+            activeTasks = allTasks.filter { it.isVisibleInActiveWindow(currentActiveMonth) },
+            priorOpenTasks = allTasks.filter { it.isPriorOpenBefore(currentActiveMonth) },
         )
     }
 

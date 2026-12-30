@@ -144,9 +144,7 @@ class FirestoreTaskRepository(
         toDomainTasks().filter { it.status != TaskStatus.MIGRATED }
 
     private fun QuerySnapshot.toPriorOpenTasks(beforeMonth: YearMonth): List<Task> =
-        toDomainTasks().filter {
-            it.status == TaskStatus.OPEN && it.activeMonth.isBefore(beforeMonth)
-        }
+        toDomainTasks().filter { it.isPriorOpenBefore(beforeMonth) }
 
     private fun <T> observeUserStream(createStream: (scope: FirestoreUserScope) -> Pair<String, Flow<T>>): Flow<T> =
         flow {

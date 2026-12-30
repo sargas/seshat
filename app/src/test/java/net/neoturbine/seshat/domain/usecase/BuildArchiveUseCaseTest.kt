@@ -71,6 +71,7 @@ class BuildArchiveUseCaseTest {
                 tasks = listOf(day20Crossed, day5Migrated, spreadMigrated, day5Done),
             )
 
+        assertEquals(nov, detail.activeMonth)
         assertEquals(listOf("spread-mig"), detail.monthlySpread.map { it.id })
         assertEquals(
             listOf(LocalDate.of(2026, 11, 5), LocalDate.of(2026, 11, 20)),

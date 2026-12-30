@@ -5,7 +5,6 @@ import net.neoturbine.seshat.domain.model.RolloverCommitResult
 import net.neoturbine.seshat.domain.model.RolloverDecision
 import net.neoturbine.seshat.domain.model.RolloverExecutionResult
 import net.neoturbine.seshat.domain.model.RolloverMode
-import net.neoturbine.seshat.domain.model.RolloverPlan
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.model.deterministicCarriedTaskId
@@ -232,8 +231,7 @@ class ExecuteMonthlyReflectionUseCase(
     ) {
         when (decision) {
             RolloverDecision.CarryOver -> {
-                // Deliberately drop past target dates during monthly reflection so slipped dates do not shame the user.
-                val carriedTargetDate = task.targetDate?.takeUnless { it.isBefore(today) }
+                val carriedTargetDate = task.carryoverTargetDate(today)
                 updatedClosing += task.copy(status = TaskStatus.MIGRATED, resolvedAt = now)
                 insertedTarget +=
                     buildCarriedTask(
@@ -295,4 +293,9 @@ class ExecuteMonthlyReflectionUseCase(
             createdAt = now,
             sortOrder = parent.sortOrder,
         )
+
+    private data class RolloverPlan(
+        val updatedClosing: List<Task>,
+        val insertedTarget: List<Task>,
+    )
 }

@@ -1,7 +1,7 @@
 package net.neoturbine.seshat.domain.usecase
 
 import net.neoturbine.seshat.domain.model.ArchivedMonthDetail
-import net.neoturbine.seshat.domain.model.DailyLogSection
+import net.neoturbine.seshat.domain.model.FeedOrdering
 import net.neoturbine.seshat.domain.model.Task
 import java.time.YearMonth
 
@@ -25,33 +25,10 @@ class BuildArchiveUseCase {
     fun buildArchivedMonthDetail(
         yearMonth: YearMonth,
         tasks: List<Task>,
-    ): ArchivedMonthDetail {
-        val monthTasks = tasks.filter { it.activeMonth == yearMonth }
-
-        val monthlySpread =
-            monthTasks
-                .filter { it.isMonthlySpread }
-                .sortedWith(MonthlySpreadTaskComparator)
-
-        val dailyGroups =
-            monthTasks
-                .filterNot { it.isMonthlySpread }
-                .groupBy { it.loggedDate }
-
-        val dailyLogs =
-            dailyGroups.keys
-                .sorted()
-                .map { date ->
-                    DailyLogSection(
-                        date = date,
-                        tasks = dailyGroups.getValue(date).sortedWith(ChronologicalDailyTaskComparator),
-                    )
-                }
-
-        return ArchivedMonthDetail(
-            yearMonth = yearMonth,
-            monthlySpread = monthlySpread,
-            dailyLogs = dailyLogs,
+    ): ArchivedMonthDetail =
+        projectMonthFeed(
+            month = yearMonth,
+            tasks = tasks.filter { it.activeMonth == yearMonth },
+            ordering = FeedOrdering.OLDEST_FIRST,
         )
-    }
 }
