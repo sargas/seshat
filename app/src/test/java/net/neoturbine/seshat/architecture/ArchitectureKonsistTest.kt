@@ -98,8 +98,9 @@ class ArchitectureKonsistTest {
     @Test
     fun `use cases reside in domain usecase package and end with UseCase`() {
         mainScope
-            .classes(includeNested = false)
+            .classes()
             .withPackage("net.neoturbine.seshat.domain.usecase..")
+            .filterNot { !it.isTopLevel && it.hasPrivateModifier }
             .assertTrue { koClass ->
                 koClass.name.endsWith("UseCase")
             }

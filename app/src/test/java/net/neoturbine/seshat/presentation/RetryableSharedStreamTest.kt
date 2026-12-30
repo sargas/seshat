@@ -2,6 +2,7 @@ package net.neoturbine.seshat.presentation
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.flow
@@ -85,17 +86,51 @@ class RetryableSharedStreamTest {
             assertEquals(2, attempt)
 
             // CancellationException from upstream is never swallowed as Result.failure
+            var cancelSubscriptions = 0
             val cancellingStream =
                 RetryableSharedStream<String>(
                     scope = backgroundScope,
                     started = SharingStarted.WhileSubscribed(),
                 ) {
+                    cancelSubscriptions += 1
                     flow { throw CancellationException("cancelled upstream") }
                 }
             val emitted = mutableListOf<Result<String>>()
             val job = backgroundScope.launch { cancellingStream.values.collect { emitted += it } }
             runCurrent()
+            assertEquals(1, cancelSubscriptions)
             assertTrue(emitted.isEmpty())
             job.cancel()
+        }
+
+    @Test
+    fun `concurrent awaitLatest with retryIfFailed triggers only one upstream retry`() =
+        runTest {
+            var subscriptions = 0
+            val recoveredFlow = MutableSharedFlow<String>(replay = 0)
+            val stream =
+                RetryableSharedStream(
+                    scope = backgroundScope,
+                    started = SharingStarted.Eagerly,
+                ) {
+                    subscriptions += 1
+                    when (subscriptions) {
+                        1 -> flow { throw IOException("initial failure") }
+                        else -> recoveredFlow
+                    }
+                }
+            runCurrent()
+            assertEquals(1, subscriptions)
+
+            val first = async { stream.awaitLatest(retryIfFailed = true) }
+            val second = async { stream.awaitLatest(retryIfFailed = true) }
+            runCurrent()
+            assertEquals(2, subscriptions)
+
+            recoveredFlow.emit("shared-recovery")
+            runCurrent()
+            assertEquals("shared-recovery", first.await())
+            assertEquals("shared-recovery", second.await())
+            assertEquals(2, subscriptions)
         }
 }

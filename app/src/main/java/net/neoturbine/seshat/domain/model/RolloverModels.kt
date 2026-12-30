@@ -135,21 +135,12 @@ fun hasMatchingRolloverDraft(
     activeTasks: List<Task>,
     priorOpenTasks: List<Task>,
 ): Boolean {
-    if (draft.isEmpty) return false
+    val pendingTarget = eligibility.pendingRolloverTarget
+    if (draft.isEmpty || (pendingTarget == null && !eligibility.hasLateSyncedPriorOpenTasks)) {
+        return false
+    }
     val draftIds = draft.entries.keys
     val matchesPrior = priorOpenTasks.any { it.isOpen && it.id in draftIds }
-    val pendingTarget = eligibility.pendingRolloverTarget
-    return when {
-        pendingTarget != null -> {
-            matchesPrior || activeTasks.any { it.isPriorOpenBefore(pendingTarget) && it.id in draftIds }
-        }
-
-        eligibility.hasLateSyncedPriorOpenTasks -> {
-            matchesPrior
-        }
-
-        else -> {
-            false
-        }
-    }
+    return matchesPrior ||
+        (pendingTarget != null && activeTasks.any { it.isPriorOpenBefore(pendingTarget) && it.id in draftIds })
 }

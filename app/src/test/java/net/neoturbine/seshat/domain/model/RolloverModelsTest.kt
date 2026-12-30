@@ -24,6 +24,13 @@ class RolloverModelsTest {
             )
         val decOpen = testTask(id = "dec-open", activeMonth = dec, loggedDate = LocalDate.of(2026, 12, 1))
         val octLate = testTask(id = "oct-late", activeMonth = oct, loggedDate = LocalDate.of(2026, 10, 29))
+        val octDone =
+            testTask(
+                id = "oct-done",
+                status = TaskStatus.DONE,
+                activeMonth = oct,
+                loggedDate = LocalDate.of(2026, 10, 28),
+            )
 
         val monthlyAdvance =
             ReflectionEligibility(
@@ -53,6 +60,14 @@ class RolloverModelsTest {
                 emptyList(),
             ),
         )
+        assertTrue(
+            hasMatchingRolloverDraft(
+                RolloverDraft(mapOf("oct-late" to RolloverDecision.CarryOver)),
+                monthlyAdvance,
+                listOf(decOpen),
+                listOf(octLate),
+            ),
+        )
         assertFalse(
             hasMatchingRolloverDraft(
                 RolloverDraft(
@@ -69,6 +84,14 @@ class RolloverModelsTest {
                 lateSynced,
                 listOf(novOpen),
                 listOf(octLate),
+            ),
+        )
+        assertFalse(
+            hasMatchingRolloverDraft(
+                RolloverDraft(mapOf("oct-done" to RolloverDecision.MarkDone)),
+                lateSynced,
+                listOf(novOpen),
+                listOf(octDone),
             ),
         )
         assertFalse(

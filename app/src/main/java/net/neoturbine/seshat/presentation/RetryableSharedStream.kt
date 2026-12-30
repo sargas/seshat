@@ -45,13 +45,12 @@ internal class RetryableSharedStream<T>(
     fun retry(): Long = attempt.updateAndGet { it + 1L }
 
     suspend fun awaitLatest(retryIfFailed: Boolean = false): T {
+        val cached = shared.replayCache.firstOrNull()
         val requiredAttempt =
-            if (retryIfFailed && shared.replayCache
-                    .firstOrNull()
-                    ?.second
-                    ?.isFailure == true
-            ) {
-                retry()
+            if (retryIfFailed && cached?.second?.isFailure == true) {
+                attempt.updateAndGet { current ->
+                    if (current == cached.first) current + 1L else current
+                }
             } else {
                 attempt.value
             }
