@@ -18,6 +18,8 @@ import androidx.core.graphics.withTranslation
 import androidx.core.view.GravityCompat
 import androidx.core.view.isVisible
 import androidx.test.ext.junit.rules.ActivityScenarioRule
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertTrue
 import org.robolectric.Shadows
 import java.io.File
@@ -81,6 +83,21 @@ data class ScreenshotEntry(
     val heightPx: Int,
 )
 
+@Serializable
+internal data class ScreenshotManifestEntry(
+    val sequence: Int,
+    val section: String,
+    val stepKey: String,
+    val title: String,
+    val description: String,
+    val simulatedDate: String,
+    val device: String,
+    val theme: String,
+    val path: String,
+    val widthPx: Int,
+    val heightPx: Int,
+)
+
 /**
  * Captures full-window device screenshots (compositing Activity + ModalBottomSheet + Dialog +
  * DropdownMenu popup windows in z-order) to the gitignored Gradle build directory and builds an
@@ -88,6 +105,7 @@ data class ScreenshotEntry(
  */
 object ScreenshotRecorder {
     private val dateFormatter = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)
+    private val manifestJson = Json { prettyPrint = true }
     private val entries = mutableListOf<ScreenshotEntry>()
 
     fun outputRootDir(): File {
@@ -317,29 +335,24 @@ object ScreenshotRecorder {
         return indexFile
     }
 
-    private fun buildManifestJson(items: List<ScreenshotEntry>): String {
-        val rows =
-            items.joinToString(",\n") { entry ->
-                """  {
-    "sequence": ${entry.sequence},
-    "section": "${escapeJson(entry.section)}",
-    "stepKey": "${escapeJson(entry.stepKey)}",
-    "title": "${escapeJson(entry.title)}",
-    "description": "${escapeJson(entry.description)}",
-    "simulatedDate": "${entry.simulatedDate}",
-    "device": "${entry.device.dirName}",
-    "theme": "${entry.theme.dirName}",
-    "path": "${escapeJson(entry.relativePath)}",
-    "widthPx": ${entry.widthPx},
-    "heightPx": ${entry.heightPx}
-  }"""
-            }
-        return buildString {
-            appendLine("[")
-            appendLine(rows)
-            appendLine("]")
-        }
-    }
+    internal fun buildManifestJson(items: List<ScreenshotEntry>): String =
+        manifestJson.encodeToString(
+            items.map { entry ->
+                ScreenshotManifestEntry(
+                    sequence = entry.sequence,
+                    section = entry.section,
+                    stepKey = entry.stepKey,
+                    title = entry.title,
+                    description = entry.description,
+                    simulatedDate = entry.simulatedDate.toString(),
+                    device = entry.device.dirName,
+                    theme = entry.theme.dirName,
+                    path = entry.relativePath,
+                    widthPx = entry.widthPx,
+                    heightPx = entry.heightPx,
+                )
+            },
+        ) + "\n"
 
     private fun primaryVariant(variants: List<ScreenshotEntry>): ScreenshotEntry =
         variants.firstOrNull {
@@ -377,12 +390,13 @@ object ScreenshotRecorder {
         val deviceTabsHtml =
             buildString {
                 appendLine(
-                    """      <button type="button" class="device-tab active" data-device="all">All Devices</button>""",
+                    """      <button type="button" class="device-tab active" data-device="all" aria-pressed="true">""" +
+                        """All Devices</button>""",
                 )
                 capturedDevices.forEach { device ->
                     appendLine(
-                        """      <button type="button" class="device-tab" data-device="${device.dirName}">""" +
-                            """${escapeHtml(device.label)}</button>""",
+                        """      <button type="button" class="device-tab" data-device="${device.dirName}" """ +
+                            """aria-pressed="false">${escapeHtml(device.label)}</button>""",
                     )
                 }
             }
@@ -416,22 +430,23 @@ object ScreenshotRecorder {
                             val caption =
                                 "${shot.title} — ${shot.device.label} · ${shot.theme.label} ($formattedDate)"
                             val wideClass = if (shot.device.isLandscape) " wide" else ""
-                            val frameClasses = "${shot.theme.dirName} ${shot.device.dirName}$wideClass"
                             val figLabel = "${shot.device.label} · ${shot.theme.label}"
                             val altText = "${shot.title} (${shot.device.dirName}, ${shot.theme.dirName})"
                             appendLine(
-                                """            <figure class="shot-frame $frameClasses" """ +
+                                """            <figure class="shot-frame$wideClass" """ +
                                     """data-theme="${shot.theme.dirName}" """ +
-                                    """data-device="${shot.device.dirName}" """ +
-                                    """data-src="${escapeHtml(shot.relativePath)}" """ +
-                                    """data-alt="${escapeHtml(altText)}" """ +
-                                    """data-caption="${escapeHtml(caption)}" """ +
-                                    """data-width="${shot.widthPx}" """ +
-                                    """data-height="${shot.heightPx}">""",
+                                    """data-device="${shot.device.dirName}">""",
                             )
                             appendLine(
                                 """              <figcaption>${escapeHtml(figLabel)} """ +
                                     """<span>${shot.widthPx}×${shot.heightPx}</span></figcaption>""",
+                            )
+                            appendLine(
+                                """              <img class="shot-img" src="${escapeHtml(shot.relativePath)}" """ +
+                                    """alt="${escapeHtml(
+                                        altText,
+                                    )}" width="${shot.widthPx}" height="${shot.heightPx}" """ +
+                                    """loading="lazy" decoding="async" data-caption="${escapeHtml(caption)}" />""",
                             )
                             appendLine("""            </figure>""")
                         }
@@ -461,10 +476,4 @@ object ScreenshotRecorder {
             .replace(">", "&gt;")
             .replace("\"", "&quot;")
             .replace("'", "&#39;")
-
-    private fun escapeJson(text: String): String =
-        text
-            .replace("\\", "\\\\")
-            .replace("\"", "\\\"")
-            .replace("\n", "\\n")
 }

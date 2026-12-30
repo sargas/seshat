@@ -3,19 +3,19 @@
 
   const FILTERS = {
     theme: {
-      bodyAttr: 'data-theme-filter',
       tabSelector: '.theme-tab',
       tabAttr: 'mode',
       storageKey: 'seshatGalleryTheme',
     },
     device: {
-      bodyAttr: 'data-device-filter',
       tabSelector: '.device-tab',
       tabAttr: 'device',
       storageKey: 'seshatGalleryDevice',
     },
   };
 
+  let activeTheme = 'all';
+  let activeDevice = 'all';
   let activeShots = [];
   let activeIndex = -1;
   let touchStartX = null;
@@ -31,44 +31,15 @@
   const lightboxCaption = document.getElementById('lightbox-caption');
 
   function frameMatchesFilters(frame) {
-    if (!frame) return false;
-    const themeMode = document.body.getAttribute('data-theme-filter') || 'all';
-    const deviceMode = document.body.getAttribute('data-device-filter') || 'all';
     return (
-      (themeMode === 'all' || frame.dataset.theme === themeMode) &&
-      (deviceMode === 'all' || frame.dataset.device === deviceMode)
+      Boolean(frame) &&
+      (activeTheme === 'all' || frame.dataset.theme === activeTheme) &&
+      (activeDevice === 'all' || frame.dataset.device === activeDevice)
     );
   }
 
-  function mountFrameImage(frame) {
-    if (!frame || frame.querySelector('.shot-img') || !frame.dataset.src) return;
-    const img = document.createElement('img');
-    img.className = 'shot-img';
-    img.src = frame.dataset.src;
-    img.alt = frame.dataset.alt || '';
-    img.dataset.caption = frame.dataset.caption || '';
-    const w = Number(frame.dataset.width);
-    const h = Number(frame.dataset.height);
-    if (w > 0) img.width = w;
-    if (h > 0) img.height = h;
-    img.loading = 'lazy';
-    img.decoding = 'async';
-    frame.appendChild(img);
-  }
-
-  function syncSectionImages(section) {
-    if (!section) return;
-    for (const frame of section.querySelectorAll('.shot-frame')) {
-      if (section.open && frameMatchesFilters(frame)) {
-        mountFrameImage(frame);
-      } else {
-        frame.querySelector('.shot-img')?.remove();
-      }
-    }
-  }
-
   function syncSectionActionButtons() {
-    const visibleSections = [...document.querySelectorAll('.journey-section:not(.empty-filter)')];
+    const visibleSections = [...document.querySelectorAll('.journey-section:not([hidden])')];
     const allOpen = visibleSections.length === 0 || visibleSections.every((s) => s.open);
     const allClosed = visibleSections.length === 0 || visibleSections.every((s) => !s.open);
     if (expandAllBtn) expandAllBtn.disabled = allOpen;
@@ -76,9 +47,8 @@
   }
 
   function setAllSectionsOpen(open) {
-    for (const section of document.querySelectorAll('.journey-section:not(.empty-filter)')) {
+    for (const section of document.querySelectorAll('.journey-section:not([hidden])')) {
       section.open = open;
-      syncSectionImages(section);
     }
     syncSectionActionButtons();
   }
@@ -90,16 +60,20 @@
       let visibleSteps = 0;
       let visibleFrames = 0;
       for (const card of section.querySelectorAll('.step-card')) {
-        const matchingFrames = [...card.querySelectorAll('.shot-frame')].filter(frameMatchesFilters);
-        const hasVisible = matchingFrames.length > 0;
-        card.classList.toggle('empty-filter', !hasVisible);
-        if (hasVisible) {
+        let matchingCount = 0;
+        for (const frame of card.querySelectorAll('.shot-frame')) {
+          const matches = frameMatchesFilters(frame);
+          frame.hidden = !matches;
+          if (matches) matchingCount += 1;
+        }
+        card.hidden = matchingCount === 0;
+        if (matchingCount > 0) {
           visibleSteps += 1;
-          visibleFrames += matchingFrames.length;
+          visibleFrames += matchingCount;
         }
       }
       const sectionEmpty = visibleSteps === 0;
-      section.classList.toggle('empty-filter', sectionEmpty);
+      section.hidden = sectionEmpty;
       if (!sectionEmpty) visibleSectionsCount += 1;
       const meta = section.querySelector('.section-meta');
       if (meta) {
@@ -107,7 +81,6 @@
         const shots = visibleFrames === 1 ? '1 PNG' : `${visibleFrames} PNGs`;
         meta.textContent = `${states} · ${shots}`;
       }
-      syncSectionImages(section);
     }
     if (emptyFilterState) {
       emptyFilterState.hidden = sections.length === 0 || visibleSectionsCount > 0;
@@ -117,9 +90,12 @@
 
   function setFilter(kind, value) {
     const cfg = FILTERS[kind];
-    document.body.setAttribute(cfg.bodyAttr, value);
+    if (kind === 'theme') activeTheme = value;
+    if (kind === 'device') activeDevice = value;
     for (const btn of document.querySelectorAll(cfg.tabSelector)) {
-      btn.classList.toggle('active', btn.dataset[cfg.tabAttr] === value);
+      const isActive = btn.dataset[cfg.tabAttr] === value;
+      btn.classList.toggle('active', isActive);
+      btn.setAttribute('aria-pressed', String(isActive));
     }
     updateFilterVisibility();
     try {
@@ -135,7 +111,6 @@
     const section = target?.matches('.journey-section') ? target : target?.closest('.journey-section');
     if (section && !section.open) {
       section.open = true;
-      syncSectionImages(section);
       syncSectionActionButtons();
     }
   }
@@ -149,24 +124,19 @@
 
   function cleanupLightbox() {
     lightboxImg.removeAttribute('src');
-    document.body.style.overflow = '';
   }
 
   function openLightboxFor(imgEl) {
     if (!lightbox) return;
     activeShots = [...document.querySelectorAll('.shot-img')].filter((img) => {
+      const frame = img.closest('.shot-frame');
       const section = img.closest('.journey-section');
-      return (!section || section.open) && frameMatchesFilters(img.closest('.shot-frame'));
+      return frame && !frame.hidden && (!section || (section.open && !section.hidden));
     });
     activeIndex = activeShots.indexOf(imgEl);
     if (activeIndex < 0) return;
     renderLightbox();
-    if (typeof lightbox.showModal === 'function') {
-      if (!lightbox.open) lightbox.showModal();
-    } else {
-      lightbox.setAttribute('open', '');
-    }
-    document.body.style.overflow = 'hidden';
+    if (!lightbox.open) lightbox.showModal();
   }
 
   function stepLightbox(delta) {
@@ -176,13 +146,7 @@
   }
 
   function closeLightbox() {
-    if (!lightbox) return;
-    if (typeof lightbox.close === 'function' && lightbox.open) {
-      lightbox.close();
-    } else {
-      lightbox.removeAttribute('open');
-      cleanupLightbox();
-    }
+    if (lightbox?.open) lightbox.close();
   }
 
   document.querySelector('.theme-tabs')?.addEventListener('click', (e) => {
@@ -203,9 +167,7 @@
   });
 
   document.addEventListener('toggle', (event) => {
-    if (!event.target?.matches('.journey-section')) return;
-    syncSectionImages(event.target);
-    syncSectionActionButtons();
+    if (event.target?.matches('.journey-section')) syncSectionActionButtons();
   }, true);
 
   sectionsRoot?.addEventListener('click', (e) => {
@@ -225,7 +187,6 @@
 
   document.addEventListener('keydown', (e) => {
     if (!lightbox?.open) return;
-    if (e.key === 'Escape' && typeof lightbox.close !== 'function') closeLightbox();
     if (e.key === 'ArrowRight') stepLightbox(1);
     if (e.key === 'ArrowLeft') stepLightbox(-1);
   });
@@ -283,7 +244,7 @@
           link.textContent = 'View CI Run';
           el.appendChild(link);
         }
-        el.classList.add('visible');
+        el.hidden = false;
       } catch {
         // Build metadata is optional when browsing locally.
       }

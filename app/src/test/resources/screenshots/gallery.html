@@ -7,21 +7,21 @@
   <link rel="stylesheet" href="gallery.css" />
   <script src="gallery.js" defer></script>
 </head>
-<body data-theme-filter="all" data-device-filter="all">
+<body>
   <header class="page-header">
     <h1>Seshat UI Screenshot Gallery</h1>
     <p>{{SUMMARY}}</p>
-    <div id="build-meta" class="build-meta"></div>
+    <div id="build-meta" class="build-meta" hidden></div>
   </header>
   <nav class="toolbar" aria-label="Gallery controls">
     <div class="filter-rows">
-      <div class="theme-tabs" role="tablist" aria-label="Theme filter">
-        <button type="button" class="theme-tab active" data-mode="all">All Themes</button>
-        <button type="button" class="theme-tab" data-mode="light">Light</button>
-        <button type="button" class="theme-tab" data-mode="dark">Dark</button>
-        <button type="button" class="theme-tab" data-mode="light-2x">Light 2×</button>
+      <div class="theme-tabs" role="group" aria-label="Theme filter">
+        <button type="button" class="theme-tab active" data-mode="all" aria-pressed="true">All Themes</button>
+        <button type="button" class="theme-tab" data-mode="light" aria-pressed="false">Light</button>
+        <button type="button" class="theme-tab" data-mode="dark" aria-pressed="false">Dark</button>
+        <button type="button" class="theme-tab" data-mode="light-2x" aria-pressed="false">Light 2×</button>
       </div>
-      <div class="device-tabs" role="tablist" aria-label="Device filter">
+      <div class="device-tabs" role="group" aria-label="Device filter">
 {{DEVICE_TABS}}      </div>
       <div class="section-actions">
         <button type="button" id="expand-all-sections" class="action-btn">Expand all</button>
