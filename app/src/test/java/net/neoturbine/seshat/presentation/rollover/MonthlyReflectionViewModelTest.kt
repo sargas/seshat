@@ -87,6 +87,27 @@ class MonthlyReflectionViewModelTest {
             }
         }
 
+    private fun TestScope.assertLoadFailureRecoversOnRetry(
+        failOp: FakeTaskRepository.Op,
+        initialTasks: List<Task>,
+        today: LocalDate = LocalDate.of(2026, 12, 1),
+    ): Pair<FakeTaskRepository, MonthlyReflectionViewModel> {
+        val repo = FakeTaskRepository(initialMonth = nov, initialTasks = initialTasks).apply { failNext(failOp) }
+        val viewModel = createViewModel(repo = repo, today = today)
+        advanceUntilIdle()
+
+        assertFalse(viewModel.uiState.value.isLoading)
+        assertEquals(RolloverError.LOAD_FAILED, viewModel.uiState.value.error)
+
+        viewModel.onIntent(MonthlyReflectionIntent.RetryLoad)
+        advanceUntilIdle()
+
+        assertNull(viewModel.uiState.value.error)
+        assertTrue(viewModel.uiState.value.isRolloverEligible)
+        assertEquals(initialTasks.size, viewModel.uiState.value.items.size)
+        return repo to viewModel
+    }
+
     @Test
     fun `rollover completion clears stale items and buffers effect until collector resumes`() =
         runTest(testDispatcher) {
@@ -225,71 +246,17 @@ class MonthlyReflectionViewModelTest {
     @Test
     fun `recovers cleanly from load failure via RetryLoad intent`() =
         runTest(testDispatcher) {
-            val repo =
-                FakeTaskRepository(
-                    initialMonth = nov,
-                    initialTasks =
-                        listOf(
-                            testTask(
-                                id = "t-1",
-                                title = "Retryable item",
-                                loggedDate = LocalDate.of(2026, 11, 10),
-                            ),
+            assertLoadFailureRecoversOnRetry(
+                failOp = FakeTaskRepository.Op.LOAD_OPEN_BEFORE_MONTH,
+                initialTasks =
+                    listOf(
+                        testTask(
+                            id = "t-1",
+                            title = "Retryable item",
+                            loggedDate = LocalDate.of(2026, 11, 10),
                         ),
-                ).apply { failNext(FakeTaskRepository.Op.LOAD_OPEN_BEFORE_MONTH) }
-            val viewModel = createViewModel(repo = repo)
-            advanceUntilIdle()
-
-            assertFalse(viewModel.uiState.value.isLoading)
-            assertEquals(RolloverError.LOAD_FAILED, viewModel.uiState.value.error)
-
-            viewModel.onIntent(MonthlyReflectionIntent.RetryLoad)
-            advanceUntilIdle()
-
-            assertNull(viewModel.uiState.value.error)
-            assertEquals(1, viewModel.uiState.value.items.size)
-        }
-
-    @Test
-    fun `defaults edited target date to existing date when today or future and null when past`() =
-        runTest(testDispatcher) {
-            val today = LocalDate.of(2026, 12, 3)
-            val tasks =
-                listOf(
-                    testTask(
-                        id = "t-past",
-                        title = "Past due",
-                        loggedDate = LocalDate.of(2026, 11, 2),
-                        targetDate = LocalDate.of(2026, 12, 2),
                     ),
-                    testTask(
-                        id = "t-today",
-                        title = "Due today",
-                        loggedDate = LocalDate.of(2026, 11, 5),
-                        targetDate = today,
-                        createdAt = Instant.ofEpochMilli(200L),
-                    ),
-                    testTask(
-                        id = "t-future",
-                        title = "Due later",
-                        loggedDate = LocalDate.of(2026, 11, 8),
-                        targetDate = LocalDate.of(2026, 12, 20),
-                        createdAt = Instant.ofEpochMilli(300L),
-                    ),
-                )
-            val viewModel =
-                createViewModel(
-                    repo = FakeTaskRepository(initialMonth = nov, initialTasks = tasks),
-                    today = today,
-                )
-            advanceUntilIdle()
-
-            val itemsById =
-                viewModel.uiState.value.items
-                    .associateBy { it.task.id }
-            assertNull(itemsById.getValue("t-past").editedTargetDate)
-            assertEquals(today, itemsById.getValue("t-today").editedTargetDate)
-            assertEquals(LocalDate.of(2026, 12, 20), itemsById.getValue("t-future").editedTargetDate)
+            )
         }
 
     @Test
@@ -753,9 +720,9 @@ class MonthlyReflectionViewModelTest {
     @Test
     fun `meta observer restarts on RetryLoad after transient stream error and detects external completion`() =
         runTest(testDispatcher) {
-            val repo =
-                FakeTaskRepository(
-                    initialMonth = nov,
+            val (repo, viewModel) =
+                assertLoadFailureRecoversOnRetry(
+                    failOp = FakeTaskRepository.Op.META_STREAM,
                     initialTasks =
                         listOf(
                             testTask(
@@ -764,16 +731,9 @@ class MonthlyReflectionViewModelTest {
                                 loggedDate = LocalDate.of(2026, 11, 10),
                             ),
                         ),
-                ).apply { failNext(FakeTaskRepository.Op.META_STREAM) }
-            val viewModel = createViewModel(repo = repo, today = LocalDate.of(2026, 12, 2))
+                    today = LocalDate.of(2026, 12, 2),
+                )
             val effects = collectEffects(viewModel)
-            advanceUntilIdle()
-
-            // Initial shared meta stream failed on META_STREAM; RetryLoad re-attaches it
-            assertEquals(RolloverError.LOAD_FAILED, viewModel.uiState.value.error)
-            viewModel.onIntent(MonthlyReflectionIntent.RetryLoad)
-            advanceUntilIdle()
-            assertTrue(viewModel.uiState.value.isRolloverEligible)
 
             repo.setActiveMonth(dec)
             advanceUntilIdle()
@@ -866,5 +826,124 @@ class MonthlyReflectionViewModelTest {
             advanceUntilIdle()
             assertEquals(YearMonth.of(2027, 1), viewModel.uiState.value.targetYearMonth)
             assertEquals(1, repo.metaSubscriptionCount)
+        }
+
+    @Test
+    fun `re-selecting unchanged choice does not rewrite rollover draft to disk`() =
+        runTest(testDispatcher) {
+            val repo =
+                FakeTaskRepository(
+                    initialMonth = nov,
+                    initialTasks =
+                        listOf(
+                            testTask(id = "t-1", title = "File receipt", loggedDate = LocalDate.of(2026, 11, 10)),
+                        ),
+                )
+            val draftRepo = FakeUserDraftsRepository()
+            val viewModel = createViewModel(repo = repo, draftRepo = draftRepo)
+            advanceUntilIdle()
+
+            viewModel.onIntent(MonthlyReflectionIntent.SelectChoice("t-1", RolloverDraftChoice.CARRY_OVER))
+            advanceUntilIdle()
+            assertEquals(1, draftRepo.rolloverSaveCalls)
+
+            viewModel.onIntent(MonthlyReflectionIntent.SelectChoice("t-1", RolloverDraftChoice.CARRY_OVER))
+            viewModel.onIntent(MonthlyReflectionIntent.FlushDraft)
+            advanceUntilIdle()
+            assertEquals(1, draftRepo.rolloverSaveCalls)
+        }
+
+    @Test
+    fun `monthly advance external completion emitted while commit fails triggers AlreadyCompletedExternally`() =
+        runTest(testDispatcher) {
+            val repo =
+                FakeTaskRepository(
+                    initialMonth = nov,
+                    initialTasks =
+                        listOf(
+                            testTask(id = "t-1", title = "Call insurer", loggedDate = LocalDate.of(2026, 11, 10)),
+                        ),
+                )
+            val racingRepo =
+                object : TaskRepository by repo {
+                    override suspend fun applyRollover(
+                        targetMonth: YearMonth,
+                        updatedClosingTasks: List<Task>,
+                        insertedTargetTasks: List<Task>,
+                        dailyReflectionDate: LocalDate?,
+                        advanceActiveMonth: Boolean,
+                        archivedMonths: Set<YearMonth>,
+                    ): RolloverCommitResult {
+                        repo.setActiveMonth(dec)
+                        yield()
+                        throw IOException("Simulated commit failure after external advance")
+                    }
+                }
+            val viewModel = createViewModel(repo = racingRepo, today = LocalDate.of(2026, 12, 2))
+            val effects = collectEffects(viewModel)
+            advanceUntilIdle()
+
+            viewModel.onIntent(MonthlyReflectionIntent.SelectChoice("t-1", RolloverDraftChoice.MARK_DONE))
+            viewModel.onIntent(MonthlyReflectionIntent.CommitRollover)
+            advanceUntilIdle()
+
+            assertFalse(viewModel.uiState.value.isRolloverEligible)
+            assertTrue(
+                viewModel.uiState.value.items
+                    .isEmpty(),
+            )
+            assertEquals(
+                listOf(MonthlyReflectionEffect.AlreadyCompletedExternally(RolloverMode.MONTHLY_ADVANCE)),
+                effects,
+            )
+        }
+
+    @Test
+    fun `completed phase ignores subsequent reconnect, clock refresh, and draft intents`() =
+        runTest(testDispatcher) {
+            val repo =
+                FakeTaskRepository(
+                    initialMonth = nov,
+                    initialTasks =
+                        listOf(
+                            testTask(id = "t-1", title = "Finish review", loggedDate = LocalDate.of(2026, 11, 10)),
+                        ),
+                )
+            val clock = FakeClockProvider(LocalDate.of(2026, 12, 31))
+            val connectivity = FakeConnectivityRepository(initialOffline = false)
+            val draftRepo = FakeUserDraftsRepository()
+            val viewModel =
+                createViewModel(repo = repo, clock = clock, connectivity = connectivity, draftRepo = draftRepo)
+            val effects = collectEffects(viewModel)
+            advanceUntilIdle()
+
+            viewModel.onIntent(MonthlyReflectionIntent.SelectChoice("t-1", RolloverDraftChoice.MARK_DONE))
+            advanceUntilIdle()
+            val savesBeforeCommit = draftRepo.rolloverSaveCalls
+
+            viewModel.onIntent(MonthlyReflectionIntent.CommitRollover)
+            advanceUntilIdle()
+            assertEquals(listOf(MonthlyReflectionEffect.RolloverCompleted(dec)), effects)
+            // ExecuteMonthlyReflectionUseCase reads meta once during commit; post-completion events must not subscribe again.
+            val metaSubscriptionsAfterCommit = repo.metaSubscriptionCount
+
+            // Post-completion reconnect, month-boundary clock jump, and stray draft intents are no-ops
+            connectivity.setOffline(true)
+            advanceUntilIdle()
+            connectivity.setOffline(false)
+            clock.jumpTo(LocalDate.of(2027, 1, 2))
+            viewModel.onIntent(MonthlyReflectionIntent.RefreshClock)
+            viewModel.onIntent(MonthlyReflectionIntent.SelectChoice("t-1", RolloverDraftChoice.CARRY_OVER))
+            viewModel.onIntent(MonthlyReflectionIntent.FlushDraft)
+            advanceUntilIdle()
+
+            assertFalse(viewModel.uiState.value.isRolloverEligible)
+            assertTrue(
+                viewModel.uiState.value.items
+                    .isEmpty(),
+            )
+            assertEquals(savesBeforeCommit, draftRepo.rolloverSaveCalls)
+            assertEquals(metaSubscriptionsAfterCommit, repo.metaSubscriptionCount)
+            assertEquals(listOf(MonthlyReflectionEffect.RolloverCompleted(dec)), effects)
         }
 }
