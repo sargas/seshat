@@ -1,7 +1,6 @@
 package net.neoturbine.seshat.presentation.screenshots
 
 import android.annotation.SuppressLint
-import android.content.res.Configuration
 import android.os.Looper
 import android.view.LayoutInflater
 import android.widget.FrameLayout
@@ -28,7 +27,11 @@ import net.neoturbine.seshat.domain.model.ThemePreference
 import net.neoturbine.seshat.presentation.journal.JournalIntent
 import net.neoturbine.seshat.testutil.FakeTaskRepository
 import net.neoturbine.seshat.testutil.SeshatUiTestHarness
-import net.neoturbine.seshat.widget.ReflectionWidgetPresentationRobolectricTest
+import net.neoturbine.seshat.testutil.WIDGET_HEIGHT_DP
+import net.neoturbine.seshat.testutil.WIDGET_WIDTH_DP
+import net.neoturbine.seshat.testutil.dpToPx
+import net.neoturbine.seshat.testutil.renderViewToBitmap
+import net.neoturbine.seshat.testutil.withWidgetConfiguration
 import net.neoturbine.seshat.widget.ReflectionWidgetRenderer
 import net.neoturbine.seshat.widget.ReflectionWidgetState
 import org.junit.AfterClass
@@ -76,9 +79,6 @@ class SeshatScreenshotFlowRobolectricTest {
                 galleryFile.exists() && galleryFile.length() > 0L,
             )
         }
-
-        private const val WIDGET_GALLERY_WIDTH_DP = 200
-        private const val WIDGET_GALLERY_HEIGHT_DP = 76
     }
 
     @Test
@@ -1169,20 +1169,14 @@ class SeshatScreenshotFlowRobolectricTest {
         nextSequence: () -> Int,
     ) {
         val baseContext = composeTestRule.activity
-        val nightFlag =
-            if (theme == ScreenshotThemeVariant.DARK) {
-                Configuration.UI_MODE_NIGHT_YES
-            } else {
-                Configuration.UI_MODE_NIGHT_NO
-            }
-        val themedConfig =
-            Configuration(baseContext.resources.configuration).apply {
-                uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or nightFlag
-            }
-        val widgetContext = baseContext.createConfigurationContext(themedConfig)
+        val widgetContext =
+            baseContext.withWidgetConfiguration(
+                nightMode = theme == ScreenshotThemeVariant.DARK,
+                fontScale = baseContext.resources.configuration.fontScale,
+            )
         val launchIntent = ReflectionWidgetRenderer.createLaunchPendingIntent(widgetContext, MainActivity::class.java)
-        val widthPx = ReflectionWidgetPresentationRobolectricTest.dpToPx(widgetContext, WIDGET_GALLERY_WIDTH_DP)
-        val heightPx = ReflectionWidgetPresentationRobolectricTest.dpToPx(widgetContext, WIDGET_GALLERY_HEIGHT_DP)
+        val widthPx = dpToPx(widgetContext, WIDGET_WIDTH_DP)
+        val heightPx = dpToPx(widgetContext, WIDGET_HEIGHT_DP)
         val sectionWidget = "8. Home-Screen Reflection Status Widget"
 
         val states =
@@ -1217,7 +1211,7 @@ class SeshatScreenshotFlowRobolectricTest {
         states.forEach { (state, title, description) ->
             val remoteViews = ReflectionWidgetRenderer.buildRemoteViews(widgetContext, state, launchIntent)
             val view = remoteViews.apply(widgetContext, FrameLayout(widgetContext))
-            val bitmap = ReflectionWidgetPresentationRobolectricTest.renderViewToBitmap(view, widthPx, heightPx)
+            val bitmap = renderViewToBitmap(view, widthPx, heightPx)
             ScreenshotRecorder.captureBitmap(
                 bitmap = bitmap,
                 theme = theme,
@@ -1235,12 +1229,7 @@ class SeshatScreenshotFlowRobolectricTest {
             LayoutInflater
                 .from(widgetContext)
                 .inflate(R.layout.widget_reflection_status_preview, FrameLayout(widgetContext), false)
-        val previewBitmap =
-            ReflectionWidgetPresentationRobolectricTest.renderViewToBitmap(
-                previewView,
-                widthPx,
-                heightPx,
-            )
+        val previewBitmap = renderViewToBitmap(previewView, widthPx, heightPx)
         ScreenshotRecorder.captureBitmap(
             bitmap = previewBitmap,
             theme = theme,

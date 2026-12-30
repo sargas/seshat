@@ -94,7 +94,7 @@ class ReflectionWidgetCoordinator(
             val initialState =
                 when {
                     account == null -> ReflectionWidgetState.SIGNED_OUT
-                    cachedStatus != null -> cachedStatus.toWidgetState()
+                    cachedStatus != null -> ReflectionWidgetState.from(cachedStatus)
                     else -> ReflectionWidgetState.UNAVAILABLE
                 }
             surface.renderForIds(appWidgetIds, initialState)
@@ -154,7 +154,7 @@ class ReflectionWidgetCoordinator(
                     status = status,
                     evaluatedDate = clockProvider.today(),
                 )
-            if (!surface.renderIfInstalled(status.toWidgetState())) return
+            if (!surface.renderIfInstalled(ReflectionWidgetState.from(status))) return
             renderGeneration++
             scheduler.cancelImmediateRefresh()
         }
@@ -194,7 +194,7 @@ class ReflectionWidgetCoordinator(
                 publishIfStillCurrent(
                     expectedUserId = account.uid,
                     expectedGeneration = generation,
-                    state = status.toWidgetState(),
+                    state = ReflectionWidgetState.from(status),
                 )
                 WidgetRefreshOutcome.SUCCESS
             },

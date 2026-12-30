@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <style name="Widget.Seshat.Reflection.Root" parent="">
+        <item name="android:background">@drawable/widget_background</item>
+        <item name="android:clipToOutline">true</item>
+        <item name="android:paddingHorizontal">14dp</item>
+        <item name="android:paddingVertical">6dp</item>
+    </style>
+
+    <style name="Widget.Seshat.Reflection.BadgeIcon" parent="">
+        <item name="android:background">@drawable/widget_icon_badge</item>
+        <item name="android:importantForAccessibility">no</item>
+        <item name="android:padding">8dp</item>
+        <item name="android:scaleType">fitCenter</item>
+    </style>
+
+    <style name="Widget.Seshat.Reflection.TextContainer" parent="">
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:importantForAccessibility">noHideDescendants</item>
+    </style>
+
+    <style name="Widget.Seshat.Reflection.Text" parent="">
+        <item name="android:autoSizeMinTextSize">9dp</item>
+        <item name="android:autoSizeStepGranularity">1dp</item>
+        <item name="android:autoSizeTextType">uniform</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:maxLines">1</item>
+    </style>
+
+    <style name="Widget.Seshat.Reflection.Title" parent="Widget.Seshat.Reflection.Text">
+        <item name="android:autoSizeMaxTextSize">14sp</item>
+        <item name="android:gravity">bottom</item>
+        <item name="android:textColor">@color/widget_on_surface</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:textStyle">bold</item>
+    </style>
+
+    <style name="Widget.Seshat.Reflection.Subtitle" parent="Widget.Seshat.Reflection.Text">
+        <item name="android:autoSizeMaxTextSize">12sp</item>
+        <item name="android:gravity">top</item>
+        <item name="android:textColor">@color/widget_on_surface_variant</item>
+        <item name="android:textSize">12sp</item>
+    </style>
+</resources>

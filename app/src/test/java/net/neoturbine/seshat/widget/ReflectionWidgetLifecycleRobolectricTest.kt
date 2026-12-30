@@ -31,6 +31,7 @@ import net.neoturbine.seshat.testutil.FakeTaskRepository
 import net.neoturbine.seshat.testutil.createTestSeshatContainer
 import net.neoturbine.seshat.testutil.testTask
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -235,11 +236,11 @@ class ReflectionWidgetLifecycleRobolectricTest {
 
     @Test
     fun `pending reflection widget states build reflection launch intents and updated accessibility descriptions`() {
-        assertEquals(AppLaunchTarget.REFLECTION, ReflectionWidgetState.MONTHLY_PENDING.toLaunchTarget())
-        assertEquals(AppLaunchTarget.REFLECTION, ReflectionWidgetState.DAILY_PENDING.toLaunchTarget())
-        assertEquals(AppLaunchTarget.JOURNAL, ReflectionWidgetState.CLEAR.toLaunchTarget())
-        assertEquals(AppLaunchTarget.JOURNAL, ReflectionWidgetState.SIGNED_OUT.toLaunchTarget())
-        assertEquals(AppLaunchTarget.JOURNAL, ReflectionWidgetState.UNAVAILABLE.toLaunchTarget())
+        assertTrue(ReflectionWidgetState.MONTHLY_PENDING.opensReflection)
+        assertTrue(ReflectionWidgetState.DAILY_PENDING.opensReflection)
+        assertFalse(ReflectionWidgetState.CLEAR.opensReflection)
+        assertFalse(ReflectionWidgetState.SIGNED_OUT.opensReflection)
+        assertFalse(ReflectionWidgetState.UNAVAILABLE.opensReflection)
 
         val journalPendingIntent =
             ReflectionWidgetRenderer.createLaunchPendingIntent(
