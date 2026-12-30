@@ -51,6 +51,7 @@ import net.neoturbine.seshat.presentation.components.RolloverCommitBar
 import net.neoturbine.seshat.presentation.components.RolloverTriageCard
 import net.neoturbine.seshat.presentation.components.TaskEditorBottomSheet
 import net.neoturbine.seshat.presentation.components.TaskRow
+import net.neoturbine.seshat.presentation.journal.JournalBanner
 import net.neoturbine.seshat.presentation.journal.JournalUiState
 import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionUiState
 import net.neoturbine.seshat.presentation.rollover.RolloverDraftChoice
@@ -729,7 +730,7 @@ class SeshatAccessibilityRobolectricTest {
                 today = sampleToday,
                 feed = feed,
                 reflectionFeed = feed,
-                pendingRolloverTarget = YearMonth.of(2026, 12),
+                banner = JournalBanner.Rollover(targetMonth = YearMonth.of(2026, 12)),
                 reflectionStatus = ReflectionStatus.MONTHLY_PENDING,
                 isOffline = true,
                 isLoading = false,

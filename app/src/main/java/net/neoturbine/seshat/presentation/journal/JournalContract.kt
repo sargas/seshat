@@ -10,6 +10,23 @@ import java.time.LocalDate
 import java.time.YearMonth
 
 /**
+ * Mutually exclusive banner prompts displayed at the top of the Journal Feed.
+ */
+@Immutable
+sealed interface JournalBanner {
+    data class Rollover(
+        val targetMonth: YearMonth,
+        val hasDraftInProgress: Boolean = false,
+    ) : JournalBanner
+
+    data class LateSyncedRecovery(
+        val hasDraftInProgress: Boolean = false,
+    ) : JournalBanner
+
+    data object DailyReflection : JournalBanner
+}
+
+/**
  * Journal feed & reflection state.
  *
  * Note: live Quick Capture draft text (`captureText`) and the active editor target (`editingTask`)
@@ -20,34 +37,14 @@ import java.time.YearMonth
 data class JournalUiState(
     val activeYearMonth: YearMonth,
     val today: LocalDate,
-    val pendingRolloverTarget: YearMonth? = null,
-    val hasLateSyncedPriorOpenTasks: Boolean = false,
-    val hasRolloverDraftInProgress: Boolean = false,
-    val lastDailyReflectionDate: LocalDate? = null,
+    val banner: JournalBanner? = null,
     val reflectionStatus: ReflectionStatus = ReflectionStatus.CLEAR,
     val feed: MonthFeed,
     val reflectionFeed: MonthFeed,
     val isLoading: Boolean = true,
     val isOffline: Boolean = false,
     val hasLoadError: Boolean = false,
-) {
-    val hasPendingRollover: Boolean
-        get() = pendingRolloverTarget != null
-
-    /**
-     * True when today's Daily Reflection can be prompted and marked read:
-     * - Suppressed while loading, when a Monthly Reflection rollover is pending, or when
-     *   unreviewed items from an earlier month need attention.
-     * - Suppressed when the active month has no entries logged outside [today]
-     *   (e.g., an empty journal or a new user who has only captured tasks today).
-     * - Identical whether 1 day or many days have elapsed since [lastDailyReflectionDate].
-     */
-    val isDailyReflectionPending: Boolean
-        get() =
-            !isLoading &&
-                !hasLoadError &&
-                reflectionStatus == ReflectionStatus.DAILY_PENDING
-}
+)
 
 sealed interface JournalIntent {
     data class CaptureTextChanged(

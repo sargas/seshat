@@ -49,6 +49,7 @@ import net.neoturbine.seshat.presentation.components.dailyLogSections
 import net.neoturbine.seshat.presentation.components.formatMonthHeader
 import net.neoturbine.seshat.presentation.components.monthlySpreadSection
 import net.neoturbine.seshat.presentation.components.rememberJournalTaskActions
+import net.neoturbine.seshat.presentation.journal.JournalBanner
 import net.neoturbine.seshat.presentation.journal.JournalIntent
 import net.neoturbine.seshat.presentation.journal.JournalTaskActions
 import net.neoturbine.seshat.presentation.journal.JournalUiState
@@ -120,7 +121,7 @@ fun FeedScreen(
                     },
                     banners = {
                         FeedBanners(
-                            uiState = uiState,
+                            banner = uiState.banner,
                             onOpenRollover = onOpenRollover,
                             onOpenDailyReflection = onOpenDailyReflection,
                             modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 8.dp),
@@ -146,7 +147,7 @@ fun FeedScreen(
                     },
                     banners = {
                         FeedBanners(
-                            uiState = uiState,
+                            banner = uiState.banner,
                             onOpenRollover = onOpenRollover,
                             onOpenDailyReflection = onOpenDailyReflection,
                             modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp),
@@ -216,10 +217,7 @@ private fun CompactHeightFeedList(
     banners: @Composable () -> Unit,
 ) {
     val placeholder = uiState.feedPlaceholderState()
-    val hasBanners =
-        uiState.pendingRolloverTarget != null ||
-            uiState.hasLateSyncedPriorOpenTasks ||
-            uiState.isDailyReflectionPending
+    val hasBanners = uiState.banner != null
 
     LazyColumn(
         state = listState,
@@ -338,38 +336,42 @@ private fun FeedPlaceholder(
 
 @Composable
 private fun FeedBanners(
-    uiState: JournalUiState,
+    banner: JournalBanner?,
     onOpenRollover: () -> Unit,
     onOpenDailyReflection: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val rolloverBanner = banner as? JournalBanner.Rollover
+    val lateSyncedBanner = banner as? JournalBanner.LateSyncedRecovery
     AnimatedVisibility(
-        visible = uiState.pendingRolloverTarget != null,
+        visible = rolloverBanner != null,
         enter = expandVertically() + fadeIn(),
         exit = shrinkVertically() + fadeOut(),
     ) {
-        uiState.pendingRolloverTarget?.let { targetMonth ->
+        rolloverBanner?.let { rollover ->
             RolloverBanner(
-                targetMonth = targetMonth,
+                targetMonth = rollover.targetMonth,
                 onStartRollover = onOpenRollover,
-                hasDraftInProgress = uiState.hasRolloverDraftInProgress,
+                hasDraftInProgress = rollover.hasDraftInProgress,
                 modifier = modifier,
             )
         }
     }
     AnimatedVisibility(
-        visible = uiState.pendingRolloverTarget == null && uiState.hasLateSyncedPriorOpenTasks,
+        visible = lateSyncedBanner != null,
         enter = expandVertically() + fadeIn(),
         exit = shrinkVertically() + fadeOut(),
     ) {
-        LateSyncedTasksBanner(
-            onReview = onOpenRollover,
-            hasDraftInProgress = uiState.hasRolloverDraftInProgress,
-            modifier = modifier,
-        )
+        lateSyncedBanner?.let { lateSynced ->
+            LateSyncedTasksBanner(
+                onReview = onOpenRollover,
+                hasDraftInProgress = lateSynced.hasDraftInProgress,
+                modifier = modifier,
+            )
+        }
     }
     AnimatedVisibility(
-        visible = uiState.isDailyReflectionPending,
+        visible = banner == JournalBanner.DailyReflection,
         enter = expandVertically() + fadeIn(),
         exit = shrinkVertically() + fadeOut(),
     ) {

@@ -176,13 +176,12 @@ class JournalViewModelTest {
 
             // Empty prior month does not show a rollover banner on Dec 1
             assertEquals(YearMonth.of(2026, 11), viewModel.uiState.value.activeYearMonth)
-            assertNull(viewModel.uiState.value.pendingRolloverTarget)
+            assertNull(viewModel.uiState.value.banner)
 
             capture("Book holiday train")
 
             // A task captured today (Dec 1) still does not trigger the rollover or daily banner
-            assertNull(viewModel.uiState.value.pendingRolloverTarget)
-            assertFalse(viewModel.uiState.value.isDailyReflectionPending)
+            assertNull(viewModel.uiState.value.banner)
 
             val created =
                 viewModel.uiState.value.feed.dailyLogs
@@ -345,69 +344,6 @@ class JournalViewModelTest {
         }
 
     @Test
-    fun `detects pending rollover only when clock advances into a new calendar month with entries from another day`() =
-        runTest {
-            collectUiState()
-            advanceUntilIdle()
-
-            assertNull(viewModel.uiState.value.pendingRolloverTarget)
-
-            // Advancing into December with an empty November suppresses the rollover banner
-            fakeClock.today = LocalDate.of(2026, 12, 2)
-            viewModel.onIntent(JournalIntent.RefreshClock)
-            advanceUntilIdle()
-            assertNull(viewModel.uiState.value.pendingRolloverTarget)
-            assertFalse(viewModel.uiState.value.hasPendingRollover)
-
-            // Capturing a task on Dec 2 (same day) still suppresses the rollover banner
-            capture("Same-day December task")
-            assertNull(viewModel.uiState.value.pendingRolloverTarget)
-            assertFalse(viewModel.uiState.value.hasPendingRollover)
-
-            // Advancing to Dec 3 means the Dec 2 task is now from a prior day -> rollover banner appears
-            fakeClock.today = LocalDate.of(2026, 12, 3)
-            viewModel.onIntent(JournalIntent.RefreshClock)
-            advanceUntilIdle()
-
-            assertEquals(YearMonth.of(2026, 12), viewModel.uiState.value.pendingRolloverTarget)
-            assertTrue(viewModel.uiState.value.hasPendingRollover)
-        }
-
-    @Test
-    fun `daily reflection stays hidden on empty journal and same-day tasks and appears on another day`() =
-        runTest {
-            collectUiState()
-            val effects = collectEffects()
-            advanceUntilIdle()
-
-            // Empty journal skips daily reflection prompt
-            assertFalse(viewModel.uiState.value.isDailyReflectionPending)
-
-            // Adding a task today does not show the daily reflection prompt on the same day
-            capture("Check tire pressure")
-            assertFalse(viewModel.uiState.value.isDailyReflectionPending)
-
-            // Completing today's task still keeps daily reflection hidden on the same day
-            viewModel.onIntent(JournalIntent.ToggleTaskDone("task-1"))
-            advanceUntilIdle()
-            assertEquals(
-                TaskStatus.DONE,
-                viewModel.uiState.value.feed.dailyLogs
-                    .single()
-                    .tasks
-                    .single()
-                    .status,
-            )
-            assertFalse(viewModel.uiState.value.isDailyReflectionPending)
-
-            // Advancing to the next day makes daily reflection pending even when all prior-day entries are completed
-            fakeClock.today = LocalDate.of(2026, 11, 28)
-            viewModel.onIntent(JournalIntent.RefreshClock)
-            advanceUntilIdle()
-            assertTrue(viewModel.uiState.value.isDailyReflectionPending)
-        }
-
-    @Test
     fun `completing daily reflection marks today read emits undo effect and undo restores pending state`() =
         runTest {
             collectUiState()
@@ -415,19 +351,19 @@ class JournalViewModelTest {
             advanceUntilIdle()
 
             capture("Plan weekend hike")
-            assertFalse(viewModel.uiState.value.isDailyReflectionPending)
+            assertNull(viewModel.uiState.value.banner)
 
             // Advance to Nov 28 so the Nov 27 task is from a prior day
             fakeClock.today = LocalDate.of(2026, 11, 28)
             viewModel.onIntent(JournalIntent.RefreshClock)
             advanceUntilIdle()
-            assertTrue(viewModel.uiState.value.isDailyReflectionPending)
+            assertEquals(JournalBanner.DailyReflection, viewModel.uiState.value.banner)
 
             viewModel.onIntent(JournalIntent.CompleteDailyReflection)
             advanceUntilIdle()
 
-            assertEquals(LocalDate.of(2026, 11, 28), viewModel.uiState.value.lastDailyReflectionDate)
-            assertFalse(viewModel.uiState.value.isDailyReflectionPending)
+            assertEquals(LocalDate.of(2026, 11, 28), fakeTaskRepo.lastDailyReflectionDateValue)
+            assertNull(viewModel.uiState.value.banner)
 
             val completedEffect = effects.last() as JournalEffect.DailyReflectionCompleted
             val undoAction = requireNotNull(completedEffect.undoAction)
@@ -438,8 +374,8 @@ class JournalViewModelTest {
             viewModel.onIntent(JournalIntent.PerformUndo(undoAction))
             advanceUntilIdle()
 
-            assertNull(viewModel.uiState.value.lastDailyReflectionDate)
-            assertTrue(viewModel.uiState.value.isDailyReflectionPending)
+            assertNull(fakeTaskRepo.lastDailyReflectionDateValue)
+            assertEquals(JournalBanner.DailyReflection, viewModel.uiState.value.banner)
         }
 
     @Test
@@ -461,7 +397,7 @@ class JournalViewModelTest {
             viewModel.onIntent(JournalIntent.CompleteDailyReflection)
             advanceUntilIdle()
 
-            assertEquals(LocalDate.of(2026, 11, 28), viewModel.uiState.value.lastDailyReflectionDate)
+            assertEquals(LocalDate.of(2026, 11, 28), fakeTaskRepo.lastDailyReflectionDateValue)
             val completedEffect = effects.last() as JournalEffect.DailyReflectionCompleted
             assertNull(completedEffect.undoAction)
         }
@@ -483,22 +419,22 @@ class JournalViewModelTest {
             viewModel.onIntent(JournalIntent.CompleteDailyReflection)
             advanceUntilIdle()
             val nov28Undo = requireNotNull((effects.last() as JournalEffect.DailyReflectionCompleted).undoAction)
-            assertFalse(viewModel.uiState.value.isDailyReflectionPending)
+            assertNull(viewModel.uiState.value.banner)
 
             // Advance to Nov 29 -> prompt reappears cleanly
             fakeClock.today = LocalDate.of(2026, 11, 29)
             viewModel.onIntent(JournalIntent.RefreshClock)
             advanceUntilIdle()
-            assertTrue(viewModel.uiState.value.isDailyReflectionPending)
+            assertEquals(JournalBanner.DailyReflection, viewModel.uiState.value.banner)
 
             // Stale Undo from Nov 28 must NOT erase Nov 28 record on Nov 29
             viewModel.onIntent(JournalIntent.PerformUndo(nov28Undo))
             advanceUntilIdle()
-            assertEquals(LocalDate.of(2026, 11, 28), viewModel.uiState.value.lastDailyReflectionDate)
+            assertEquals(LocalDate.of(2026, 11, 28), fakeTaskRepo.lastDailyReflectionDateValue)
         }
 
     @Test
-    fun `pending monthly rollover suppresses daily prompt and completes without mutating daily date`() =
+    fun `monthly pending guards suppress CompleteDailyReflection without mutating daily date`() =
         runTest {
             collectUiState()
             val effects = collectEffects()
@@ -510,22 +446,56 @@ class JournalViewModelTest {
             fakeClock.today = LocalDate.of(2026, 11, 28)
             viewModel.onIntent(JournalIntent.RefreshClock)
             advanceUntilIdle()
-            assertTrue(viewModel.uiState.value.isDailyReflectionPending)
+            assertEquals(JournalBanner.DailyReflection, viewModel.uiState.value.banner)
 
             // Clock crosses into December -> Monthly Reflection takes precedence
             fakeClock.today = LocalDate.of(2026, 12, 1)
             viewModel.onIntent(JournalIntent.RefreshClock)
             advanceUntilIdle()
-
-            assertTrue(viewModel.uiState.value.hasPendingRollover)
-            assertFalse(viewModel.uiState.value.isDailyReflectionPending)
+            assertEquals(
+                JournalBanner.Rollover(targetMonth = YearMonth.of(2026, 12)),
+                viewModel.uiState.value.banner,
+            )
 
             // Completing DailyReflection while monthly rollover is pending pops cleanly without mutating daily date
             viewModel.onIntent(JournalIntent.CompleteDailyReflection)
             advanceUntilIdle()
-            assertNull(viewModel.uiState.value.lastDailyReflectionDate)
-            val completed = effects.filterIsInstance<JournalEffect.DailyReflectionCompleted>().single()
-            assertNull(completed.undoAction)
+            assertNull(fakeTaskRepo.lastDailyReflectionDateValue)
+            val rolloverCompleted = effects.filterIsInstance<JournalEffect.DailyReflectionCompleted>().single()
+            assertNull(rolloverCompleted.undoAction)
+
+            // Late-synced prior-month open tasks also guard CompleteDailyReflection
+            val lateRepo =
+                FakeTaskRepository(
+                    initialMonth = YearMonth.of(2026, 11),
+                    initialTasks =
+                        listOf(
+                            testTask(
+                                id = "late-oct-1",
+                                title = "Late synced prior task",
+                                loggedDate = LocalDate.of(2026, 10, 29),
+                            ),
+                            testTask(
+                                id = "nov-1",
+                                title = "Prior day November task",
+                                createdAt = Instant.ofEpochMilli(200L),
+                            ),
+                        ),
+                )
+            fakeClock.today = LocalDate.of(2026, 11, 27)
+            val lateVm = createViewModel(taskRepository = lateRepo)
+            collectUiState(lateVm)
+            val lateEffects = collectEffects(lateVm)
+            advanceUntilIdle()
+
+            assertEquals(ReflectionStatus.MONTHLY_PENDING, lateVm.uiState.value.reflectionStatus)
+            assertEquals(JournalBanner.LateSyncedRecovery(), lateVm.uiState.value.banner)
+            lateVm.onIntent(JournalIntent.CompleteDailyReflection)
+            advanceUntilIdle()
+
+            assertNull(lateRepo.lastDailyReflectionDateValue)
+            val lateCompleted = lateEffects.filterIsInstance<JournalEffect.DailyReflectionCompleted>().single()
+            assertNull(lateCompleted.undoAction)
         }
 
     @Test
@@ -651,23 +621,31 @@ class JournalViewModelTest {
             vm.onIntent(JournalIntent.RefreshClock)
             advanceUntilIdle()
 
-            assertTrue(vm.uiState.value.hasPendingRollover)
-            assertFalse(vm.uiState.value.hasRolloverDraftInProgress)
+            assertEquals(
+                JournalBanner.Rollover(targetMonth = YearMonth.of(2026, 12), hasDraftInProgress = false),
+                vm.uiState.value.banner,
+            )
 
             val feedBeforeDraft = vm.uiState.value.feed
 
-            // Saving a local draft flips hasRolloverDraftInProgress true without re-sorting feed
+            // Saving a local draft flips hasDraftInProgress true without re-sorting feed
             draftRepo.saveRolloverDraft(RolloverDraft(mapOf("draft-task-1" to RolloverDecision.CarryOver)))
             advanceUntilIdle()
 
-            assertTrue(vm.uiState.value.hasRolloverDraftInProgress)
+            assertEquals(
+                JournalBanner.Rollover(targetMonth = YearMonth.of(2026, 12), hasDraftInProgress = true),
+                vm.uiState.value.banner,
+            )
             assertTrue(vm.uiState.value.feed === feedBeforeDraft)
 
-            // Completing that task directly from Feed clears hasRolloverDraftInProgress automatically
+            // Completing that task directly from Feed clears hasDraftInProgress automatically
             vm.onIntent(JournalIntent.ToggleTaskDone("draft-task-1"))
             advanceUntilIdle()
 
-            assertFalse(vm.uiState.value.hasRolloverDraftInProgress)
+            assertEquals(
+                JournalBanner.Rollover(targetMonth = YearMonth.of(2026, 12), hasDraftInProgress = false),
+                vm.uiState.value.banner,
+            )
         }
 
     @Test
@@ -724,25 +702,32 @@ class JournalViewModelTest {
         }
 
     @Test
-    fun `metadata stream failure sets hasLoadError and RetryLoad recovers cleanly`() =
+    fun `stream failures set hasLoadError and RetryLoad recovers cleanly`() =
         runTest {
-            val repo =
-                FakeTaskRepository(
-                    initialMonth = YearMonth.of(2026, 11),
-                    initialTasks =
-                        listOf(
-                            testTask(id = "nov-1", title = "Recovered task", loggedDate = LocalDate.of(2026, 11, 27)),
-                        ),
-                ).apply {
-                    failNext(FakeTaskRepository.Op.META_STREAM)
-                }
-            val vm = createViewModel(taskRepository = repo)
-            collectUiState(vm)
+            assertStreamFailureRecoversOnRetry(FakeTaskRepository.Op.META_STREAM)
+            assertStreamFailureRecoversOnRetry(FakeTaskRepository.Op.ACTIVE_MONTH_STREAM)
+            assertStreamFailureRecoversOnRetry(FakeTaskRepository.Op.PRIOR_OPEN_TASKS_STREAM)
+        }
+
+    private fun TestScope.assertStreamFailureRecoversOnRetry(op: FakeTaskRepository.Op) {
+        val repo =
+            FakeTaskRepository(
+                initialMonth = YearMonth.of(2026, 11),
+                initialTasks =
+                    listOf(
+                        testTask(id = "nov-1", title = "Recovered task", loggedDate = LocalDate.of(2026, 11, 27)),
+                    ),
+            ).apply {
+                failNext(op)
+            }
+        val vm = createViewModel(taskRepository = repo)
+        val job = collectUiState(vm)
+        try {
             advanceUntilIdle()
 
             assertTrue(vm.uiState.value.hasLoadError)
             assertFalse(vm.uiState.value.isLoading)
-            assertFalse(vm.uiState.value.isDailyReflectionPending)
+            assertNull(vm.uiState.value.banner)
 
             vm.onIntent(JournalIntent.RetryLoad)
             advanceUntilIdle()
@@ -756,40 +741,10 @@ class JournalViewModelTest {
                     .tasks
                     .map { it.id },
             )
+        } finally {
+            job.cancel()
         }
-
-    @Test
-    fun `active month tasks stream failure sets hasLoadError and RetryLoad recovers cleanly`() =
-        runTest {
-            val repo =
-                FakeTaskRepository(
-                    initialMonth = YearMonth.of(2026, 11),
-                    initialTasks =
-                        listOf(
-                            testTask(id = "nov-1", title = "Recovered task", loggedDate = LocalDate.of(2026, 11, 27)),
-                        ),
-                ).apply {
-                    failNext(FakeTaskRepository.Op.ACTIVE_MONTH_STREAM)
-                }
-            val vm = createViewModel(taskRepository = repo)
-            collectUiState(vm)
-            advanceUntilIdle()
-
-            assertTrue(vm.uiState.value.hasLoadError)
-            assertFalse(vm.uiState.value.isLoading)
-
-            vm.onIntent(JournalIntent.RetryLoad)
-            advanceUntilIdle()
-
-            assertFalse(vm.uiState.value.hasLoadError)
-            assertEquals(
-                listOf("nov-1"),
-                vm.uiState.value.feed.dailyLogs
-                    .single()
-                    .tasks
-                    .map { it.id },
-            )
-        }
+    }
 
     @Test
     fun `editingTaskId persists in SavedStateHandle and restores across ViewModel recreation`() =
@@ -1169,8 +1124,7 @@ class JournalViewModelTest {
             collectUiState(vm)
             advanceUntilIdle()
 
-            assertFalse(vm.uiState.value.hasLateSyncedPriorOpenTasks)
-            assertTrue(vm.uiState.value.isDailyReflectionPending)
+            assertEquals(JournalBanner.DailyReflection, vm.uiState.value.banner)
 
             // Offline device reconnects and syncs an October OPEN task after November rollover finished
             repo.createTask(
@@ -1183,16 +1137,13 @@ class JournalViewModelTest {
             )
             advanceUntilIdle()
 
-            assertNull(vm.uiState.value.pendingRolloverTarget)
-            assertTrue(vm.uiState.value.hasLateSyncedPriorOpenTasks)
-            assertFalse(vm.uiState.value.isDailyReflectionPending)
-            assertFalse(vm.uiState.value.hasRolloverDraftInProgress)
+            assertEquals(JournalBanner.LateSyncedRecovery(hasDraftInProgress = false), vm.uiState.value.banner)
 
-            // Saving a catch-up draft flips hasRolloverDraftInProgress to true
+            // Saving a catch-up draft flips hasDraftInProgress to true
             draftRepo.saveRolloverDraft(RolloverDraft(mapOf("oct-late" to RolloverDecision.CarryOver)))
             advanceUntilIdle()
 
-            assertTrue(vm.uiState.value.hasRolloverDraftInProgress)
+            assertEquals(JournalBanner.LateSyncedRecovery(hasDraftInProgress = true), vm.uiState.value.banner)
         }
 
     @Test
@@ -1248,7 +1199,59 @@ class JournalViewModelTest {
         }
 
     @Test
-    fun `refreshClockAndAwaitState waits for midnight clock update and resolves immediately on load error`() =
+    fun `projects mutually exclusive JournalBanner states with rollover draft indicator without re-sorting feeds`() =
+        runTest {
+            val nov = YearMonth.of(2026, 11)
+            val repo =
+                FakeTaskRepository(
+                    initialMonth = nov,
+                    initialTasks = listOf(testTask(id = "nov-prior", title = "November prior-day item")),
+                )
+            val draftRepo = FakeUserDraftsRepository()
+            val vm = createViewModel(taskRepository = repo, userDraftsRepository = draftRepo)
+            collectUiState(vm)
+            advanceUntilIdle()
+
+            assertEquals(JournalBanner.DailyReflection, vm.uiState.value.banner)
+
+            // Late-synced prior-month open task promotes banner to LateSyncedRecovery
+            repo.createTask(
+                testTask(
+                    id = "oct-late",
+                    title = "Late synced October task",
+                    loggedDate = LocalDate.of(2026, 10, 28),
+                    createdAt = Instant.ofEpochMilli(200L),
+                ),
+            )
+            advanceUntilIdle()
+            assertEquals(JournalBanner.LateSyncedRecovery(hasDraftInProgress = false), vm.uiState.value.banner)
+
+            val feedBeforeDraft = vm.uiState.value.feed
+            draftRepo.saveRolloverDraft(RolloverDraft(mapOf("oct-late" to RolloverDecision.CarryOver)))
+            advanceUntilIdle()
+            assertEquals(JournalBanner.LateSyncedRecovery(hasDraftInProgress = true), vm.uiState.value.banner)
+            assertTrue(vm.uiState.value.feed === feedBeforeDraft)
+
+            // Advancing clock into December promotes banner to Rollover(Dec)
+            fakeClock.today = LocalDate.of(2026, 12, 2)
+            vm.onIntent(JournalIntent.RefreshClock)
+            advanceUntilIdle()
+            assertEquals(
+                JournalBanner.Rollover(targetMonth = YearMonth.of(2026, 12), hasDraftInProgress = true),
+                vm.uiState.value.banner,
+            )
+
+            // Completing the drafted task clears hasDraftInProgress automatically
+            vm.onIntent(JournalIntent.ToggleTaskDone("oct-late"))
+            advanceUntilIdle()
+            assertEquals(
+                JournalBanner.Rollover(targetMonth = YearMonth.of(2026, 12), hasDraftInProgress = false),
+                vm.uiState.value.banner,
+            )
+        }
+
+    @Test
+    fun `refreshClockAndAwaitState resolves on cold start, same-day refresh, midnight jump, and load error`() =
         runTest {
             val oct = YearMonth.of(2026, 10)
             val repo =
@@ -1262,55 +1265,31 @@ class JournalViewModelTest {
             repo.lastDailyReflectionDate.value = LocalDate.of(2026, 10, 31)
             fakeClock.today = LocalDate.of(2026, 10, 31)
             val vm = createViewModel(taskRepository = repo)
+
+            // Cold start (no UI collector subscribed yet) activates upstream and returns fresh state
+            val coldStart = vm.refreshClockAndAwaitState()
+            assertFalse(coldStart.isLoading)
+            assertEquals(LocalDate.of(2026, 10, 31), coldStart.today)
+            assertEquals(ReflectionStatus.CLEAR, coldStart.reflectionStatus)
+
+            // Same-day refresh resolves even though JournalUiState is structurally unchanged
             collectUiState(vm)
             advanceUntilIdle()
-            assertEquals(ReflectionStatus.CLEAR, vm.uiState.value.reflectionStatus)
+            val sameDay = vm.refreshClockAndAwaitState()
+            assertEquals(LocalDate.of(2026, 10, 31), sameDay.today)
+            assertEquals(ReflectionStatus.CLEAR, sameDay.reflectionStatus)
 
-            // Cross into November without manually firing RefreshClock first
+            // Midnight jump into November returns updated today and MONTHLY_PENDING (never stale Oct 31 state)
             fakeClock.today = LocalDate.of(2026, 11, 1)
-            val refreshed = vm.refreshClockAndAwaitState()
-            assertEquals(LocalDate.of(2026, 11, 1), refreshed.today)
-            assertEquals(ReflectionStatus.MONTHLY_PENDING, refreshed.reflectionStatus)
+            val midnight = vm.refreshClockAndAwaitState()
+            assertEquals(LocalDate.of(2026, 11, 1), midnight.today)
+            assertEquals(ReflectionStatus.MONTHLY_PENDING, midnight.reflectionStatus)
 
-            // Load failure resolves refreshClockAndAwaitState with hasLoadError = true
+            // Load failure resolves immediately with hasLoadError = true
             repo.failNext(FakeTaskRepository.Op.META_STREAM)
             vm.onIntent(JournalIntent.RetryLoad)
             advanceUntilIdle()
             val errorState = vm.refreshClockAndAwaitState()
             assertTrue(errorState.hasLoadError)
-        }
-
-    @Test
-    fun `CompleteDailyReflection leaves daily date untouched when late-synced prior open tasks exist`() =
-        runTest {
-            val repo =
-                FakeTaskRepository(
-                    initialMonth = YearMonth.of(2026, 11),
-                    initialTasks =
-                        listOf(
-                            testTask(
-                                id = "late-oct-1",
-                                title = "Late synced prior task",
-                                loggedDate = LocalDate.of(2026, 10, 29),
-                            ),
-                            testTask(
-                                id = "nov-1",
-                                title = "Prior day November task",
-                                createdAt = Instant.ofEpochMilli(200L),
-                            ),
-                        ),
-                )
-            val vm = createViewModel(taskRepository = repo)
-            collectUiState(vm)
-            val effects = collectEffects(vm)
-            advanceUntilIdle()
-
-            assertEquals(ReflectionStatus.MONTHLY_PENDING, vm.uiState.value.reflectionStatus)
-            vm.onIntent(JournalIntent.CompleteDailyReflection)
-            advanceUntilIdle()
-
-            assertNull(repo.lastDailyReflectionDateValue)
-            val completed = effects.filterIsInstance<JournalEffect.DailyReflectionCompleted>().single()
-            assertNull(completed.undoAction)
         }
 }
