@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -32,7 +31,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -50,12 +48,15 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import net.neoturbine.seshat.R
+import net.neoturbine.seshat.presentation.components.EditorialCard
+import net.neoturbine.seshat.presentation.components.EditorialLinkButton
+import net.neoturbine.seshat.presentation.components.EditorialSwitchRow
 import net.neoturbine.seshat.presentation.components.SeshatBrandBadge
+import net.neoturbine.seshat.presentation.components.openExternalUrl
 
 /**
  * Shared archival stationery shell used across Seshat's pre-login onboarding and sign-in screens.
@@ -166,17 +167,11 @@ fun OnboardingCrashDiagnosticsScreen(
             enabled = !isSaving,
             onCheckedChange = { optInEnabled = it },
         )
-        TextButton(
+        EditorialLinkButton(
+            label = stringResource(R.string.onboarding_diagnostics_privacy_link),
             onClick = { openExternalUrl(uriHandler, privacyPolicyUrl, onOpenExternalUrl) },
-            contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
-            modifier = Modifier.minimumInteractiveComponentSize().testTag("onboarding_diagnostics_privacy_button"),
-        ) {
-            Text(
-                text = stringResource(R.string.onboarding_diagnostics_privacy_link),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
-            )
-        }
+            testTag = "onboarding_diagnostics_privacy_button",
+        )
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             OnboardingPrimaryButton(
                 label = stringResource(R.string.action_continue),
@@ -364,12 +359,7 @@ private fun OnboardingDiagnosticsMasthead() {
 @Composable
 private fun OnboardingDiagnosticsDetailsCard() {
     val colorScheme = MaterialTheme.colorScheme
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
+    EditorialCard {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
@@ -406,46 +396,16 @@ private fun OnboardingDiagnosticsToggleCard(
     enabled: Boolean,
     onCheckedChange: (Boolean) -> Unit,
 ) {
-    val colorScheme = MaterialTheme.colorScheme
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, colorScheme.outlineVariant),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .minimumInteractiveComponentSize()
-                    .toggleable(
-                        value = checked,
-                        enabled = enabled,
-                        role = Role.Switch,
-                        onValueChange = onCheckedChange,
-                    ).testTag("onboarding_diagnostics_toggle_row")
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = stringResource(R.string.onboarding_diagnostics_toggle_title),
-                    style = MaterialTheme.typography.titleSmall,
-                    color = colorScheme.onSurface,
-                )
-                Text(
-                    text = stringResource(R.string.onboarding_diagnostics_toggle_subtitle),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colorScheme.onSurfaceVariant,
-                )
-            }
-            Switch(
-                checked = checked,
-                onCheckedChange = null,
-                enabled = enabled,
-                modifier = Modifier.testTag("onboarding_diagnostics_switch"),
-            )
-        }
+    EditorialCard {
+        EditorialSwitchRow(
+            title = stringResource(R.string.onboarding_diagnostics_toggle_title),
+            subtitle = stringResource(R.string.onboarding_diagnostics_toggle_subtitle),
+            checked = checked,
+            enabled = enabled,
+            onCheckedChange = onCheckedChange,
+            rowTestTag = "onboarding_diagnostics_toggle_row",
+            switchTestTag = "onboarding_diagnostics_switch",
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+        )
     }
 }

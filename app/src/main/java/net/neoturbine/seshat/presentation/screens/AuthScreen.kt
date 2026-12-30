@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -56,7 +55,9 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import net.neoturbine.seshat.R
+import net.neoturbine.seshat.presentation.components.EditorialLinkButton
 import net.neoturbine.seshat.presentation.components.SeshatBrandBadge
+import net.neoturbine.seshat.presentation.components.openExternalUrl
 
 /**
  * Calm editorial loading screen shown briefly while silent Google auto sign-in restores
@@ -338,35 +339,16 @@ private fun AuthLegalActions(
             horizontalArrangement = Arrangement.spacedBy(16.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            AuthLegalLinkButton(
+            EditorialLinkButton(
                 label = stringResource(R.string.privacy_policy_label),
                 testTag = "auth_privacy_policy_button",
                 onClick = { openExternalUrl(uriHandler, privacyPolicyUrl, onOpenExternalUrl) },
             )
-            AuthLegalLinkButton(
+            EditorialLinkButton(
                 label = stringResource(R.string.terms_of_use_label),
                 testTag = "auth_terms_of_use_button",
                 onClick = { openExternalUrl(uriHandler, termsOfUseUrl, onOpenExternalUrl) },
             )
         }
-    }
-}
-
-@Composable
-private fun AuthLegalLinkButton(
-    label: String,
-    testTag: String,
-    onClick: () -> Unit,
-) {
-    TextButton(
-        onClick = onClick,
-        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
-        modifier = Modifier.minimumInteractiveComponentSize().testTag(testTag),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary,
-        )
     }
 }

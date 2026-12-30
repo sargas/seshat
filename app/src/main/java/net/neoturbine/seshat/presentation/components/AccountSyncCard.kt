@@ -58,14 +58,8 @@ fun AccountSyncCard(
     val locale = LocalLocale.current.platformLocale
     val initial = displayName.firstOrNull { it.isLetterOrDigit() }?.toString()?.uppercase(locale) ?: "S"
 
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = colorScheme.surfaceContainerLow,
-        border = BorderStroke(1.dp, colorScheme.outlineVariant),
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .testTag("settings_account_sync_card"),
+    EditorialCard(
+        modifier = modifier.testTag("settings_account_sync_card"),
     ) {
         Column(
             modifier = Modifier.padding(16.dp),

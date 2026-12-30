@@ -41,9 +41,11 @@ import net.neoturbine.seshat.R
 import net.neoturbine.seshat.domain.model.OpenSourceLibrary
 import net.neoturbine.seshat.domain.port.OpenSourceLicensesRepository
 import net.neoturbine.seshat.presentation.adaptive.SeshatWindowLayout
+import net.neoturbine.seshat.presentation.components.EditorialLinkButton
 import net.neoturbine.seshat.presentation.components.EditorialLoadingState
 import net.neoturbine.seshat.presentation.components.EditorialScreenScaffold
 import net.neoturbine.seshat.presentation.components.LoadErrorState
+import net.neoturbine.seshat.presentation.components.openExternalUrl
 
 private sealed interface LicensesLoadState {
     data object Loading : LicensesLoadState
@@ -346,26 +348,11 @@ private fun LicenseDetailDialogBody(
             )
         }
         library.website?.let { websiteUrl ->
-            TextButton(
-                onClick = {
-                    openExternalUri(
-                        uriHandler = uriHandler,
-                        url = websiteUrl,
-                        onOpenOverride = onOpenWebsite?.let { handler -> { handler(websiteUrl) } },
-                    )
-                },
-                contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
-                modifier =
-                    Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("license_detail_website_button"),
-            ) {
-                Text(
-                    text = stringResource(R.string.licenses_visit_website),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = colorScheme.primary,
-                )
-            }
+            EditorialLinkButton(
+                label = stringResource(R.string.licenses_visit_website),
+                onClick = { openExternalUrl(uriHandler, websiteUrl, onOpenWebsite) },
+                testTag = "license_detail_website_button",
+            )
         }
         library.licenses.forEachIndexed { index, license ->
             if (index > 0) {
