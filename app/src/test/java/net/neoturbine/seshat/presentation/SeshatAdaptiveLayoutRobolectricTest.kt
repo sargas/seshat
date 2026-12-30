@@ -4,6 +4,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.DeviceConfigurationOverride
 import androidx.compose.ui.test.ForcedSize
@@ -21,12 +22,17 @@ import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.MutableStateFlow
+import net.neoturbine.seshat.domain.model.DailyLogSection
+import net.neoturbine.seshat.domain.model.MonthFeed
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.domain.model.ThemePreference
 import net.neoturbine.seshat.presentation.adaptive.rememberSeshatWindowLayout
+import net.neoturbine.seshat.presentation.journal.JournalUiState
 import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionUiState
 import net.neoturbine.seshat.presentation.rollover.RolloverTriageItem
+import net.neoturbine.seshat.presentation.screens.FeedScreen
 import net.neoturbine.seshat.presentation.screens.MonthlyReflectionScreen
 import net.neoturbine.seshat.testutil.SeshatUiTestHarness
 import net.neoturbine.seshat.ui.theme.SeshatTheme
@@ -224,6 +230,81 @@ class SeshatAdaptiveLayoutRobolectricTest {
             harness.store.value.values
                 .any { it.title == "Captured while scrolled" },
         )
+    }
+
+    @Test
+    @Config(qualifiers = "w915dp-h411dp-xxhdpi")
+    fun `compact height feed animates offline indicator pill instead of popping item out abruptly`() {
+        val today = LocalDate.of(2026, 11, 15)
+        val month = YearMonth.of(2026, 11)
+        val task =
+            Task(
+                id = "offline-anim-1",
+                title = "Keep journal syncing calmly",
+                status = TaskStatus.OPEN,
+                loggedDate = today,
+                activeMonth = month,
+                createdAt = Instant.parse("2026-11-15T09:00:00Z"),
+            )
+        val feed =
+            MonthFeed(
+                activeMonth = month,
+                dailyLogs = listOf(DailyLogSection(today, listOf(task))),
+                monthlySpread = emptyList(),
+            )
+        var isOffline by mutableStateOf(true)
+
+        composeTestRule.setContent {
+            SeshatTheme {
+                FeedScreen(
+                    uiState =
+                        JournalUiState(
+                            activeYearMonth = month,
+                            today = today,
+                            feed = feed,
+                            reflectionFeed = feed,
+                            isOffline = isOffline,
+                            isLoading = false,
+                        ),
+                    captureTextFlow = MutableStateFlow(""),
+                    onIntent = {},
+                    onOpenRollover = {},
+                    onOpenDailyReflection = {},
+                    onOpenArchive = {},
+                    onOpenSettings = {},
+                    windowLayout = rememberSeshatWindowLayout(),
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("offline_indicator_pill").assertIsDisplayed()
+        val offlineCaptureTop = composeTestRule.onNodeWithTag("quick_capture_input").getUnclippedBoundsInRoot().top
+
+        // Toggling offline -> online must animate out via AnimatedVisibility (still mounted and shrinking mid-exit)
+        composeTestRule.mainClock.autoAdvance = false
+        try {
+            composeTestRule.runOnUiThread {
+                isOffline = false
+                Snapshot.sendApplyNotifications()
+            }
+            composeTestRule.mainClock.advanceTimeByFrame()
+            composeTestRule.mainClock.advanceTimeBy(100L)
+            composeTestRule.onNodeWithTag("offline_indicator_pill").assertExists()
+            val midCaptureTop = composeTestRule.onNodeWithTag("quick_capture_input").getUnclippedBoundsInRoot().top
+            assertTrue(
+                "Expected quick capture ($midCaptureTop) to be animating upward from $offlineCaptureTop",
+                midCaptureTop < offlineCaptureTop,
+            )
+        } finally {
+            composeTestRule.mainClock.autoAdvance = true
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("offline_indicator_pill").assertDoesNotExist()
+
+        // Toggling online -> offline animates back in and displays cleanly
+        composeTestRule.runOnUiThread { isOffline = true }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("offline_indicator_pill").assertIsDisplayed()
     }
 
     @Test

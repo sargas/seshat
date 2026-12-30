@@ -6,7 +6,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,6 +23,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.StateFlow
@@ -64,192 +64,182 @@ fun FeedScreen(
 ) {
     val monthTitle = rememberFormattedMonthHeader(uiState.activeYearMonth)
     val taskActions = rememberJournalTaskActions(onIntent)
+    val placeholder =
+        resolveJournalPlaceholderState(
+            hasLoadError = uiState.hasLoadError,
+            isLoading = uiState.isLoading,
+            isEmpty = uiState.feed.isEmpty,
+        )
 
     EditorialReadingColumn(
         screenTestTag = "feed_screen",
         modifier = modifier,
     ) {
-        if (windowLayout.isHeightCompact) {
-            CompactHeightFeedList(
-                uiState = uiState,
+        if (!windowLayout.isHeightCompact) {
+            FeedHeaderChrome(
                 monthTitle = monthTitle,
+                isOffline = uiState.isOffline,
+                banner = uiState.banner,
+                horizontalInset = 20.dp,
+                onOpenRollover = onOpenRollover,
+                onOpenDailyReflection = onOpenDailyReflection,
+                onOpenArchive = onOpenArchive,
+                onOpenSettings = onOpenSettings,
+            )
+            // Persistent Quick-Capture Bar isolated in its own recomposition scope so typing
+            // never recomposes the LazyColumn below.
+            QuickCaptureSection(
                 captureTextFlow = captureTextFlow,
-                taskActions = taskActions,
                 onIntent = onIntent,
-                listState = listState,
-                header = {
-                    JournalHeader(
-                        monthTitle = monthTitle,
-                        titleTestTag = "feed_month_header",
-                        onOpenArchive = onOpenArchive,
-                        onOpenSettings = onOpenSettings,
-                        modifier = Modifier.padding(start = 4.dp, end = 0.dp, top = 8.dp, bottom = 6.dp),
-                    )
-                },
-                banners = {
-                    FeedBanners(
-                        banner = uiState.banner,
-                        onOpenRollover = onOpenRollover,
-                        onOpenDailyReflection = onOpenDailyReflection,
-                        modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 8.dp),
-                    )
-                },
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+        }
+
+        if (!windowLayout.isHeightCompact && placeholder != null) {
+            JournalFeedPlaceholder(
+                state = placeholder,
+                emptyTitle = stringResource(R.string.empty_feed_title, monthTitle),
+                emptyBody = stringResource(R.string.empty_feed_body),
+                onRetry = { onIntent(JournalIntent.RetryLoad) },
+                tagPrefix = "feed",
+                scrollable = true,
+                modifier = if (placeholder == JournalPlaceholderState.LOADING) Modifier.weight(1f) else Modifier,
             )
         } else {
-            NormalHeightFeedContent(
-                uiState = uiState,
-                monthTitle = monthTitle,
-                captureTextFlow = captureTextFlow,
-                taskActions = taskActions,
-                onIntent = onIntent,
-                listState = listState,
-                header = {
-                    JournalHeader(
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize().testTag("feed_list"),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
+            ) {
+                if (windowLayout.isHeightCompact) {
+                    compactFeedHeaderItems(
+                        uiState = uiState,
                         monthTitle = monthTitle,
-                        titleTestTag = "feed_month_header",
-                        onOpenArchive = onOpenArchive,
-                        onOpenSettings = onOpenSettings,
-                        modifier = Modifier.padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 8.dp),
-                    )
-                },
-                banners = {
-                    FeedBanners(
-                        banner = uiState.banner,
+                        captureTextFlow = captureTextFlow,
+                        onIntent = onIntent,
                         onOpenRollover = onOpenRollover,
                         onOpenDailyReflection = onOpenDailyReflection,
-                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp),
+                        onOpenArchive = onOpenArchive,
+                        onOpenSettings = onOpenSettings,
                     )
-                },
-            )
+                }
+                if (placeholder != null) {
+                    feedPlaceholderItem(
+                        placeholder = placeholder,
+                        monthTitle = monthTitle,
+                        onRetry = { onIntent(JournalIntent.RetryLoad) },
+                    )
+                } else {
+                    feedTaskItems(uiState = uiState, taskActions = taskActions)
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun ColumnScope.NormalHeightFeedContent(
+private fun FeedHeaderChrome(
+    monthTitle: String,
+    isOffline: Boolean,
+    banner: JournalBanner?,
+    horizontalInset: Dp,
+    onOpenRollover: () -> Unit,
+    onOpenDailyReflection: () -> Unit,
+    onOpenArchive: () -> Unit,
+    onOpenSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+    isHeightCompact: Boolean = false,
+) {
+    Column(modifier = modifier.fillMaxWidth()) {
+        JournalHeader(
+            monthTitle = monthTitle,
+            titleTestTag = "feed_month_header",
+            onOpenArchive = onOpenArchive,
+            onOpenSettings = onOpenSettings,
+            modifier =
+                Modifier.padding(
+                    start = horizontalInset,
+                    end = (horizontalInset - 12.dp).coerceAtLeast(0.dp),
+                    top = if (isHeightCompact) 8.dp else 12.dp,
+                    bottom = if (isHeightCompact) 6.dp else 8.dp,
+                ),
+        )
+        OfflineIndicatorPill(
+            isOffline = isOffline,
+            contentPadding = PaddingValues(start = horizontalInset, end = horizontalInset, bottom = 8.dp),
+        )
+        FeedBanners(
+            banner = banner,
+            onOpenRollover = onOpenRollover,
+            onOpenDailyReflection = onOpenDailyReflection,
+            modifier =
+                Modifier.padding(
+                    start = horizontalInset,
+                    end = horizontalInset,
+                    bottom = if (isHeightCompact) 8.dp else 10.dp,
+                ),
+        )
+    }
+}
+
+private fun LazyListScope.compactFeedHeaderItems(
     uiState: JournalUiState,
     monthTitle: String,
     captureTextFlow: StateFlow<String>,
-    taskActions: JournalTaskActions,
     onIntent: (JournalIntent) -> Unit,
-    listState: LazyListState,
-    header: @Composable () -> Unit,
-    banners: @Composable () -> Unit,
+    onOpenRollover: () -> Unit,
+    onOpenDailyReflection: () -> Unit,
+    onOpenArchive: () -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
-    header()
-    OfflineIndicatorPill(
-        isOffline = uiState.isOffline,
-        modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp),
-    )
-    banners()
-    // Persistent Quick-Capture Bar isolated in its own recomposition scope so typing
-    // never recomposes the LazyColumn below.
-    QuickCaptureSection(
-        captureTextFlow = captureTextFlow,
-        onIntent = onIntent,
-        modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-    )
-    Spacer(modifier = Modifier.height(6.dp))
-
-    val placeholder =
-        resolveJournalPlaceholderState(
-            hasLoadError = uiState.hasLoadError,
-            isLoading = uiState.isLoading,
-            isEmpty = uiState.feed.isEmpty,
+    item(key = "feed_compact_header", contentType = "header") {
+        FeedHeaderChrome(
+            monthTitle = monthTitle,
+            isOffline = uiState.isOffline,
+            banner = uiState.banner,
+            horizontalInset = 4.dp,
+            onOpenRollover = onOpenRollover,
+            onOpenDailyReflection = onOpenDailyReflection,
+            onOpenArchive = onOpenArchive,
+            onOpenSettings = onOpenSettings,
+            isHeightCompact = true,
         )
-    if (placeholder != null) {
+    }
+    stickyHeader(key = "feed_compact_quick_capture", contentType = "quick_capture") {
+        Surface(
+            color = MaterialTheme.colorScheme.background,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            QuickCaptureSection(
+                captureTextFlow = captureTextFlow,
+                onIntent = onIntent,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
+            )
+        }
+    }
+}
+
+private fun LazyListScope.feedPlaceholderItem(
+    placeholder: JournalPlaceholderState,
+    monthTitle: String,
+    onRetry: () -> Unit,
+) {
+    item(key = placeholder.compactKey, contentType = placeholder.contentType) {
         JournalFeedPlaceholder(
             state = placeholder,
             emptyTitle = stringResource(R.string.empty_feed_title, monthTitle),
             emptyBody = stringResource(R.string.empty_feed_body),
-            onRetry = { onIntent(JournalIntent.RetryLoad) },
+            onRetry = onRetry,
             tagPrefix = "feed",
-            scrollable = true,
-            modifier = if (placeholder == JournalPlaceholderState.LOADING) Modifier.weight(1f) else Modifier,
+            scrollable = false,
+            modifier =
+                if (placeholder == JournalPlaceholderState.LOADING) {
+                    Modifier.padding(vertical = 48.dp)
+                } else {
+                    Modifier
+                },
         )
-    } else {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize().testTag("feed_list"),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
-        ) {
-            feedTaskItems(uiState = uiState, taskActions = taskActions)
-        }
-    }
-}
-
-@Composable
-private fun CompactHeightFeedList(
-    uiState: JournalUiState,
-    monthTitle: String,
-    captureTextFlow: StateFlow<String>,
-    taskActions: JournalTaskActions,
-    onIntent: (JournalIntent) -> Unit,
-    listState: LazyListState,
-    header: @Composable () -> Unit,
-    banners: @Composable () -> Unit,
-) {
-    val placeholder =
-        resolveJournalPlaceholderState(
-            hasLoadError = uiState.hasLoadError,
-            isLoading = uiState.isLoading,
-            isEmpty = uiState.feed.isEmpty,
-        )
-    val hasBanners = uiState.banner != null
-
-    LazyColumn(
-        state = listState,
-        modifier = Modifier.fillMaxSize().testTag("feed_list"),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
-    ) {
-        item(key = "feed_compact_header", contentType = "header") {
-            header()
-        }
-        if (uiState.isOffline) {
-            item(key = "feed_compact_offline", contentType = "offline_pill") {
-                OfflineIndicatorPill(
-                    isOffline = true,
-                    modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 8.dp),
-                )
-            }
-        }
-        if (hasBanners) {
-            item(key = "feed_compact_banners", contentType = "banners") {
-                Column { banners() }
-            }
-        }
-        stickyHeader(key = "feed_compact_quick_capture", contentType = "quick_capture") {
-            Surface(
-                color = MaterialTheme.colorScheme.background,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                QuickCaptureSection(
-                    captureTextFlow = captureTextFlow,
-                    onIntent = onIntent,
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
-                )
-            }
-        }
-        if (placeholder != null) {
-            item(key = placeholder.compactKey, contentType = placeholder.contentType) {
-                JournalFeedPlaceholder(
-                    state = placeholder,
-                    emptyTitle = stringResource(R.string.empty_feed_title, monthTitle),
-                    emptyBody = stringResource(R.string.empty_feed_body),
-                    onRetry = { onIntent(JournalIntent.RetryLoad) },
-                    tagPrefix = "feed",
-                    scrollable = false,
-                    modifier =
-                        if (placeholder == JournalPlaceholderState.LOADING) {
-                            Modifier.padding(vertical = 48.dp)
-                        } else {
-                            Modifier
-                        },
-                )
-            }
-        } else {
-            feedTaskItems(uiState = uiState, taskActions = taskActions)
-        }
     }
 }
 

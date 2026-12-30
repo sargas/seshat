@@ -7,6 +7,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -36,6 +38,7 @@ import net.neoturbine.seshat.R
 fun OfflineIndicatorPill(
     isOffline: Boolean,
     modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(0.dp),
 ) {
     val colorScheme = MaterialTheme.colorScheme
     AnimatedVisibility(
@@ -44,31 +47,33 @@ fun OfflineIndicatorPill(
         exit = shrinkVertically() + fadeOut(),
         modifier = modifier,
     ) {
-        Surface(
-            shape = RoundedCornerShape(10.dp),
-            color = colorScheme.surfaceContainerLow,
-            border = BorderStroke(1.dp, colorScheme.outlineVariant),
-            modifier =
-                Modifier
-                    .semantics { liveRegion = LiveRegionMode.Polite }
-                    .testTag("offline_indicator_pill"),
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+        Box(modifier = Modifier.padding(contentPadding)) {
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, colorScheme.outlineVariant),
+                modifier =
+                    Modifier
+                        .semantics { liveRegion = LiveRegionMode.Polite }
+                        .testTag("offline_indicator_pill"),
             ) {
-                Icon(
-                    imageVector = ImageVector.vectorResource(R.drawable.ic_cloud_off),
-                    contentDescription = null,
-                    tint = colorScheme.tertiary,
-                    modifier = Modifier.size(14.dp),
-                )
-                Text(
-                    text = stringResource(R.string.sync_offline_pill),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colorScheme.onSurfaceVariant,
-                )
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = ImageVector.vectorResource(R.drawable.ic_cloud_off),
+                        contentDescription = null,
+                        tint = colorScheme.tertiary,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.sync_offline_pill),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }

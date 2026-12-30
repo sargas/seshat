@@ -57,12 +57,7 @@ fun DailyReflectionScreen(
     ) {
         OfflineIndicatorPill(
             isOffline = uiState.isOffline,
-            modifier =
-                if (uiState.isOffline) {
-                    Modifier.padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 4.dp)
-                } else {
-                    Modifier
-                },
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 4.dp),
         )
         val placeholder =
             resolveJournalPlaceholderState(
