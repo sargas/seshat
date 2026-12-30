@@ -32,6 +32,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import net.neoturbine.seshat.app.AppLaunchIntentContract
 import net.neoturbine.seshat.app.AuthRootState
@@ -67,27 +68,23 @@ class MainActivity : ComponentActivity() {
 
         val container = (application as SeshatApplication).container
         var displayPreferences by mutableStateOf<DisplayPreferences?>(null)
-        var consentState by mutableStateOf<DiagnosticsConsentState?>(null)
-        splashScreen.setKeepOnScreenCondition { displayPreferences == null || consentState == null }
+        var initialConsentState by mutableStateOf<DiagnosticsConsentState?>(null)
+        splashScreen.setKeepOnScreenCondition { displayPreferences == null || initialConsentState == null }
 
         lifecycleScope.launch {
+            initialConsentState = container.diagnosticsConsentRepository.observeConsentState().first()
+        }
+        lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                launch {
-                    container.preferencesRepository.observeDisplayPreferences().collect { prefs ->
-                        displayPreferences = prefs
-                    }
-                }
-                launch {
-                    container.diagnosticsConsentRepository.observeConsentState().collect { consent ->
-                        consentState = consent
-                    }
+                container.preferencesRepository.observeDisplayPreferences().collect { prefs ->
+                    displayPreferences = prefs
                 }
             }
         }
 
         setContent {
             val loadedPreferences = displayPreferences ?: return@setContent
-            val loadedConsent = consentState ?: return@setContent
+            val loadedConsent = initialConsentState ?: return@setContent
 
             val systemDark = isSystemInDarkTheme()
             val useDarkTheme =
@@ -376,7 +373,19 @@ private fun SeshatSignedInRoot(
     key(userId) {
         val activeSession = remember(userId) { container.activeSession(userId) }
         val userScope = activeSession.scope
-        val accountDeletionState by authCoordinator.accountDeletionState.collectAsStateWithLifecycle()
+        val accountManagement =
+            remember(authCoordinator, activity, userScope.userId) {
+                AccountManagementActions(
+                    onSignOut = authCoordinator::signOut,
+                    onDeleteAccount = {
+                        authCoordinator.deleteAccount(
+                            activity = activity,
+                            userId = userScope.userId,
+                        )
+                    },
+                    onDismissDeleteAccountError = authCoordinator::dismissAccountDeletionError,
+                )
+            }
         val sessionViewModelStoreOwner =
             remember(activeSession, activity) {
                 object :
@@ -395,19 +404,8 @@ private fun SeshatSignedInRoot(
         CompositionLocalProvider(LocalViewModelStoreOwner provides sessionViewModelStoreOwner) {
             SeshatApp(
                 viewModelFactory = userScope.viewModelFactory,
-                journalViewModelKey = userScope.userId,
-                accountManagement =
-                    AccountManagementActions(
-                        deletionState = accountDeletionState,
-                        onSignOut = authCoordinator::signOut,
-                        onDeleteAccount = {
-                            authCoordinator.deleteAccount(
-                                activity = activity,
-                                userId = userScope.userId,
-                            )
-                        },
-                        onDismissDeleteAccountError = authCoordinator::dismissAccountDeletionError,
-                    ),
+                accountManagement = accountManagement,
+                accountDeletionState = authCoordinator.accountDeletionState,
                 openSourceLicensesRepository = container.openSourceLicensesRepository,
                 pendingReflectionLaunchId = pendingReflectionLaunchId,
                 onConsumeReflectionLaunch = onConsumeReflectionLaunch,

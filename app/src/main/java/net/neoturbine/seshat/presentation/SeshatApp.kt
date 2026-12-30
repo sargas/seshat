@@ -23,9 +23,9 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
-import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import net.neoturbine.seshat.R
 import net.neoturbine.seshat.domain.model.ReflectionStatus
 import net.neoturbine.seshat.domain.model.Task
@@ -35,19 +35,16 @@ import net.neoturbine.seshat.presentation.components.TaskEditorBottomSheet
 import net.neoturbine.seshat.presentation.journal.JournalIntent
 import net.neoturbine.seshat.presentation.journal.JournalUiState
 import net.neoturbine.seshat.presentation.journal.JournalViewModel
+import net.neoturbine.seshat.presentation.settings.AccountDeletionUiState
 import net.neoturbine.seshat.presentation.settings.AccountManagementActions
 
 @Composable
 fun SeshatApp(
     viewModelFactory: ViewModelProvider.Factory,
     modifier: Modifier = Modifier,
-    journalViewModelKey: String? = null,
-    viewModel: JournalViewModel =
-        viewModel(
-            key = journalViewModelKey,
-            factory = viewModelFactory,
-        ),
+    viewModel: JournalViewModel = viewModel(factory = viewModelFactory),
     accountManagement: AccountManagementActions = AccountManagementActions(),
+    accountDeletionState: StateFlow<AccountDeletionUiState>? = null,
     openSourceLicensesRepository: OpenSourceLicensesRepository = OpenSourceLicensesRepository.Empty,
     navController: NavHostController = rememberNavController(),
     pendingReflectionLaunchId: Long? = null,
@@ -57,8 +54,6 @@ fun SeshatApp(
     val coroutineScope = rememberCoroutineScope()
     val snackbarController = rememberSeshatSnackbarController(snackbarHostState, coroutineScope)
     val navigator = rememberSeshatNavigator(navController)
-    val journalUiState by viewModel.uiState.collectAsStateWithLifecycle()
-    val captureTextFlow = viewModel.captureText
     val onJournalIntent = remember(viewModel) { viewModel::onIntent }
 
     ResumePauseLifecycleEffect(
@@ -74,15 +69,6 @@ fun SeshatApp(
     )
 
     val windowLayout = rememberSeshatWindowLayout()
-    val navigationContent =
-        JournalNavigationContent(
-            journalUiState = journalUiState,
-            captureTextFlow = captureTextFlow,
-            onJournalIntent = onJournalIntent,
-            windowLayout = windowLayout,
-        )
-
-    val navBackStackEntry by navController.currentBackStackEntryAsState()
     val colorScheme = MaterialTheme.colorScheme
 
     Scaffold(
@@ -105,10 +91,14 @@ fun SeshatApp(
             SeshatNavigationGraph(
                 navController = navController,
                 viewModelFactory = viewModelFactory,
-                content = navigationContent,
+                journalUiStateFlow = viewModel.uiState,
+                captureTextFlow = viewModel.captureText,
+                onJournalIntent = onJournalIntent,
+                windowLayout = windowLayout,
                 navigator = navigator,
                 snackbarController = snackbarController,
                 accountManagement = accountManagement,
+                accountDeletionState = accountDeletionState,
                 openSourceLicensesRepository = openSourceLicensesRepository,
             )
         }
@@ -116,7 +106,7 @@ fun SeshatApp(
 
     HandleLaunchRequestEffect(
         pendingReflectionLaunchId = pendingReflectionLaunchId,
-        isNavGraphReady = navBackStackEntry?.destination != null,
+        navController = navController,
         refreshClockAndAwaitState = viewModel::refreshClockAndAwaitState,
         navigator = navigator,
         snackbarController = snackbarController,
@@ -132,7 +122,7 @@ fun SeshatApp(
 @Composable
 private fun HandleLaunchRequestEffect(
     pendingReflectionLaunchId: Long?,
-    isNavGraphReady: Boolean,
+    navController: NavHostController,
     refreshClockAndAwaitState: suspend () -> JournalUiState,
     navigator: SeshatNavigator,
     snackbarController: SeshatSnackbarController,
@@ -142,9 +132,9 @@ private fun HandleLaunchRequestEffect(
     val currentRefreshAndAwait by rememberUpdatedState(refreshClockAndAwaitState)
     val currentConsume by rememberUpdatedState(onConsumeReflectionLaunch)
 
-    LaunchedEffect(pendingReflectionLaunchId, isNavGraphReady, navigator, snackbarController) {
+    LaunchedEffect(pendingReflectionLaunchId, navController, navigator, snackbarController) {
         val launchId = pendingReflectionLaunchId ?: return@LaunchedEffect
-        if (!isNavGraphReady) return@LaunchedEffect
+        navController.currentBackStackEntryFlow.first()
 
         val freshState = currentRefreshAndAwait()
         currentConsume(launchId)

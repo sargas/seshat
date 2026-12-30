@@ -7,11 +7,7 @@ import androidx.compose.runtime.remember
 import androidx.navigation.NavController
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavHostController
-import kotlinx.coroutines.flow.StateFlow
 import net.neoturbine.seshat.domain.model.ReflectionStatus
-import net.neoturbine.seshat.presentation.adaptive.SeshatWindowLayout
-import net.neoturbine.seshat.presentation.journal.JournalIntent
-import net.neoturbine.seshat.presentation.journal.JournalUiState
 import net.neoturbine.seshat.presentation.navigation.SeshatRoute
 import net.neoturbine.seshat.presentation.navigation.popBackStackIfResumed
 
@@ -67,13 +63,6 @@ internal fun rememberSeshatNavigator(navController: NavHostController): SeshatNa
     remember(navController) {
         SeshatNavigator(navController)
     }
-
-internal data class JournalNavigationContent(
-    val journalUiState: JournalUiState,
-    val captureTextFlow: StateFlow<String>,
-    val onJournalIntent: (JournalIntent) -> Unit,
-    val windowLayout: SeshatWindowLayout,
-)
 
 @Composable
 internal fun DismissSnackbarOnNavigationEffect(

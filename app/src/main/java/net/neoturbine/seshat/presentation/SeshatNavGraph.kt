@@ -18,6 +18,7 @@ import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import kotlinx.coroutines.flow.StateFlow
 import net.neoturbine.seshat.R
 import net.neoturbine.seshat.domain.model.RolloverMode
 import net.neoturbine.seshat.domain.port.OpenSourceLicensesRepository
@@ -26,6 +27,8 @@ import net.neoturbine.seshat.presentation.archive.ArchiveIntent
 import net.neoturbine.seshat.presentation.archive.ArchiveMonthUiState
 import net.neoturbine.seshat.presentation.archive.ArchiveViewModel
 import net.neoturbine.seshat.presentation.components.formatMonthHeader
+import net.neoturbine.seshat.presentation.journal.JournalIntent
+import net.neoturbine.seshat.presentation.journal.JournalUiState
 import net.neoturbine.seshat.presentation.navigation.SeshatNavTransitions
 import net.neoturbine.seshat.presentation.navigation.SeshatRoute
 import net.neoturbine.seshat.presentation.rollover.MonthlyReflectionEffect
@@ -37,6 +40,7 @@ import net.neoturbine.seshat.presentation.screens.FeedScreen
 import net.neoturbine.seshat.presentation.screens.MonthlyReflectionScreen
 import net.neoturbine.seshat.presentation.screens.OpenSourceLicensesScreen
 import net.neoturbine.seshat.presentation.screens.SettingsScreen
+import net.neoturbine.seshat.presentation.settings.AccountDeletionUiState
 import net.neoturbine.seshat.presentation.settings.AccountManagementActions
 import net.neoturbine.seshat.presentation.settings.JournalExportDocumentHost
 import net.neoturbine.seshat.presentation.settings.SettingsIntent
@@ -47,10 +51,14 @@ import java.util.Locale
 internal fun SeshatNavigationGraph(
     navController: NavHostController,
     viewModelFactory: ViewModelProvider.Factory,
-    content: JournalNavigationContent,
+    journalUiStateFlow: StateFlow<JournalUiState>,
+    captureTextFlow: StateFlow<String>,
+    onJournalIntent: (JournalIntent) -> Unit,
+    windowLayout: SeshatWindowLayout,
     navigator: SeshatNavigator,
     snackbarController: SeshatSnackbarController,
     accountManagement: AccountManagementActions = AccountManagementActions(),
+    accountDeletionState: StateFlow<AccountDeletionUiState>? = null,
     openSourceLicensesRepository: OpenSourceLicensesRepository = OpenSourceLicensesRepository.Empty,
 ) {
     NavHost(
@@ -70,25 +78,22 @@ internal fun SeshatNavigationGraph(
     ) {
         composable<SeshatRoute.Feed> {
             NavDestinationSurface {
-                FeedScreen(
-                    uiState = content.journalUiState,
-                    captureTextFlow = content.captureTextFlow,
-                    onIntent = content.onJournalIntent,
-                    onOpenRollover = { navigator.openDrillDown(SeshatRoute.MonthlyReflection) },
-                    onOpenDailyReflection = { navigator.openDrillDown(SeshatRoute.DailyReflection) },
-                    onOpenArchive = { navigator.openDrillDown(SeshatRoute.Archive) },
-                    onOpenSettings = { navigator.openDrillDown(SeshatRoute.Settings) },
-                    windowLayout = content.windowLayout,
+                FeedDestination(
+                    journalUiStateFlow = journalUiStateFlow,
+                    captureTextFlow = captureTextFlow,
+                    onIntent = onJournalIntent,
+                    navigator = navigator,
+                    windowLayout = windowLayout,
                 )
             }
         }
         composable<SeshatRoute.DailyReflection> {
             NavDestinationSurface {
-                DailyReflectionScreen(
-                    uiState = content.journalUiState,
-                    onIntent = content.onJournalIntent,
-                    onNavigateBack = navigator::navigateBack,
-                    windowLayout = content.windowLayout,
+                DailyReflectionDestination(
+                    journalUiStateFlow = journalUiStateFlow,
+                    onIntent = onJournalIntent,
+                    navigator = navigator,
+                    windowLayout = windowLayout,
                 )
             }
         }
@@ -99,7 +104,7 @@ internal fun SeshatNavigationGraph(
                     viewModelFactory = viewModelFactory,
                     navigator = navigator,
                     snackbarController = snackbarController,
-                    windowLayout = content.windowLayout,
+                    windowLayout = windowLayout,
                 )
             }
         }
@@ -114,6 +119,7 @@ internal fun SeshatNavigationGraph(
                     entry = entry,
                     viewModelFactory = viewModelFactory,
                     accountManagement = accountManagement,
+                    accountDeletionState = accountDeletionState,
                     navigator = navigator,
                     snackbarController = snackbarController,
                 )
@@ -140,6 +146,43 @@ private fun NavDestinationSurface(content: @Composable () -> Unit) {
     ) {
         content()
     }
+}
+
+@Composable
+private fun FeedDestination(
+    journalUiStateFlow: StateFlow<JournalUiState>,
+    captureTextFlow: StateFlow<String>,
+    onIntent: (JournalIntent) -> Unit,
+    navigator: SeshatNavigator,
+    windowLayout: SeshatWindowLayout,
+) {
+    val journalUiState by journalUiStateFlow.collectAsStateWithLifecycle()
+    FeedScreen(
+        uiState = journalUiState,
+        captureTextFlow = captureTextFlow,
+        onIntent = onIntent,
+        onOpenRollover = { navigator.openDrillDown(SeshatRoute.MonthlyReflection) },
+        onOpenDailyReflection = { navigator.openDrillDown(SeshatRoute.DailyReflection) },
+        onOpenArchive = { navigator.openDrillDown(SeshatRoute.Archive) },
+        onOpenSettings = { navigator.openDrillDown(SeshatRoute.Settings) },
+        windowLayout = windowLayout,
+    )
+}
+
+@Composable
+private fun DailyReflectionDestination(
+    journalUiStateFlow: StateFlow<JournalUiState>,
+    onIntent: (JournalIntent) -> Unit,
+    navigator: SeshatNavigator,
+    windowLayout: SeshatWindowLayout,
+) {
+    val journalUiState by journalUiStateFlow.collectAsStateWithLifecycle()
+    DailyReflectionScreen(
+        uiState = journalUiState,
+        onIntent = onIntent,
+        onNavigateBack = navigator::navigateBack,
+        windowLayout = windowLayout,
+    )
 }
 
 @Composable
@@ -204,11 +247,19 @@ private fun SettingsDestination(
     entry: NavBackStackEntry,
     viewModelFactory: ViewModelProvider.Factory,
     accountManagement: AccountManagementActions,
+    accountDeletionState: StateFlow<AccountDeletionUiState>?,
     navigator: SeshatNavigator,
     snackbarController: SeshatSnackbarController,
     settingsViewModel: SettingsViewModel = viewModel(viewModelStoreOwner = entry, factory = viewModelFactory),
 ) {
     val settingsState by settingsViewModel.uiState.collectAsStateWithLifecycle()
+    val resolvedAccountManagement =
+        if (accountDeletionState != null) {
+            val deletionState by accountDeletionState.collectAsStateWithLifecycle()
+            accountManagement.copy(deletionState = deletionState)
+        } else {
+            accountManagement
+        }
     val currentResources by rememberUpdatedState(LocalResources.current)
     val currentSnackbarController by rememberUpdatedState(snackbarController)
 
@@ -228,7 +279,7 @@ private fun SettingsDestination(
         uiState = settingsState,
         onIntent = settingsViewModel::onIntent,
         onNavigateBack = navigator::navigateBack,
-        accountManagement = accountManagement,
+        accountManagement = resolvedAccountManagement,
         onOpenLicenses = { navigator.openDrillDown(SeshatRoute.OpenSourceLicenses) },
     )
 }

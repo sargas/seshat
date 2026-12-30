@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
@@ -22,7 +21,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.rememberNavController
 import net.neoturbine.seshat.presentation.adaptive.SeshatWindowLayout
 import net.neoturbine.seshat.testutil.SeshatUiTestHarness
@@ -177,14 +175,6 @@ class SeshatNavigationTransitionsRobolectricTest {
                 val coroutineScope = rememberCoroutineScope()
                 val snackbarController = rememberSeshatSnackbarController(snackbarHostState, coroutineScope)
                 val navigator = rememberSeshatNavigator(navController)
-                val journalUiState by harness.journalViewModel.uiState.collectAsStateWithLifecycle()
-                val content =
-                    JournalNavigationContent(
-                        journalUiState = journalUiState,
-                        captureTextFlow = harness.journalViewModel.captureText,
-                        onJournalIntent = harness.journalViewModel::onIntent,
-                        windowLayout = SeshatWindowLayout.CompactPortrait,
-                    )
 
                 Box(
                     modifier =
@@ -195,7 +185,10 @@ class SeshatNavigationTransitionsRobolectricTest {
                     SeshatNavigationGraph(
                         navController = navController,
                         viewModelFactory = harness.viewModelFactory,
-                        content = content,
+                        journalUiStateFlow = harness.journalViewModel.uiState,
+                        captureTextFlow = harness.journalViewModel.captureText,
+                        onJournalIntent = harness.journalViewModel::onIntent,
+                        windowLayout = SeshatWindowLayout.CompactPortrait,
                         navigator = navigator,
                         snackbarController = snackbarController,
                     )

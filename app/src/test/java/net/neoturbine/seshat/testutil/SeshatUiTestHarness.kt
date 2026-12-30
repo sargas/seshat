@@ -120,10 +120,7 @@ class SeshatUiTestHarness(
     val journalViewModel: JournalViewModel
         get() {
             val session = container.activeSession(defaultAccount.uid)
-            return ViewModelProvider(session, session.scope.viewModelFactory)[
-                session.userId,
-                JournalViewModel::class.java,
-            ]
+            return ViewModelProvider(session, session.scope.viewModelFactory)[JournalViewModel::class.java]
         }
 
     fun simulateProcessDeathForJournalViewModel() {

@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToKey
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CompletableDeferred
@@ -19,6 +20,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import net.neoturbine.seshat.app.AccountDeletionOutcome
 import net.neoturbine.seshat.app.AppLaunchIntentContract
 import net.neoturbine.seshat.app.AuthRootState
 import net.neoturbine.seshat.app.SeshatApplication
@@ -61,21 +63,19 @@ class MainActivityRobolectricTest {
     @Test
     fun `MainActivity persists launch request counter across recreation so warm reflection taps get fresh ids`() {
         val app = ApplicationProvider.getApplicationContext<SeshatApplication>()
-        val alice = UserAccount(uid = "alice_uid_123", displayName = "Example User", email = "example@example.com")
-        val authFlow = MutableStateFlow<UserAccount?>(alice)
+        val authFlow = MutableStateFlow<UserAccount?>(null)
+        val autoSignInGate = CompletableDeferred<Boolean>()
         val originalContainer = app.container
         app.container =
             createTestSeshatContainer(
                 context = app,
+                authController =
+                    FakeGoogleCredentialAuthController(
+                        onAttemptAutoSignIn = { autoSignInGate.await() },
+                    ),
                 authSessionRepository = FakeAuthSessionRepository(accountFlow = authFlow),
                 preferencesRepository =
                     FakeJournalPreferencesRepository(DisplayPreferences(themePreference = ThemePreference.LIGHT)),
-                taskRepositoryFactory = {
-                    FakeTaskRepository(
-                        initialMonth = YearMonth.of(2026, 11),
-                        initialTasks = listOf(priorDayTask()),
-                    )
-                },
             )
 
         var controller: ActivityController<MainActivity>? = null
@@ -107,6 +107,7 @@ class MainActivityRobolectricTest {
             activityController.newIntent(journalIntent)
             assertNull(activityController.get().pendingReflectionLaunchId)
         } finally {
+            autoSignInGate.complete(false)
             controller?.destroy()
             app.container = originalContainer
         }
@@ -380,6 +381,56 @@ class MainActivityRobolectricTest {
         composeTestRule.onNodeWithTag("auth_screen").assertIsDisplayed()
         composeTestRule.onNodeWithTag("onboarding_welcome_screen").assertDoesNotExist()
         assertFalse(consentRepo.consentState.value.isEnabled)
+    }
+
+    @Test
+    fun `SeshatAuthenticatedRoot reflects live account deletion errors in SettingsDestination`() {
+        val app = ApplicationProvider.getApplicationContext<SeshatApplication>()
+        val alice = UserAccount(uid = "alice_uid_123", displayName = "Example User", email = "example@example.com")
+        val authFlow = MutableStateFlow<UserAccount?>(alice)
+        val container =
+            createTestSeshatContainer(
+                context = app,
+                ioDispatcher = Dispatchers.Unconfined,
+                authController =
+                    FakeGoogleCredentialAuthController(
+                        onDeleteAccount = { AccountDeletionOutcome.OFFLINE },
+                    ),
+                authSessionRepository = FakeAuthSessionRepository(accountFlow = authFlow),
+                preferencesRepository =
+                    FakeJournalPreferencesRepository(DisplayPreferences(themePreference = ThemePreference.LIGHT)),
+                diagnosticsConsentRepository =
+                    FakeDiagnosticsConsentRepository(DiagnosticsConsentState(hasCompletedOnboarding = true)),
+            )
+
+        composeTestRule.setContent {
+            SeshatTheme(darkTheme = false, dynamicColor = false) {
+                SeshatAuthenticatedRoot(
+                    activity = composeTestRule.activity,
+                    container = container,
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("header_overflow_menu_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("menu_settings").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_list").performScrollToKey("section_durability")
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_delete_account_button").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_delete_account_confirm_button").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("settings_delete_account_error_dialog").assertIsDisplayed()
+        composeTestRule
+            .onNodeWithText(app.getString(R.string.settings_delete_account_error_offline))
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithTag("settings_delete_account_error_dismiss_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_delete_account_error_dialog").assertDoesNotExist()
     }
 
     private fun priorDayTask(): Task =
