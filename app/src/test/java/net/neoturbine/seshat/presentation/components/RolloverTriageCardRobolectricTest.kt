@@ -4,12 +4,14 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -25,6 +27,7 @@ import net.neoturbine.seshat.presentation.rollover.RolloverTriageItem
 import net.neoturbine.seshat.testutil.testTask
 import net.neoturbine.seshat.ui.theme.SeshatTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -282,13 +285,21 @@ class RolloverTriageCardRobolectricTest {
         }
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("rollover_error_banner").assertIsDisplayed()
+        val initialButtonTop = composeTestRule.onNodeWithTag("rollover_commit_button").getUnclippedBoundsInRoot().top
 
         composeTestRule.mainClock.autoAdvance = false
         try {
             composeTestRule.onNodeWithTag("rollover_error_dismiss_button").performClick()
+            assertFalse(hasCommitError)
+            composeTestRule.runOnUiThread { Snapshot.sendApplyNotifications() }
             composeTestRule.mainClock.advanceTimeByFrame()
-            composeTestRule.mainClock.advanceTimeBy(50L)
+            composeTestRule.mainClock.advanceTimeBy(100L)
             composeTestRule.onNodeWithTag("rollover_error_banner").assertExists()
+            val midButtonTop = composeTestRule.onNodeWithTag("rollover_commit_button").getUnclippedBoundsInRoot().top
+            assertTrue(
+                "Expected commit button ($midButtonTop) to animate upward from $initialButtonTop",
+                midButtonTop < initialButtonTop,
+            )
         } finally {
             composeTestRule.mainClock.autoAdvance = true
         }

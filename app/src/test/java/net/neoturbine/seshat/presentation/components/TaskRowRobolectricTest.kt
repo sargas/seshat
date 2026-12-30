@@ -4,12 +4,15 @@ import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -17,10 +20,12 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.core.graphics.get
 import net.neoturbine.seshat.domain.model.TaskStatus
 import net.neoturbine.seshat.testutil.testTask
 import net.neoturbine.seshat.ui.theme.SeshatTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -149,8 +154,12 @@ class TaskRowRobolectricTest {
 
     @Test
     fun `CarryoverPill switches between compact accessible badge and verbose text pill`() {
+        var defaultContainerColor = Color.Unspecified
+        var customContainerColor = Color.Unspecified
         composeTestRule.setContent {
-            SeshatTheme {
+            SeshatTheme(darkTheme = false) {
+                defaultContainerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                customContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh
                 Column {
                     CarryoverPill(
                         carryoverCount = 2,
@@ -159,7 +168,7 @@ class TaskRowRobolectricTest {
                     CarryoverPill(
                         carryoverCount = 2,
                         verbose = true,
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        containerColor = customContainerColor,
                         modifier = Modifier.testTag("verbose_pill"),
                     )
                 }
@@ -167,16 +176,25 @@ class TaskRowRobolectricTest {
         }
         composeTestRule.waitForIdle()
 
-        // Compact pill exposes full description on Surface and clears abbreviated text semantics
+        // Compact pill exposes full description on Surface and clears abbreviated text ("2 mo") semantics
         composeTestRule.onNodeWithTag("compact_pill").assert(
             SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("Carried over 2 months")),
         )
-        composeTestRule.onNodeWithText("2 mos", useUnmergedTree = true).assertDoesNotExist()
+        composeTestRule.onNodeWithText("2 mo", useUnmergedTree = true).assertDoesNotExist()
 
         // Verbose pill exposes readable text directly without duplicating contentDescription
         composeTestRule.onNodeWithTag("verbose_pill").assert(
             SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription),
         )
         composeTestRule.onNodeWithText("Carried over 2 months").assertIsDisplayed()
+
+        // Custom containerColor is applied to the verbose pill surface and differs from default
+        val compactBitmap = composeTestRule.onNodeWithTag("compact_pill").captureToImage().asAndroidBitmap()
+        val verboseBitmap = composeTestRule.onNodeWithTag("verbose_pill").captureToImage().asAndroidBitmap()
+        val compactBg = Color(compactBitmap[compactBitmap.width / 2, 1])
+        val verboseBg = Color(verboseBitmap[verboseBitmap.width / 2, 1])
+        assertEquals(defaultContainerColor, compactBg)
+        assertEquals(customContainerColor, verboseBg)
+        assertNotEquals(compactBg, verboseBg)
     }
 }
