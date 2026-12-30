@@ -1,12 +1,11 @@
 package net.neoturbine.seshat.widget
 
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
@@ -16,6 +15,7 @@ import net.neoturbine.seshat.domain.model.ReflectionSnapshot
 import net.neoturbine.seshat.domain.model.ReflectionStatus
 import net.neoturbine.seshat.domain.model.Task
 import net.neoturbine.seshat.domain.model.UserAccount
+import net.neoturbine.seshat.domain.port.ConnectivityRepository
 import net.neoturbine.seshat.domain.port.DiagnosticReporter
 import net.neoturbine.seshat.domain.port.TaskRepository
 import net.neoturbine.seshat.domain.usecase.EvaluateReflectionStatusUseCase
@@ -31,11 +31,6 @@ import org.junit.Test
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
-import java.util.Collections
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.locks.LockSupport
-import kotlin.concurrent.thread
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ReflectionWidgetCoordinatorTest {
@@ -44,20 +39,54 @@ class ReflectionWidgetCoordinatorTest {
     private val bob = UserAccount(uid = "bob_uid_456", displayName = "Bob", email = "bob@example.com")
 
     @Test
-    fun `lifecycle callbacks schedule work only while widgets exist and cancel on removal`() {
+    fun `onWidgetUpdated schedules signed-in work, skips signed-out work, and ignores empty ids`() {
+        val authRepo = FakeAuthSessionRepository(alice)
         val surface = FakeWidgetSurface(installed = true)
         val scheduler = FakeWorkScheduler()
-        val coordinator = createCoordinator(account = alice, surface = surface, scheduler = scheduler)
+        val coordinator = createCoordinator(authSessionRepository = authRepo, surface = surface, scheduler = scheduler)
 
-        coordinator.onWidgetEnabled()
-        assertEquals(listOf("periodic", "immediate"), scheduler.events)
+        // Empty ids are a no-op
+        coordinator.onWidgetUpdated(intArrayOf())
+        assertTrue(surface.idRenders.isEmpty())
+        assertTrue(scheduler.events.isEmpty())
+
+        // Prior foreground status is NOT cached as stale state for newly added widgets
+        coordinator.observerForUser(alice.uid).onReflectionStatusChanged(ReflectionStatus.DAILY_PENDING)
+        surface.renders.clear()
+        scheduler.events.clear()
 
         coordinator.onWidgetUpdated(intArrayOf(10, 11))
         assertEquals(listOf(listOf(10, 11) to ReflectionWidgetState.UNAVAILABLE), surface.idRenders)
-        assertEquals(listOf("periodic", "immediate", "periodic", "immediate"), scheduler.events)
+        assertEquals(listOf("periodic", "immediate"), scheduler.events)
 
+        // Signed out renders SIGNED_OUT and schedules zero WorkManager work
+        authRepo.setAccount(null)
+        scheduler.events.clear()
+        coordinator.onWidgetUpdated(intArrayOf(12))
+        assertEquals(listOf(12) to ReflectionWidgetState.SIGNED_OUT, surface.idRenders.last())
+        assertTrue(scheduler.events.isEmpty())
+
+        // Removing all widgets cancels all scheduled work
         coordinator.onAllWidgetsRemoved()
-        assertEquals(listOf("periodic", "immediate", "periodic", "immediate", "cancelAll"), scheduler.events)
+        assertEquals(listOf("cancelAll"), scheduler.events)
+    }
+
+    @Test
+    fun `onAuthTransition skips WorkManager completely when no widgets are installed`() {
+        val authRepo = FakeAuthSessionRepository(alice)
+        val surface = FakeWidgetSurface(installed = false)
+        val scheduler = FakeWorkScheduler()
+        val coordinator = createCoordinator(authSessionRepository = authRepo, surface = surface, scheduler = scheduler)
+
+        authRepo.setAccount(null)
+        coordinator.onAuthTransition(null)
+        assertTrue(surface.renders.isEmpty())
+        assertTrue(scheduler.events.isEmpty())
+
+        authRepo.setAccount(bob)
+        coordinator.onAuthTransition(bob.uid)
+        assertTrue(surface.renders.isEmpty())
+        assertTrue(scheduler.events.isEmpty())
     }
 
     @Test
@@ -80,34 +109,59 @@ class ReflectionWidgetCoordinatorTest {
             assertEquals(WidgetRefreshOutcome.SUCCESS, coordinator.refreshNow())
             assertEquals(listOf("cancelAll"), scheduler.events)
             assertTrue(surface.renders.isEmpty())
-            assertEquals(false, repoRequested)
+            assertFalse(repoRequested)
         }
 
     @Test
-    fun `refreshNow renders signed out state when no account is active`() =
+    fun `refreshNow renders signed out and cancels all work when no account is active`() =
         runTest {
             val surface = FakeWidgetSurface(installed = true)
-            val coordinator = createCoordinator(account = null, surface = surface)
+            val scheduler = FakeWorkScheduler()
+            val coordinator = createCoordinator(account = null, surface = surface, scheduler = scheduler)
 
             assertEquals(WidgetRefreshOutcome.SUCCESS, coordinator.refreshNow())
             assertEquals(listOf(ReflectionWidgetState.SIGNED_OUT), surface.renders)
+            assertEquals(listOf("cancelAll"), scheduler.events)
         }
 
     @Test
-    fun `refreshNow when offline retries immediate refreshes and enqueues reconnect only for periodic refreshes`() =
+    fun `refreshNow when offline renders UNAVAILABLE and retries, or returns SUCCESS if superseded`() =
         runTest {
             val surface = FakeWidgetSurface(installed = true)
             val scheduler = FakeWorkScheduler()
             val coordinator =
                 createCoordinator(account = alice, isOffline = true, surface = surface, scheduler = scheduler)
 
-            assertEquals(WidgetRefreshOutcome.RETRY, coordinator.refreshNow(enqueueReconnectOnOffline = false))
+            assertEquals(WidgetRefreshOutcome.RETRY, coordinator.refreshNow())
             assertEquals(listOf(ReflectionWidgetState.UNAVAILABLE), surface.renders)
             assertTrue(scheduler.events.isEmpty())
 
-            assertEquals(WidgetRefreshOutcome.SUCCESS, coordinator.refreshNow(enqueueReconnectOnOffline = true))
-            assertEquals(listOf(ReflectionWidgetState.UNAVAILABLE, ReflectionWidgetState.UNAVAILABLE), surface.renders)
-            assertEquals(listOf("immediate"), scheduler.events)
+            // When sign-out supersedes an offline refresh mid-flight, SIGNED_OUT is preserved and outcome is SUCCESS
+            val authRepo = FakeAuthSessionRepository(alice)
+            val supersededSurface = FakeWidgetSurface(installed = true)
+            val supersededScheduler = FakeWorkScheduler()
+            lateinit var supersededCoordinator: ReflectionWidgetCoordinator
+            val racingConnectivity =
+                object : ConnectivityRepository {
+                    override fun observeIsOffline(): Flow<Boolean> = flowOf(true)
+
+                    override fun isCurrentlyOffline(): Boolean {
+                        authRepo.setAccount(null)
+                        supersededCoordinator.onAuthTransition(null)
+                        return true
+                    }
+                }
+            supersededCoordinator =
+                createCoordinator(
+                    authSessionRepository = authRepo,
+                    connectivityRepository = racingConnectivity,
+                    surface = supersededSurface,
+                    scheduler = supersededScheduler,
+                )
+
+            assertEquals(WidgetRefreshOutcome.SUCCESS, supersededCoordinator.refreshNow())
+            assertEquals(listOf(ReflectionWidgetState.SIGNED_OUT), supersededSurface.renders)
+            assertEquals(listOf("cancelAll"), supersededScheduler.events)
         }
 
     @Test
@@ -131,7 +185,7 @@ class ReflectionWidgetCoordinatorTest {
             assertEquals(listOf(ReflectionWidgetState.UNAVAILABLE), surface.renders)
             assertEquals(1, recordedErrors.size)
             assertEquals("widget_refresh", recordedErrors.single().first)
-            assertEquals("false", recordedErrors.single().second["is_timeout"])
+            assertEquals(mapOf("is_timeout" to "false"), recordedErrors.single().second)
 
             val hangingRepo =
                 object : TaskRepository by FakeTaskRepository(november) {
@@ -159,7 +213,7 @@ class ReflectionWidgetCoordinatorTest {
             assertEquals(listOf(ReflectionWidgetState.UNAVAILABLE), timeoutSurface.renders)
             assertEquals(2, recordedErrors.size)
             assertEquals("widget_refresh", recordedErrors.last().first)
-            assertEquals("true", recordedErrors.last().second["is_timeout"])
+            assertEquals(mapOf("is_timeout" to "true"), recordedErrors.last().second)
         }
 
     @Test
@@ -225,7 +279,7 @@ class ReflectionWidgetCoordinatorTest {
         }
 
     @Test
-    fun `sign-out during in-flight refresh clears immediately and drops stale result`() =
+    fun `sign-out during in-flight refresh clears to SIGNED_OUT, cancels all work, and drops stale result`() =
         runTest {
             val gate = CompletableDeferred<Unit>()
             val authRepo = FakeAuthSessionRepository(alice)
@@ -249,7 +303,7 @@ class ReflectionWidgetCoordinatorTest {
             coordinator.onAuthTransition(null)
 
             assertEquals(listOf(ReflectionWidgetState.SIGNED_OUT), surface.renders)
-            assertEquals(listOf("cancelImmediate"), scheduler.events)
+            assertEquals(listOf("cancelAll"), scheduler.events)
 
             // In-flight snapshot completes after sign-out -> must NOT overwrite SIGNED_OUT
             gate.complete(Unit)
@@ -260,7 +314,7 @@ class ReflectionWidgetCoordinatorTest {
         }
 
     @Test
-    fun `account switch clears prior user status immediately and drops stale in-flight result`() =
+    fun `account switch clears prior user status immediately, reschedules work, and drops stale in-flight result`() =
         runTest {
             val aliceGate = CompletableDeferred<Unit>()
             val authRepo = FakeAuthSessionRepository(alice)
@@ -285,7 +339,7 @@ class ReflectionWidgetCoordinatorTest {
             coordinator.onAuthTransition(bob.uid)
 
             assertEquals(listOf(ReflectionWidgetState.UNAVAILABLE), surface.renders)
-            assertEquals(listOf("cancelImmediate", "periodic", "immediate"), scheduler.events)
+            assertEquals(listOf("periodic", "immediate"), scheduler.events)
 
             // Bob's refresh succeeds with CLEAR
             assertEquals(WidgetRefreshOutcome.SUCCESS, coordinator.refreshNow())
@@ -318,10 +372,12 @@ class ReflectionWidgetCoordinatorTest {
         aliceObserver.onReflectionStatusChanged(ReflectionStatus.MONTHLY_PENDING)
         assertEquals(listOf(ReflectionWidgetState.DAILY_PENDING), surface.renders)
 
-        // When no widgets are installed, observer is a no-op
+        // When no widgets are installed, observer is a no-op with zero WorkManager calls
+        scheduler.events.clear()
         surface.installed = false
         coordinator.observerForUser(bob.uid).onReflectionStatusChanged(ReflectionStatus.CLEAR)
         assertEquals(listOf(ReflectionWidgetState.DAILY_PENDING), surface.renders)
+        assertTrue(scheduler.events.isEmpty())
     }
 
     @Test
@@ -392,165 +448,6 @@ class ReflectionWidgetCoordinatorTest {
             assertEquals(listOf(ReflectionWidgetState.CLEAR), surface.renders)
         }
 
-    @Test
-    fun `onWidgetUpdated restores same-day foreground status and ignores stale date or other user`() {
-        val authRepo = FakeAuthSessionRepository(alice)
-        val clock = FakeClockProvider(today = LocalDate.of(2026, 11, 27))
-        val surface = FakeWidgetSurface(installed = false)
-        val coordinator = createCoordinator(authSessionRepository = authRepo, clock = clock, surface = surface)
-
-        // Foreground emits status while no widgets are installed yet
-        coordinator.observerForUser(alice.uid).onReflectionStatusChanged(ReflectionStatus.DAILY_PENDING)
-        assertTrue(surface.renders.isEmpty())
-
-        // User adds widget on the same day -> renders cached DAILY_PENDING immediately
-        surface.installed = true
-        coordinator.onWidgetUpdated(intArrayOf(42))
-        assertEquals(listOf(listOf(42) to ReflectionWidgetState.DAILY_PENDING), surface.idRenders)
-
-        // Next calendar day -> cached status is stale, falls back to UNAVAILABLE
-        clock.jumpTo(LocalDate.of(2026, 11, 28))
-        coordinator.onWidgetUpdated(intArrayOf(43))
-        assertEquals(listOf(43) to ReflectionWidgetState.UNAVAILABLE, surface.idRenders.last())
-
-        // Re-cache today's status, then switch account -> never leaked to Bob
-        coordinator.observerForUser(alice.uid).onReflectionStatusChanged(ReflectionStatus.MONTHLY_PENDING)
-        authRepo.setAccount(bob)
-        coordinator.onAuthTransition(bob.uid)
-        coordinator.onWidgetUpdated(intArrayOf(44))
-        assertEquals(listOf(44) to ReflectionWidgetState.UNAVAILABLE, surface.idRenders.last())
-    }
-
-    @Test
-    fun `onWidgetUpdated while signed out renders signed out without enqueueing immediate refresh`() {
-        val surface = FakeWidgetSurface(installed = true)
-        val scheduler = FakeWorkScheduler()
-        val coordinator = createCoordinator(account = null, surface = surface, scheduler = scheduler)
-
-        coordinator.onWidgetUpdated(intArrayOf(7))
-
-        assertEquals(listOf(listOf(7) to ReflectionWidgetState.SIGNED_OUT), surface.idRenders)
-        assertEquals(listOf("periodic"), scheduler.events)
-    }
-
-    @Test
-    fun `concurrent sign-out during refresh publication never ends with prior user status`() {
-        val authRepo = FakeAuthSessionRepository(alice)
-        val renderEntered = CountDownLatch(1)
-        val allowRenderFinish = CountDownLatch(1)
-        val renders = Collections.synchronizedList(mutableListOf<ReflectionWidgetState>())
-        val blockingSurface =
-            object : ReflectionWidgetSurface {
-                override fun hasInstalledWidgets(): Boolean = true
-
-                override fun renderIfInstalled(state: ReflectionWidgetState): Boolean {
-                    renders += state
-                    if (state == ReflectionWidgetState.DAILY_PENDING) {
-                        renderEntered.countDown()
-                        assertTrue(allowRenderFinish.await(5, TimeUnit.SECONDS))
-                    }
-                    return true
-                }
-
-                override fun renderForIds(
-                    appWidgetIds: IntArray,
-                    state: ReflectionWidgetState,
-                ) {
-                    renders += state
-                }
-            }
-        val repo =
-            FakeTaskRepository(
-                initialMonth = november,
-                initialTasks = listOf(testTask(id = "nov-1", title = "Alice task")),
-            )
-        val coordinator =
-            createCoordinator(
-                authSessionRepository = authRepo,
-                surface = blockingSurface,
-                taskRepositoryForUser = { repo },
-            )
-
-        runBlocking {
-            val refreshJob = launch(Dispatchers.Default) { coordinator.refreshNow() }
-            assertTrue(renderEntered.await(5, TimeUnit.SECONDS))
-
-            val signOutThread =
-                thread(name = "widget-signout-contention") {
-                    authRepo.setAccount(null)
-                    coordinator.onAuthTransition(null)
-                }
-            awaitThreadBlocked(signOutThread)
-            allowRenderFinish.countDown()
-
-            refreshJob.join()
-            signOutThread.join(5_000)
-            assertFalse(signOutThread.isAlive)
-        }
-
-        // Because stateLock serializes render + sign-out, SIGNED_OUT is guaranteed to be last.
-        assertEquals(listOf(ReflectionWidgetState.DAILY_PENDING, ReflectionWidgetState.SIGNED_OUT), renders.toList())
-    }
-
-    @Test
-    fun `stale worker without installed widgets cannot cancel work scheduled for newly installed widget`() {
-        val cancelStarted = CountDownLatch(1)
-        val allowCancelFinish = CountDownLatch(1)
-        val schedulerEvents = Collections.synchronizedList(mutableListOf<String>())
-        val surface = FakeWidgetSurface(installed = false)
-        val blockingScheduler =
-            object : ReflectionWidgetWorkScheduler {
-                override fun schedulePeriodicRefresh() {
-                    schedulerEvents += "periodic"
-                }
-
-                override fun enqueueImmediateRefresh() {
-                    schedulerEvents += "immediate"
-                }
-
-                override fun cancelImmediateRefresh() {
-                    schedulerEvents += "cancelImmediate"
-                }
-
-                override fun cancelAllWork() {
-                    schedulerEvents += "cancelAll"
-                    cancelStarted.countDown()
-                    assertTrue(allowCancelFinish.await(5, TimeUnit.SECONDS))
-                }
-            }
-        val coordinator = createCoordinator(account = alice, surface = surface, scheduler = blockingScheduler)
-
-        runBlocking {
-            val staleWorkerJob = launch(Dispatchers.Default) { coordinator.refreshNow() }
-            assertTrue(cancelStarted.await(5, TimeUnit.SECONDS))
-
-            // User adds a widget while the stale worker is still in its no-widgets cleanup path
-            val installThread =
-                thread(name = "widget-install-contention") {
-                    surface.installed = true
-                    coordinator.onWidgetEnabled()
-                }
-            awaitThreadBlocked(installThread)
-            allowCancelFinish.countDown()
-
-            staleWorkerJob.join()
-            installThread.join(5_000)
-            assertFalse(installThread.isAlive)
-        }
-
-        // Because stateLock serializes check+cancel with onWidgetEnabled, cancelAll finishes
-        // strictly BEFORE the newly installed widget schedules periodic + immediate work.
-        assertEquals(listOf("cancelAll", "periodic", "immediate"), schedulerEvents.toList())
-    }
-
-    private fun awaitThreadBlocked(target: Thread) {
-        val deadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
-        while (target.state != Thread.State.BLOCKED && System.nanoTime() < deadlineNanos) {
-            LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(1))
-        }
-        assertEquals("Expected ${target.name} to contend on stateLock", Thread.State.BLOCKED, target.state)
-    }
-
     private fun dailyPendingSnapshot(task: Task) =
         ReflectionSnapshot(
             meta = JournalMeta(activeYearMonth = november),
@@ -573,6 +470,7 @@ class ReflectionWidgetCoordinatorTest {
         account: UserAccount? = alice,
         authSessionRepository: FakeAuthSessionRepository = FakeAuthSessionRepository(account),
         isOffline: Boolean = false,
+        connectivityRepository: ConnectivityRepository = FakeConnectivityRepository(isOffline),
         clock: FakeClockProvider = FakeClockProvider(today = LocalDate.of(2026, 11, 27)),
         surface: ReflectionWidgetSurface = FakeWidgetSurface(installed = true),
         scheduler: ReflectionWidgetWorkScheduler = FakeWorkScheduler(),
@@ -582,7 +480,7 @@ class ReflectionWidgetCoordinatorTest {
     ): ReflectionWidgetCoordinator =
         ReflectionWidgetCoordinator(
             authSessionRepository = authSessionRepository,
-            connectivityRepository = FakeConnectivityRepository(isOffline),
+            connectivityRepository = connectivityRepository,
             clockProvider = clock,
             evaluateReflectionStatusUseCase = EvaluateReflectionStatusUseCase(),
             taskRepositoryForUser = taskRepositoryForUser,

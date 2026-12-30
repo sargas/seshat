@@ -15,14 +15,12 @@ import androidx.work.WorkManager
 import androidx.work.testing.SynchronousExecutor
 import androidx.work.testing.TestListenableWorkerBuilder
 import androidx.work.testing.WorkManagerTestInitHelper
-import androidx.work.workDataOf
 import kotlinx.coroutines.test.runTest
 import net.neoturbine.seshat.MainActivity
 import net.neoturbine.seshat.R
 import net.neoturbine.seshat.app.AppLaunchIntentContract
 import net.neoturbine.seshat.app.SeshatApplication
 import net.neoturbine.seshat.app.SeshatContainer
-import net.neoturbine.seshat.app.SeshatWorkerFactory
 import net.neoturbine.seshat.domain.model.UserAccount
 import net.neoturbine.seshat.testutil.FakeAuthSessionRepository
 import net.neoturbine.seshat.testutil.FakeClockProvider
@@ -38,6 +36,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.mockito.Mockito.mock
+import org.mockito.Mockito.`when`
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -47,6 +47,9 @@ import java.time.YearMonth
 @RunWith(RobolectricTestRunner::class)
 @Config(application = SeshatApplication::class)
 class ReflectionWidgetLifecycleRobolectricTest {
+    private val alice =
+        UserAccount(uid = "alice_uid_123", displayName = "Example User", email = "example@example.com")
+
     private lateinit var app: SeshatApplication
     private lateinit var context: Context
     private lateinit var authRepo: FakeAuthSessionRepository
@@ -57,10 +60,7 @@ class ReflectionWidgetLifecycleRobolectricTest {
     fun setUp() {
         app = ApplicationProvider.getApplicationContext()
         context = app
-        authRepo =
-            FakeAuthSessionRepository(
-                UserAccount(uid = "alice_uid_123", displayName = "Example User", email = "example@example.com"),
-            )
+        authRepo = FakeAuthSessionRepository(alice)
         connectivityRepo = FakeConnectivityRepository(initialOffline = false)
         taskRepository = FakeTaskRepository(YearMonth.of(2026, 11))
         app.container = createContainer()
@@ -68,7 +68,6 @@ class ReflectionWidgetLifecycleRobolectricTest {
             Configuration
                 .Builder()
                 .setExecutor(SynchronousExecutor())
-                .setWorkerFactory(SeshatWorkerFactory(app.container))
                 .build()
         WorkManagerTestInitHelper.initializeTestWorkManager(context, config)
     }
@@ -85,53 +84,32 @@ class ReflectionWidgetLifecycleRobolectricTest {
         )
 
     @Test
-    fun `worker created by SeshatWorkerFactory refreshes widget and respects retry cap`() =
+    fun `default WorkerFactory refreshes widget, retries up to cap, and fails without provider`() =
         runTest {
             taskRepository.createTask(
                 testTask(id = "t-1", title = "Private task", loggedDate = LocalDate.of(2026, 11, 1)),
             )
             val surface = RecordingSurface(installed = true)
-            val factory = SeshatWorkerFactory(createContainer(widgetSurface = surface))
+            app.container = createContainer(widgetSurface = surface)
 
-            val successWorker =
-                TestListenableWorkerBuilder<ReflectionWidgetRefreshWorker>(context)
-                    .setWorkerFactory(factory)
-                    .build()
+            val successWorker = TestListenableWorkerBuilder<ReflectionWidgetRefreshWorker>(context).build()
             assertEquals(ListenableWorker.Result.success(), successWorker.doWork())
             assertEquals(listOf(ReflectionWidgetState.DAILY_PENDING), surface.renders)
 
-            // Immediate refresh offline invalidates stale state to UNAVAILABLE and retries with backoff
+            // Offline refresh invalidates stale state to UNAVAILABLE and retries with backoff
             connectivityRepo.setOffline(true)
-            val immediateOfflineWorker =
+            val offlineWorker =
                 TestListenableWorkerBuilder<ReflectionWidgetRefreshWorker>(context)
-                    .setWorkerFactory(factory)
                     .setRunAttemptCount(0)
                     .build()
-            assertEquals(ListenableWorker.Result.retry(), immediateOfflineWorker.doWork())
+            assertEquals(ListenableWorker.Result.retry(), offlineWorker.doWork())
             assertEquals(ReflectionWidgetState.UNAVAILABLE, surface.renders.last())
-
-            // Periodic refresh offline invalidates stale state, enqueues connected reconnect work, and succeeds
-            val periodicOfflineWorker =
-                TestListenableWorkerBuilder<ReflectionWidgetRefreshWorker>(context)
-                    .setWorkerFactory(factory)
-                    .setInputData(workDataOf(ReflectionWidgetRefreshWorker.KEY_IS_PERIODIC to true))
-                    .setRunAttemptCount(0)
-                    .build()
-            assertEquals(ListenableWorker.Result.success(), periodicOfflineWorker.doWork())
-            assertEquals(ReflectionWidgetState.UNAVAILABLE, surface.renders.last())
-            val reconnectWork =
-                WorkManager
-                    .getInstance(context)
-                    .getWorkInfosForUniqueWork(WorkManagerReflectionWidgetScheduler.IMMEDIATE_WORK_NAME)
-                    .get()
-            assertTrue(reconnectWork.any { it.constraints.requiredNetworkType == NetworkType.CONNECTED })
 
             // Server fetch failure triggers retry up to MAX_RETRY_ATTEMPTS then failure
             connectivityRepo.setOffline(false)
             taskRepository.failNext(FakeTaskRepository.Op.SERVER_REFLECTION_SNAPSHOT)
             val retryWorker =
                 TestListenableWorkerBuilder<ReflectionWidgetRefreshWorker>(context)
-                    .setWorkerFactory(factory)
                     .setRunAttemptCount(0)
                     .build()
             assertEquals(ListenableWorker.Result.retry(), retryWorker.doWork())
@@ -140,20 +118,60 @@ class ReflectionWidgetLifecycleRobolectricTest {
             taskRepository.failNext(FakeTaskRepository.Op.SERVER_REFLECTION_SNAPSHOT)
             val exhaustedWorker =
                 TestListenableWorkerBuilder<ReflectionWidgetRefreshWorker>(context)
-                    .setWorkerFactory(factory)
                     .setRunAttemptCount(ReflectionWidgetRefreshWorker.MAX_RETRY_ATTEMPTS)
                     .build()
             assertEquals(ListenableWorker.Result.failure(), exhaustedWorker.doWork())
+
+            // Non-provider applicationContext fails safely without throwing
+            val plainContext =
+                mock(Context::class.java).also { ctx ->
+                    `when`(ctx.applicationContext).thenReturn(ctx)
+                }
+            val missingProviderWorker =
+                TestListenableWorkerBuilder<ReflectionWidgetRefreshWorker>(plainContext).build()
+            assertEquals(ListenableWorker.Result.failure(), missingProviderWorker.doWork())
         }
 
     @Test
-    fun `provider lifecycle schedules WorkManager only while widgets exist and refreshes after restore`() {
+    fun `provider lifecycle schedules connected work only when signed in and cancels on sign-out and removal`() {
         val workManager = WorkManager.getInstance(context)
         val provider = ReflectionStatusWidgetProvider()
         val appWidgetManager = AppWidgetManager.getInstance(context)
+        val shadowManager = shadowOf(appWidgetManager)
+
+        // Signed out: creating widgets renders SIGNED_OUT and schedules ZERO WorkManager work
+        authRepo.setAccount(null)
         val widgetIds =
-            shadowOf(appWidgetManager)
-                .createWidgets(ReflectionStatusWidgetProvider::class.java, R.layout.widget_reflection_status, 2)
+            shadowManager.createWidgets(
+                ReflectionStatusWidgetProvider::class.java,
+                R.layout.widget_reflection_status,
+                2,
+            )
+        assertEquals(
+            context.getString(R.string.widget_status_signed_out_title),
+            shadowManager
+                .getViewFor(widgetIds.first())
+                .findViewById<TextView>(R.id.widget_title)
+                .text
+                .toString(),
+        )
+        assertTrue(
+            workManager
+                .getWorkInfosForUniqueWork(WorkManagerReflectionWidgetScheduler.PERIODIC_WORK_NAME)
+                .get()
+                .isEmpty(),
+        )
+        assertTrue(
+            workManager
+                .getWorkInfosForUniqueWork(WorkManagerReflectionWidgetScheduler.IMMEDIATE_WORK_NAME)
+                .get()
+                .isEmpty(),
+        )
+
+        // Signed in: update & restore enqueue periodic and immediate work BOTH with NetworkType.CONNECTED
+        authRepo.setAccount(alice)
+        provider.onUpdate(context, appWidgetManager, widgetIds)
+        provider.onRestored(context, intArrayOf(100, 101), widgetIds)
 
         val periodicInfos =
             workManager
@@ -165,25 +183,41 @@ class ReflectionWidgetLifecycleRobolectricTest {
                 .get()
         assertTrue(periodicInfos.any { !it.state.isFinished })
         assertTrue(immediateInfos.isNotEmpty())
-        assertTrue(periodicInfos.all { it.constraints.requiredNetworkType == NetworkType.NOT_REQUIRED })
+        assertTrue(periodicInfos.all { it.constraints.requiredNetworkType == NetworkType.CONNECTED })
         assertTrue(immediateInfos.all { it.constraints.requiredNetworkType == NetworkType.CONNECTED })
 
-        // Multiple widgets updated and restored after restart
-        provider.onUpdate(context, appWidgetManager, widgetIds)
-        provider.onRestored(context, intArrayOf(100, 101), widgetIds)
-
-        // Removing the last widget cancels both periodic and immediate work
-        provider.onDisabled(context)
-        val cancelledPeriodic =
+        // Signing out with widgets installed renders SIGNED_OUT and cancels both periodic and immediate work
+        authRepo.setAccount(null)
+        app.container.reflectionWidgetCoordinator.onAuthTransition(null)
+        assertTrue(
             workManager
                 .getWorkInfosForUniqueWork(WorkManagerReflectionWidgetScheduler.PERIODIC_WORK_NAME)
                 .get()
-        val cancelledImmediate =
+                .all { it.state == WorkInfo.State.CANCELLED || it.state.isFinished },
+        )
+        assertTrue(
             workManager
                 .getWorkInfosForUniqueWork(WorkManagerReflectionWidgetScheduler.IMMEDIATE_WORK_NAME)
                 .get()
-        assertTrue(cancelledPeriodic.all { it.state == WorkInfo.State.CANCELLED || it.state.isFinished })
-        assertTrue(cancelledImmediate.all { it.state == WorkInfo.State.CANCELLED || it.state.isFinished })
+                .all { it.state == WorkInfo.State.CANCELLED || it.state.isFinished },
+        )
+
+        // Re-scheduling when signed back in, then removing the last widget cancels all work
+        authRepo.setAccount(alice)
+        provider.onUpdate(context, appWidgetManager, widgetIds)
+        provider.onDisabled(context)
+        assertTrue(
+            workManager
+                .getWorkInfosForUniqueWork(WorkManagerReflectionWidgetScheduler.PERIODIC_WORK_NAME)
+                .get()
+                .all { it.state == WorkInfo.State.CANCELLED || it.state.isFinished },
+        )
+        assertTrue(
+            workManager
+                .getWorkInfosForUniqueWork(WorkManagerReflectionWidgetScheduler.IMMEDIATE_WORK_NAME)
+                .get()
+                .all { it.state == WorkInfo.State.CANCELLED || it.state.isFinished },
+        )
     }
 
     @Test

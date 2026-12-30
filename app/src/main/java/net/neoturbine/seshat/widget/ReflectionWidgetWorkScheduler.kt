@@ -8,7 +8,6 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
-import androidx.work.workDataOf
 import java.util.concurrent.TimeUnit
 
 /**
@@ -44,11 +43,11 @@ class WorkManagerReflectionWidgetScheduler(
                 TimeUnit.HOURS,
                 FLEX_INTERVAL_HOURS,
                 TimeUnit.HOURS,
-            ).setInputData(workDataOf(ReflectionWidgetRefreshWorker.KEY_IS_PERIODIC to true))
+            ).setConstraints(connectedConstraints())
                 .build()
         workManager().enqueueUniquePeriodicWork(
             PERIODIC_WORK_NAME,
-            ExistingPeriodicWorkPolicy.KEEP,
+            ExistingPeriodicWorkPolicy.UPDATE,
             request,
         )
     }

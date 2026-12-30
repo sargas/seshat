@@ -16,11 +16,7 @@ class SeshatApplication :
         get() = container.reflectionWidgetCoordinator
 
     override val workManagerConfiguration: Configuration
-        get() =
-            Configuration
-                .Builder()
-                .setWorkerFactory(SeshatWorkerFactory(container))
-                .build()
+        get() = Configuration.Builder().build()
 
     override fun onCreate() {
         super.onCreate()

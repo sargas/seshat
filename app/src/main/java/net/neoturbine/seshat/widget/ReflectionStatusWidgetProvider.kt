@@ -5,11 +5,6 @@ import android.appwidget.AppWidgetProvider
 import android.content.Context
 
 class ReflectionStatusWidgetProvider : AppWidgetProvider() {
-    override fun onEnabled(context: Context) {
-        super.onEnabled(context)
-        coordinator(context)?.onWidgetEnabled()
-    }
-
     override fun onUpdate(
         context: Context,
         appWidgetManager: AppWidgetManager,

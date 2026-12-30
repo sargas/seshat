@@ -11,11 +11,11 @@ import net.neoturbine.seshat.domain.port.DiagnosticReporter
 import net.neoturbine.seshat.domain.port.ReflectionStatusObserver
 import net.neoturbine.seshat.domain.port.TaskRepository
 import net.neoturbine.seshat.domain.usecase.EvaluateReflectionStatusUseCase
-import java.time.LocalDate
 
 /**
- * Implemented by the Android `Application` so [ReflectionStatusWidgetProvider] can obtain the
- * process-scoped [ReflectionWidgetCoordinator] without depending on the `app` package.
+ * Implemented by the Android `Application` so [ReflectionStatusWidgetProvider] and
+ * [ReflectionWidgetRefreshWorker] can obtain the process-scoped [ReflectionWidgetCoordinator]
+ * without depending on the `app` package.
  */
 interface ReflectionWidgetCoordinatorProvider {
     val reflectionWidgetCoordinator: ReflectionWidgetCoordinator
@@ -48,11 +48,10 @@ class ReflectionWidgetCoordinator(
      *
      * Must be held when:
      * - Reading, comparing, or incrementing [renderGeneration].
-     * - Reading, updating, or clearing [lastForegroundStatus].
      * - Checking installed-widget presence (`surface.hasInstalledWidgets()`) and the signed-in
      *   account (`authSessionRepository.currentAccount()`) together with any [surface] render
-     *   (`render` / `renderForIds`), preventing a concurrent or stale refresh from overwriting a
-     *   newer foreground status, a newer refresh, or a `SIGNED_OUT` clear.
+     *   (`renderIfInstalled` / `renderForIds`), preventing a concurrent or stale refresh from
+     *   overwriting a newer foreground status, a newer refresh, or a `SIGNED_OUT` clear.
      * - Checking installed-widget presence together with [scheduler] mutations
      *   (`schedulePeriodicRefresh`, `enqueueImmediateRefresh`, `cancelImmediateRefresh`,
      *   `cancelAllWork`), preventing a stale worker from canceling work scheduled for a newly
@@ -65,41 +64,15 @@ class ReflectionWidgetCoordinator(
 
     private var renderGeneration: Long = 0L
 
-    private data class CachedForegroundStatus(
-        val userId: String,
-        val status: ReflectionStatus,
-        val evaluatedDate: LocalDate,
-    )
-
-    private var lastForegroundStatus: CachedForegroundStatus? = null
-
-    fun onWidgetEnabled() {
-        synchronized(stateLock) {
-            scheduler.schedulePeriodicRefresh()
-            if (authSessionRepository.currentAccount() != null) {
-                scheduler.enqueueImmediateRefresh()
-            }
-        }
-    }
-
     fun onWidgetUpdated(appWidgetIds: IntArray) {
+        if (appWidgetIds.isEmpty()) return
         synchronized(stateLock) {
             val account = authSessionRepository.currentAccount()
-            val cachedStatus =
-                account?.let { currentAccount ->
-                    lastForegroundStatus
-                        ?.takeIf { it.userId == currentAccount.uid && it.evaluatedDate == clockProvider.today() }
-                        ?.status
-                }
-            val initialState =
-                when {
-                    account == null -> ReflectionWidgetState.SIGNED_OUT
-                    cachedStatus != null -> ReflectionWidgetState.from(cachedStatus)
-                    else -> ReflectionWidgetState.UNAVAILABLE
-                }
-            surface.renderForIds(appWidgetIds, initialState)
-            scheduler.schedulePeriodicRefresh()
-            if (account != null) {
+            if (account == null) {
+                surface.renderForIds(appWidgetIds, ReflectionWidgetState.SIGNED_OUT)
+            } else {
+                surface.renderForIds(appWidgetIds, ReflectionWidgetState.UNAVAILABLE)
+                scheduler.schedulePeriodicRefresh()
                 scheduler.enqueueImmediateRefresh()
             }
         }
@@ -114,16 +87,16 @@ class ReflectionWidgetCoordinator(
 
     /**
      * Immediately invalidates any in-flight refresh, clears rendered status from any prior
-     * account, and enqueues a fresh refresh when a new account signs in with widgets installed.
+     * account, cancels work on sign-out, and schedules work only while signed in with widgets
+     * installed (skipping WorkManager completely when no widgets exist).
      */
     fun onAuthTransition(newUserId: String?) {
         synchronized(stateLock) {
             renderGeneration++
-            lastForegroundStatus = null
-            scheduler.cancelImmediateRefresh()
-
             if (newUserId == null) {
-                surface.renderIfInstalled(ReflectionWidgetState.SIGNED_OUT)
+                if (surface.renderIfInstalled(ReflectionWidgetState.SIGNED_OUT)) {
+                    scheduler.cancelAllWork()
+                }
             } else {
                 // Clear any prior account's rendered state immediately before refreshing.
                 if (!surface.renderIfInstalled(ReflectionWidgetState.UNAVAILABLE)) return
@@ -148,27 +121,23 @@ class ReflectionWidgetCoordinator(
     ) {
         synchronized(stateLock) {
             if (authSessionRepository.currentAccount()?.uid != userId) return
-            lastForegroundStatus =
-                CachedForegroundStatus(
-                    userId = userId,
-                    status = status,
-                    evaluatedDate = clockProvider.today(),
-                )
             if (!surface.renderIfInstalled(ReflectionWidgetState.from(status))) return
             renderGeneration++
             scheduler.cancelImmediateRefresh()
         }
     }
 
-    suspend fun refreshNow(enqueueReconnectOnOffline: Boolean = false): WidgetRefreshOutcome {
+    suspend fun refreshNow(): WidgetRefreshOutcome {
         val (generation, account) = beginRefresh() ?: return WidgetRefreshOutcome.SUCCESS
 
         if (connectivityRepository.isCurrentlyOffline()) {
-            return handleOfflineRefresh(
-                expectedUserId = account.uid,
-                expectedGeneration = generation,
-                enqueueReconnectOnOffline = enqueueReconnectOnOffline,
-            )
+            val rendered =
+                publishIfStillCurrent(
+                    expectedUserId = account.uid,
+                    expectedGeneration = generation,
+                    state = ReflectionWidgetState.UNAVAILABLE,
+                )
+            return if (rendered) WidgetRefreshOutcome.RETRY else WidgetRefreshOutcome.SUCCESS
         }
 
         val evaluatedStatus =
@@ -206,7 +175,6 @@ class ReflectionWidgetCoordinator(
                     attributes =
                         mapOf(
                             "is_timeout" to (error is TimeoutCancellationException).toString(),
-                            "enqueue_reconnect_on_offline" to enqueueReconnectOnOffline.toString(),
                         ),
                 )
                 publishIfStillCurrent(
@@ -224,12 +192,9 @@ class ReflectionWidgetCoordinator(
             val currentAccount = authSessionRepository.currentAccount()
             when {
                 currentAccount == null -> {
-                    if (!surface.renderIfInstalled(ReflectionWidgetState.SIGNED_OUT)) {
-                        scheduler.cancelAllWork()
-                    } else {
-                        renderGeneration++
-                        lastForegroundStatus = null
-                    }
+                    renderGeneration++
+                    surface.renderIfInstalled(ReflectionWidgetState.SIGNED_OUT)
+                    scheduler.cancelAllWork()
                     null
                 }
 
@@ -245,39 +210,16 @@ class ReflectionWidgetCoordinator(
             }
         }
 
-    private fun handleOfflineRefresh(
-        expectedUserId: String,
-        expectedGeneration: Long,
-        enqueueReconnectOnOffline: Boolean,
-    ): WidgetRefreshOutcome {
-        var shouldRetry = false
-        synchronized(stateLock) {
-            if (renderGeneration == expectedGeneration &&
-                authSessionRepository.currentAccount()?.uid == expectedUserId &&
-                surface.renderIfInstalled(ReflectionWidgetState.UNAVAILABLE)
-            ) {
-                lastForegroundStatus = null
-                if (enqueueReconnectOnOffline) {
-                    scheduler.enqueueImmediateRefresh()
-                } else {
-                    shouldRetry = true
-                }
-            }
-        }
-        return if (shouldRetry) WidgetRefreshOutcome.RETRY else WidgetRefreshOutcome.SUCCESS
-    }
-
     private fun publishIfStillCurrent(
         expectedUserId: String,
         expectedGeneration: Long,
         state: ReflectionWidgetState,
-    ) {
+    ): Boolean =
         synchronized(stateLock) {
-            if (renderGeneration != expectedGeneration) return
-            if (authSessionRepository.currentAccount()?.uid != expectedUserId) return
+            if (renderGeneration != expectedGeneration) return false
+            if (authSessionRepository.currentAccount()?.uid != expectedUserId) return false
             surface.renderIfInstalled(state)
         }
-    }
 
     companion object {
         const val DEFAULT_SNAPSHOT_TIMEOUT_MILLIS = 15_000L
